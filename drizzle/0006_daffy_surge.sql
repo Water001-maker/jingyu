@@ -1,0 +1,1 @@
+ALTER TABLE `prefs` ADD `activity` integer DEFAULT 100 NOT NULL;
