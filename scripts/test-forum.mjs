@@ -867,6 +867,21 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
    return Response.json({choices:[{message:{content:JSON.stringify(output)}}],usage:{total_tokens:100}})
   }
  }
+ const setup={...create,name:"带着接口入海",provider:"custom",model,connection:{baseUrl:baseUrl+"/chat/completions",key}}
+ const visitor=x=>server.manage("guest:fixture",x)
+ for(const connection of [{baseUrl,key:""},{baseUrl:"https://127.0.0.1",key},{baseUrl,key:"bad key"}]){
+  await assert.rejects(visitor({...setup,connection}))
+  assert(!(await one("SELECT id FROM whales WHERE name=?",setup.name)))
+ }
+ const joined=await visitor(setup)
+ const checkHome={action:"home",whale:joined.id}
+ const state=await visitor(checkHome)
+ assert.equal(state.baseUrl,baseUrl)
+ assert.equal(state.model,model)
+ assert(state.hasKey&&!state.enabled&&!JSON.stringify(state).includes(key))
+ await assert.rejects(request(checkHome))
+ assert.equal(transport.length,0)
+ console.log("PASS · create whale with optional encrypted API, invalid setup saves nothing, guest ownership, patrol stays off")
  const config={action:"settings",whale:id,provider:"custom",model,baseUrl,enabled:true,activity:100,budget:48000,pace:2,output:384}
  for(const bad of ["http://example.org","https://localhost/","https://test.example/v1?key=foo","https://user@host","https://host/#abc","https://no.example/v1"])
   await assert.rejects(request({...config,baseUrl:bad,key}))

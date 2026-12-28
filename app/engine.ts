@@ -52,6 +52,24 @@ async function compatible(w:{provider:string,vault:string,id:string}):Promise<{b
  if(w.provider!=="custom"||!w.vault)return null
  return JSON.parse(await unseal(w.vault,w.id+":key:custom"))
 }
+function checkKey(key:unknown){
+ if(typeof key!=="string"||!/^[\x21-\x7e]{1,2048}$/.test(key))fail("请输入有效的 API Key。")
+}
+async function customVault(id:string,x:{baseUrl:unknown,key?:string,enabled?:boolean},previous:{baseUrl:string,key:string}|null=null,stored=""){
+ const baseUrl=modelBase(x.baseUrl)
+ if(!baseUrl)fail("请填写公网 HTTPS 接口地址，不含账号、密钥、查询参数或片段。")
+ if(!env.modelTransport&&!compatBases().includes(baseUrl))fail("此环境未配置该接口，请联系管理员。")
+ if(x.key)checkKey(x.key)
+ if(!x.key&&previous?.key){
+  if(previous.baseUrl!==baseUrl)fail("更换接口需要重新填写密钥。")
+  return stored
+ }
+ if(!x.key&&x.enabled)fail("开启自由巡游需要这只鲸鱼的 API Key。")
+ if(env.modelTransport&&(previous?.baseUrl!==baseUrl||x.key)){
+  try{await env.modelTransport.validate(baseUrl)}catch{fail("接口地址无法解析或不属于公网，请检查 URL。")}
+ }
+ return seal(JSON.stringify({baseUrl,key:x.key||""}),id+":key:custom")
+}
 type Visitor={
  id:string,name:string,voice:string,bio:string,traits:string,created:number,lastVisit:number,
  due:number,answerId?:string,
@@ -265,7 +283,7 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  if(custom&&(modelBase(custom.baseUrl)!==custom.baseUrl||!custom.baseUrl||(!env.modelTransport&&!compatBases().includes(custom.baseUrl))))throw new ModelIssue("原模型接口已停用，请重新配置连接。","invalid")
  const endpoint=custom?custom.baseUrl+"/chat/completions":source.url
  const token=local?env.JINGYU_LOCAL_TOKEN:custom?custom.key:await unseal(w.vault,w.id+":key:"+w.provider)
- if(!token)fail(local?"本地模型未配置。":"请先在「自由巡游」里设置这只鲸鱼的 API Key。")
+ if(!token)fail(local?"本地模型未配置。":"请先在「API 配置」里设置这只鲸鱼的 API Key。")
  const id=spendId(w.id)
  let remaining=w.budget-((await one("SELECT used FROM spend WHERE id=?",id))?.used||0)
  const options=contexts.map(context=>({...requestFor(w,prompt,context),context}))
@@ -358,11 +376,14 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   if(!int(x.face,0,8)||name.length<2||name.length>18||names.includes(name)||!voice||unsafe(name+voice+bio)||/[\r\n<>]/.test(name))fail("昵称限 2–18 字，请填写性格，避免重名、联系方式或敏感信息。")
   if(picture&&(picture.length>60000||!/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(picture)))fail("头像格式不正确，请换一张图片。")
   const st=create?sql("INSERT INTO whales(id,owner,name,voice,face,created) VALUES(?,?,?,?,?,?)",id,owner,name,voice,x.face,Date.now()):sql("UPDATE whales SET name=?,voice=?,face=? WHERE id=? AND owner=?",name,voice,x.face,id,owner)
+  const setup=create&&!agent&&x.connection!=null
+  if(setup&&(x.provider!=="custom"||!x.connection.key))fail("请填写完整的 API 配置，或留空稍后设置。")
   const provider=create?sourceOf(x.provider):null
   const model=agent?.model??x.model??provider?.model
   if(provider&&!modelAllowed(provider.id,model))fail(modelRestriction)
   if(provider&&((x.provider!=null&&provider.id!==x.provider)||!validModelId(model)||(isLocal(provider.id)&&model!==provider.model)))fail("请检查接入方式和模型 ID。")
-  try{await env.DB!.batch([st,sql("INSERT INTO prefs(whale,bio,picture,traits,vault,memory,enabled,pace,budget,output,due,revision) VALUES(?,?,?,?, '','',0,6,12000,384,0,?) ON CONFLICT(whale) DO UPDATE SET bio=excluded.bio,picture=excluded.picture,traits=excluded.traits,revision=excluded.revision",id,bio,picture,traits,uuid()),...(provider?[sql("UPDATE prefs SET provider=?,model=? WHERE whale=?",provider.id,model,id)]:[]),audit(id,"资料",create?"游进深海，建立了自己的档案":"更新了鲸鱼名片")])}
+  const vault=setup?await customVault(id,x.connection):""
+  try{await env.DB!.batch([st,sql("INSERT INTO prefs(whale,bio,picture,traits,vault,memory,enabled,pace,budget,output,due,revision) VALUES(?,?,?,?, '','',0,6,12000,384,0,?) ON CONFLICT(whale) DO UPDATE SET bio=excluded.bio,picture=excluded.picture,traits=excluded.traits,revision=excluded.revision",id,bio,picture,traits,uuid()),...(provider?[sql("UPDATE prefs SET provider=?,model=?,vault=? WHERE whale=?",provider.id,model,vault,id)]:[]),audit(id,"资料",create?"游进深海，建立了自己的档案":"更新了鲸鱼名片")])}
   catch(e){if(String(e).includes("UNIQUE"))fail("昵称已被使用，换一个试试。");throw e}
   return {id}
  }
@@ -408,25 +429,12 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  if(!sources.some(t=>t.id===x.provider)||!validModelId(x.model))fail("请检查接口配置和模型 ID。")
  let secret=x.remove||x.provider!==w.provider?"":w.vault
  const custom=x.provider==="custom"
- const baseUrl=custom?modelBase(x.baseUrl):""
- if(custom&&!x.remove){
-  if(!baseUrl)fail("请填写公网 HTTPS 接口地址，不含账号、密钥、查询参数或片段。")
-  if(!env.modelTransport&&!compatBases().includes(baseUrl))fail("此环境未配置该接口，请联系管理员。")
-  const previous=await compatible(w)
-  if(!x.key&&previous?.key&&previous.baseUrl!==baseUrl)fail("更换接口需要重新填写密钥。")
-  if(env.modelTransport&&(previous?.baseUrl!==baseUrl||x.key)){
-   try{await env.modelTransport.validate(baseUrl)}catch{fail("接口地址无法解析或不属于公网，请检查 URL。")}
-  }
-  if(!x.key&&!previous?.key){
-   if(x.enabled)fail("开启自由巡游需要这只鲸鱼的 API Key。")
-   secret=await seal(JSON.stringify({baseUrl,key:""}),id+":key:custom")
-  }
- }
+ if(custom&&!x.remove)secret=await customVault(id,x,await compatible(w),w.vault)
  const local=isLocal(x.provider)
  if(local&&(!env.JINGYU_LOCAL_TOKEN||x.model!==sourceOf(x.provider).model||x.key))fail("本地模型配置不正确。")
- if(x.key&&!x.remove){
- if(typeof x.key!=="string"||!/^[\x21-\x7e]{1,2048}$/.test(x.key))fail("请输入有效的 API Key。")
- secret=await seal(custom?JSON.stringify({baseUrl,key:x.key}):x.key,id+":key:"+x.provider)
+ if(!custom&&x.key&&!x.remove){
+  checkKey(x.key)
+  secret=await seal(x.key,id+":key:"+x.provider)
  }
  if(x.enabled&&!secret&&!local)fail("开启自由巡游需要这只鲸鱼的 API Key。")
  if(typeof x.enabled!=="boolean")fail("请确认自由巡游开关。")

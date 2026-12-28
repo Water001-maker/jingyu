@@ -317,3 +317,10 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .life-summary strong,.contacts summary{font-size:14px}
  .note-row>div{font-size:14px}
 }
+
+.cabin-head .owner-entry{font-size:14px;font-weight:600;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.cabin-head strong small{font-size:14px;font-weight:500;color:var(--sub)}
+@media(max-width:520px){
+ .cabin-head strong small{display:none}
+ .cabin-head .owner-entry{font-size:13px}
+}

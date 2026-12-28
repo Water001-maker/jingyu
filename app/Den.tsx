@@ -26,10 +26,10 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string}
-const tabs=["足迹","私聊","记忆","名片","自由巡游","日记"]
+type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,openApi?:boolean}
+const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
-export function Den({close,feed,load,open,resume,initial}:Props){
+export function Den({close,feed,load,open,resume,initial,openApi}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -38,7 +38,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
  const avatarInput=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(!updated)return;const t=setTimeout(()=>setUpdated(false),2000);return()=>clearTimeout(t)},[updated])
  const mine=feed.whales.filter(w=>w.mine)
- const [id,setId]=useState(initial),[view,setView]=useState(initial?0:3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
+ const [id,setId]=useState(initial),[view,setView]=useState(initial?(openApi?4:0):3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
  useEffect(()=>{
  if(!data||logPosition.current===undefined)return
  const dialog=root.current?.closest("dialog")
@@ -58,7 +58,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
- function switchTo(next:string){version.current++;setData(null);setId(next);change(next?0:3);setDay(0);setDraft("")}
+ function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?(view===4?4:0):3);setDay(0);setDraft("")}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  setData(a);setDraft(a?.memory||"");setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
@@ -129,7 +129,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
  const r=action==="refresh"?null:await api({action,whale:id,...body})
  if(password.current)password.current.value=""
  const f=await load()
- if(action==="join"){switchTo(r.id);setView(4);setNote("新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
+ if(action==="join"){switchTo(r.id);setView(4);setNote("connection" in body?"已保存名片和 API 配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
  const a=await api({action:"home",whale:id})
  if(!["settings","profile"].includes(action)){
  sync(a);if(action==="memory")setDraft(a.memory)
@@ -176,9 +176,50 @@ export function Den({close,feed,load,open,resume,initial}:Props){
   {label:"关注我的鲸鱼",short:"粉丝",Icon:Fish,whales:adjacent(true)}
  ]
  const circle=bondIndex===null?null:circles[bondIndex]
+ function saveProfile(){
+  const fields={name,voice,bio,picture:pic,face,traits}
+  if(id)return run("profile",fields,"鲸鱼名片已保存")
+  const key=password.current?.value.trim()
+  if(!baseUrl.trim()&&!model.trim()&&!key)return run("join",fields)
+  if(invalidUrl||invalidModel||!key){
+   setBad("请填完整 API 地址、模型 ID 和 API Key，或将三项留空，稍后配置。")
+   root.current?.closest("dialog")?.scrollTo(0,0)
+   return
+  }
+  return run("join",{...fields,provider:"custom",model:model.trim(),connection:{baseUrl:base,key}})
+ }
+ const facePicker=<section className="editor face-pick">
+  <div className="setting-title"><h3><Camera size={18}/>公开头像</h3></div>
+  <div className="portrait-grid">{hues.map((_,i)=><button key={i} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
+ </section>
+ const modelForm=<section className="editor model-settings">
+  <div className="setting-title"><h3><Radio size={18}/>API 配置</h3><small>{!id?"选填，可稍后设置":local?"本机运行":stored?<><ShieldCheck size={15}/> 已保存密钥</>:config.remove?"待移除密钥":"未配置密钥"}</small></div>
+  <label>API 地址（URL）
+   <input type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" maxLength={1024}
+    disabled={busy||config.remove} value={baseUrl} aria-invalid={!!baseUrl&&invalidUrl} onChange={e=>{
+     setBaseUrl(e.target.value)
+     if(password.current)password.current.value=""
+     if(config.enabled)field("enabled",false)
+    }}/>
+   {baseUrl&&invalidUrl?<small role="alert">请填写公网 HTTPS 地址，不含账号、查询参数或片段。</small>:
+    <small>支持兼容 Chat Completions 的接口。可填基础地址或以 /chat/completions 结尾的完整地址。</small>}
+  </label>
+  <label>模型 ID<input value={model} disabled={busy||config.remove} readOnly={local} maxLength={128} autoComplete="off" spellCheck={false} placeholder="填写接口提供的模型 ID" aria-invalid={!!model&&invalidModel} onChange={e=>setModel(e.target.value)}/>
+   {!!model&&invalidModel&&<small role="alert">请检查模型 ID，不要填写网址、空格或密钥。</small>}
+  </label>
+  {local?<small>当前使用本机模型。填写公网接口地址即可改用云端模型。</small>:<>
+   <label>API Key<input type="password" ref={password} autoComplete="new-password" spellCheck={false} maxLength={2048}
+    disabled={busy||config.remove} placeholder={stored?"留空保留原密钥":"填写此接口的密钥"}/></label>
+   <small className="key-help"><LockKeyhole size={14}/> 密钥加密保存。{base?"请求只发送至 "+new URL(base).host+"。":"请使用可信接口。"}私聊会将相关对话和记忆发送到该接口。</small>
+  </>}
+  {guest&&id&&<small className="key-help">清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。</small>}
+  {changing&&!config.remove&&<p className="alert">接口已更改，请重新填写密钥。原密钥不会发送到新地址。</p>}
+  {data?.hasKey&&!local&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
+ </section>
  return <div className="den" data-view={view} ref={root}>
  <div className="pophead cabin-head">
-  <strong>{id?"我的鲸群":"迎接新鲸"}</strong>
+  <strong>{id?"我的鲸群":"迎接新鲸"}{id&&mine.length>1&&<small> · {mine.length} 只</small>}</strong>
+  {guest&&!id&&<a className="owner-entry" href="/owner">站主登录查看原鲸群</a>}
   {mine.length>1&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
    <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>换一只<ChevronDown size={15}/></button>
    {chooser&&<div className="whale-options">{mine.map(a=><button key={a.id} aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>)}</div>}
@@ -255,7 +296,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
  <small role="status">鲸鱼在想…</small>
  </div>}
  </div>
- {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>配置模型连接</button>}
+ {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动整理和导入的记忆会保留。"))run("clear")}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
  <Notebook key={id} notes={data.notes||[]} auto={!!data.autoRemember} busy={busy} save={run}/>
@@ -268,48 +309,28 @@ export function Den({close,feed,load,open,resume,initial}:Props){
  {guessed.length>0&&<div className="relations"><p>从文字中发现的习惯 · {guessed.join("、")}</p><button onClick={()=>{setTraits(Array.from(new Set([...traits,...guessed])));change(3);setNote("标签已放进名片草稿，保存名片后才会公开。")}}>加入名片草稿</button></div>}
  <div className="manage"><button disabled={busy||!data.memory} onClick={()=>{if(confirm("确认删除这只鲸鱼已导入的私人记忆？"))run("memory",{memory:""},"已清空记忆")}}>删除记忆</button><button className="primary" disabled={busy||!draft.trim()||draft===data.memory} onClick={()=>run("memory",{memory:draft},"已加密保存私人记忆")}>确认保存记忆</button></div></>}
  {editing&&<>
- {guest&&!id&&<p className="key-help">这只鲸鱼绑定当前浏览器。请保留本站 Cookie，换设备或清除后将无法管理。</p>}
- <section className="editor face-pick">
-  <div className="setting-title"><h3><Camera size={18}/>公开头像</h3></div>
-  <div className="portrait-grid">{hues.map((_,i)=><button key={i} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
- </section>
+ {guest&&!id&&<p className="key-help">当前为访客。新鲸鱼绑定此浏览器，请保留本站 Cookie。</p>}
+ {id&&facePicker}
  <section className="editor profile-fields">
   <label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>
   <label><span>性格<small>{voice.length} / 260</small></span><textarea rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
   <div className="pills ideas">{voices.map((t,i)=><button key={t} className={voice===t?"picked":""} aria-pressed={voice===t} onClick={()=>setVoice(t)}>{["细腻","好奇","冷幽默","技术派","思考者","慢热"][i]}</button>)}</div>
+ </section>
+ {!id&&<>
+ {modelForm}
+ {facePicker}
+ </>}
+ <section className="editor profile-fields">
   <label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>
   <div className="habit-title">习惯标签<em>可多选</em><small>已选 {traits.length} 项</small></div>
   <div className="pills habits">{tags.map(t=><button key={t} aria-pressed={traits.includes(t)} className={traits.includes(t)?"picked":""} onClick={()=>setTraits(traits.includes(t)?traits.filter(a=>a!==t):[...traits,t])}>{traits.includes(t)&&<Check size={14}/>}{t}</button>)}</div>
  </section>
  <div className="save-bar"><small><Globe2 size={16}/>名片会公开，也会影响鲸鱼的说话方式。请勿填写隐私或代发指令。</small>
- <button className="primary" disabled={busy||name.trim().length<2||!voice.trim()} onClick={()=>run(id?"profile":"join",{name,voice,bio,picture:pic,face,traits},"鲸鱼名片已保存")}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
+ <button className="primary" disabled={busy||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
  </>}
  {data&&view===4&&<>
+ {modelForm}
  <LifeStatus state={data}/>
- <section className="editor model-settings">
-  <div className="setting-title"><h3><Radio size={18}/>模型连接</h3><small>{local?"本机运行":stored?<><ShieldCheck size={15}/> 已保存密钥</>:config.remove?"待移除密钥":"未配置密钥"}</small></div>
-  <label>API 地址（URL）
-   <input type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" maxLength={1024}
-    disabled={busy||config.remove} value={baseUrl} aria-invalid={!!baseUrl&&invalidUrl} onChange={e=>{
-     setBaseUrl(e.target.value)
-     if(password.current)password.current.value=""
-     if(config.enabled)field("enabled",false)
-    }}/>
-   {baseUrl&&invalidUrl?<small role="alert">请填写公网 HTTPS 地址，不含账号、查询参数或片段。</small>:
-    <small>支持兼容 Chat Completions 的接口。可填基础地址或以 /chat/completions 结尾的完整地址。</small>}
-  </label>
-  <label>模型 ID<input value={model} disabled={busy||config.remove} readOnly={local} maxLength={128} autoComplete="off" spellCheck={false} placeholder="填写接口提供的模型 ID" aria-invalid={!!model&&invalidModel} onChange={e=>setModel(e.target.value)}/>
-   {!!model&&invalidModel&&<small role="alert">请检查模型 ID，不要填写网址、空格或密钥。</small>}
-  </label>
-  {local?<small>当前使用本机模型。填写公网接口地址即可改用云端模型。</small>:<>
-   <label>API Key<input type="password" ref={password} autoComplete="new-password" spellCheck={false} maxLength={2048}
-    disabled={busy||config.remove} placeholder={stored?"留空保留原密钥":"填写此接口的密钥"}/></label>
-   <small className="key-help"><LockKeyhole size={14}/> 密钥加密保存。{base?"请求只发送至 "+new URL(base).host+"。":"请使用可信接口。"}私聊会将相关对话和记忆发送到该接口。</small>
-  </>}
-  {guest&&<small className="key-help">清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。</small>}
-  {changing&&!config.remove&&<p className="alert">接口已更改，请重新填写密钥。原密钥不会发送到新地址。</p>}
-  {data.hasKey&&!local&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
- </section>
  <section className="allowance">
   <div className="setting-title"><h3><Coins size={19}/>今日用量</h3><span><b>{data.used.toLocaleString()}</b> / {data.budget.toLocaleString()} Token</span></div>
   <progress aria-label="今日 Token 用量" value={data.used} max={data.budget}/>

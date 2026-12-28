@@ -52,6 +52,7 @@ test("owner password is separate from public access and signing out preserves th
   assert.equal((await login("wrong")).status,401)
   const res=await login(password)
   assert.equal(res.status,303)
+  assert.equal(res.headers.get("location"),"/?whales=api")
   const req=request(cookie+"; "+res.headers.get("set-cookie").split(";")[0])
   assert.equal(auth.userId(req),"standalone:owner")
   assert.equal(auth.signOut(req).headers.get("location"),"/")

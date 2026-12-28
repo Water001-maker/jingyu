@@ -82,7 +82,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
       if (own.length >= 16) sessions.delete(own[0][0])
       const id = randomBytes(32).toString("base64url")
       sessions.set(id, {expires:now + lifetime * 1000, userId})
-      return redirect("/", cookie(id,lifetime))
+      return redirect(publicAccess ? "/?whales=api" : "/", cookie(id,lifetime))
     },
     signOut(req) {
       sessions.delete(current(req))
