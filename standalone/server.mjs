@@ -101,7 +101,7 @@ function createHandler(options) {
     // No network endpoint is provided for the scheduler, even for the owner.
     if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
     if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()
-    const page = !post && (path === "/index.html" || /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path))
+    const page = !post && (path === "/index.html" || /^\/(?:(?:hot|(?:post|news)\/[^/]+)\/?)?$/.test(path))
     if(options.publicAccess&&!page&&!post&&files.has(path))return files.get(path)()
     const {userId:owner,setCookie:renewed}=auth.resolve(req,method==="GET"&&(page||path==="/api/sea"))
     if (!owner && !options.publicAccess)

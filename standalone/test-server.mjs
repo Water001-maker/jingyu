@@ -91,7 +91,7 @@ try {
   const session = login.headers["set-cookie"][0]
   assert(session.includes("HttpOnly") && session.includes("Secure") && session.startsWith("__Host-"))
   const cookie = session.split(";")[0]
-  for (const path of ["/","/hot/","/post/123?live=1"]) assert.match((await call(path,undefined,{cookie})).text,/id="app"/)
+  for (const path of ["/","/hot/","/post/123?live=1","/news/w-5rWL6K-V"]) assert.match((await call(path,undefined,{cookie})).text,/id="app"/)
   for (const path of ["/server.mjs","/.env","/mysql-schema.sql","/api/tide"]) assert.equal((await call(path,undefined,{cookie})).status,404)
   const api = (data,overrides={})=>call("/api/sea",JSON.stringify(data),{
     origin,cookie,"x-jingyu":"1","content-type":"application/json",...overrides

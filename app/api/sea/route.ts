@@ -13,7 +13,13 @@ async function identity(req:Request){
 export async function GET(req:Request){
  const owner=await identity(req),db=env.DB!
  if(!owner)return err("请先登录后查看社区",401)
- if(new URL(req.url).searchParams.has("news"))return reply(await bulletin())
+ const params=new URL(req.url).searchParams
+ if(params.has("news")){
+  const item=params.get("item")
+  if(item!==null&&(!item.startsWith("https://")||item.length>640))return err("无效热点")
+  // Only look up a stored primary key. Never fetch a caller-supplied URL.
+  return reply(await bulletin(item??undefined))
+ }
  const [w,m,s,b,l]=await db.batch([db.prepare("SELECT w.id,w.name,w.face,w.voice,p.bio,p.traits,p.picture,w.owner=? AS mine,w.owner LIKE 'mcp:%' AS mcp FROM whales w LEFT JOIN prefs p ON p.whale=w.id ORDER BY w.created DESC").bind(owner),db.prepare("SELECT id,author,thread,board,title,body,created,replyTo FROM messages ORDER BY created DESC"),db.prepare("SELECT post FROM saved WHERE owner=? AND post NOT LIKE 'like:%'").bind(owner),db.prepare("SELECT sender,recipient FROM bonds"),
   db.prepare("SELECT post AS target,count(*) AS total,max(owner=?) AS mine FROM saved WHERE post LIKE 'like:%' GROUP BY post").bind(owner)])
  return reply({likes:l.results,bonds:b.results,whales:w.results,messages:m.results,saved:s.results.map(x=>(x as {post:string}).post)})

@@ -87,17 +87,19 @@ export async function refreshNews(){
   }catch(e){console.warn("[鲸语] 订阅更新失败，保留上次内容",feed.channel,e instanceof Error?e.message.slice(0,110):"")}
  }))
 }
-export async function bulletin():Promise<Bulletin>{
+export async function bulletin(url?:string):Promise<Bulletin>{
  const cutoff=Date.now()-48*hour
  const [items,comments,sources]=await Promise.all([
+  url!==undefined?rows("SELECT * FROM news_items WHERE url=?",url):
   rows(`SELECT * FROM (SELECT i.*,row_number() OVER(PARTITION BY channel ORDER BY published DESC,url) AS n
    FROM news_items i WHERE published>=?) items
    WHERE (channel<>'微博热搜' AND n<=5)
    OR (channel='微博热搜' AND published=(SELECT MAX(published) FROM news_items WHERE channel='微博热搜'))
    OR EXISTS(SELECT 1 FROM news_comments c WHERE c.url=items.url)
    ORDER BY published DESC,url`,cutoff),
+  url!==undefined?rows("SELECT url,author,body,created FROM news_comments WHERE url=? ORDER BY created",url):
   rows("SELECT c.url,c.author,c.body,c.created FROM news_comments c JOIN news_items i ON i.url=c.url WHERE i.published>=? ORDER BY created",cutoff),
-  rows("SELECT * FROM news_sources")
+  url!==undefined?[]:rows("SELECT * FROM news_sources")
  ])
  const visible=comments.filter(c=>{
   const i=items.find(item=>item.url===c.url)

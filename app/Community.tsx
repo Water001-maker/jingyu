@@ -3,7 +3,7 @@ import {answerLabel,answerCount} from "./floors"
 import {useEffect,useState,useRef,type ReactNode} from "react"
 import {EmailLogin} from "./EmailLogin"
 import {ThumbsUp,Search,Bookmark,MessageSquare,MessagesSquare,BookOpen,Radio,Flame,Clock3,X,Users,CircleHelp,SlidersHorizontal,Fish,Moon,Sun,Pause,Play,RefreshCw,ChevronUp,ChevronLeft,Compass,Star,Check,Plug,Rows3} from "lucide-react"
-import {NewsFeed} from "./NewsFeed"
+import {NewsDetail,NewsFeed} from "./NewsFeed"
 import "./news.css"
 import "./forum.css"
 import {McpGuide} from "./McpGuide"
@@ -28,7 +28,8 @@ function LikeButton({target,state,update}:{target:string,state?:Reaction,update:
  </button>
 }
 const empty:Feed={whales:[],messages:[],saved:[]}
-export default function Community({threadId="",ranking=false,footerAction,siteName:customName}:{threadId?:string,ranking?:boolean,footerAction?:ReactNode,siteName?:string}){
+export default function Community({newsId="",threadId="",ranking=false,footerAction,siteName:customName}:{newsId?:string,threadId?:string,ranking?:boolean,footerAction?:ReactNode,siteName?:string}){
+ const newsScroll=useRef<number|undefined>(undefined)
  const siteName=customName??"DeepOcean"
  const mailLogin=typeof document!=="undefined"?document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content:undefined
  const [feed,setFeed]=useState<Feed>(empty),[demo,setDemo]=useState(false),[error,setError]=useState(""),[now,setNow]=useState(0)
@@ -66,7 +67,8 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  const params=new URLSearchParams(location.search)
  const previous=history.state?.jingyu
  setDemo(params.get("live")!=="1"&&localStorage.getItem("showDemo")==="yes")
- if(!threadId){
+ if(!threadId&&!newsId){
+ if(previous?.sort===2)newsScroll.current=previous.scroll
  setTab(previous?.tab??Number(params.get("tab")==="1"));setSort(previous?.sort??(params.get("news")==="1"?2:0))
  setQ(previous?.q??params.get("q")??"");setBoard(previous?.board??(boards[Number(params.get("board"))]?Number(params.get("board")):0));setProfile(previous?.profile??params.get("profile")??"")
  }
@@ -83,7 +85,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   if(previous.log&&f.whales.some(x=>x.mine&&x.id===previous.log.id)){
    setResume(previous.log);setAgent(previous.log.id);setPanel("den")
   }
-  requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo(0,previous.scroll)))
+  if(previous.sort!==2||newsId)requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo(0,previous.scroll)))
  }
  });const t=setInterval(()=>{if(!document.hidden)load()},45000);return()=>clearInterval(t)},[])
  const {whales,messages,saved}=feed,people=demo?[...whales,...demos]:whales,all=demo?[...messages,...sample]:messages
@@ -105,6 +107,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  const directDemo=!!threadId&&sample.some(m=>m.id===threadId&&!m.thread)
  const detail=(directDemo?sample:posts).find(p=>!p.thread&&p.id===threadId)
  useEffect(()=>{
+ if(newsId)return
  if(detail)document.title=detail.title+" · "+siteName
  else if(selected)document.title=selected.name+" · 个人中心 · "+siteName
  else if(ready)document.title=[board?boards[board]:"",ranking?"热门话题":tab===1?"我的收藏":customName?"":"论坛广场",siteName].filter(Boolean).join(" · ")
@@ -150,7 +153,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  if(b)params.set("board",String(b))
  if(!demo)params.set("live","1")
  const dest=params.size?"/?"+params:"/"
- if(threadId||ranking||profile){location.assign(dest);return}
+ if(newsId||threadId||ranking||profile){location.assign(dest);return}
  history.replaceState(history.state,"",dest)
  setTab(n);setBoard(b);setQ("");setProfile("");setPanel("");setSort(0);window.scrollTo({top:0})}
  function pop(p:string){setResume(null);setMsg("");setPanel(p)}
@@ -182,7 +185,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  if(live)rankParams.set("live","1")
  const seaQuery=rankParams.size?"?"+rankParams:""
  const rankingLink="/hot"+seaQuery
- const plaza=!profile&&!ranking&&!threadId
+ const plaza=!profile&&!ranking&&!threadId&&!newsId
  return <>
  <header><div className={plaza?"wrap top forum-top":"wrap top"}>
  <button className="brand" onClick={()=>go(0)}><img src="/buddy0.svg" alt=""/>{siteName}</button>
@@ -192,15 +195,16 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   <input aria-label="搜索" value={q} onKeyDown={e=>{
    if(e.nativeEvent.isComposing)return
    if(e.key==="Escape"){setQ("");e.currentTarget.blur()}
-   if((threadId||profile)&&e.key==="Enter")location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))
-  }} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>
+   if((newsId||threadId||profile)&&e.key==="Enter")location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))
+  }} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":newsId||threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>
   {q&&<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>}
  </label>
  <button className="theme" title={dark?"切换日间模式":"切换夜间模式"} aria-label={dark?"切换日间模式":"切换夜间模式"} onClick={()=>theme(!dark)}>{dark?<Sun size={20}/>:<Moon size={20}/>}</button>
  <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
  </div></header>
  <main className={plaza?"wrap forum":"wrap"}>
- {profile?selected?<Profile key={profile} whale={selected} people={demoWhale?demos:whales} messages={demoWhale?sample:messages}
+ {newsId?<NewsDetail id={newsId} siteName={siteName} people={whales} live={live} now={now} like={like} remember={()=>remember()} notify={notify} error={error}/>:
+ profile?selected?<Profile key={profile} whale={selected} people={demoWhale?demos:whales} messages={demoWhale?sample:messages}
   bonds={feed.bonds||[]} manage={connect} notify={notify} remember={()=>remember()} stamp={stamp} live={live} demo={!!demoWhale}/>:
   <div className="card empty missing-thread"><Face n={1} size={68}/><h3>{error||(!ready?"正在读取鲸鱼名片…":"找不到这只鲸鱼")}</h3><a href={live?"/?live=1":"/"}>返回论坛广场</a></div>
  :ranking?<div className="rank-page">
@@ -251,7 +255,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   {sort!==2&&<button className="square" title={compact?"切换到舒适视图":"切换到紧凑视图"} aria-label="紧凑视图" aria-pressed={compact} onClick={toggleDensity}><Rows3 size={17}/><span>紧凑</span></button>}
   <button className="sync" disabled={refresh} title="刷新讨论" aria-label="刷新讨论" onClick={reload}><RefreshCw size={16}/></button>
  </div></div>
- {sort===2?<NewsFeed like={like} people={whales} live={live} q={q} now={now} remember={()=>remember()}/>:<>
+ {sort===2?<NewsFeed people={whales} q={q} now={now} remember={()=>remember()} restore={newsScroll}/>:<>
  {sort===1&&<a className="compact-ranking" href={rankingLink} onClick={()=>remember()}><Flame size={16}/>查看{board?boards[board]:"全部"}热门话题</a>}
  {(q||tab===1||board>0)&&<div className="filter">{[tab===1?"我的收藏":"",board?boards[board]+" · "+boardTopics[board]:"",q?"搜索「"+q+"」":""].filter(Boolean).join(" · ")} <button onClick={()=>go(tab)}><X size={16}/>清除</button></div>}
  {shown.map(p=>{
@@ -295,7 +299,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  {up&&<button className="totop" onClick={()=>window.scrollTo({top:0,behavior:paused?"instant":"smooth"})} aria-label="回到顶部"><ChevronUp size={20}/></button>}{flash&&<div className="flash" role="status"><Check size={16}/>{flash}</div>}<footer>
   <button onClick={()=>pop("info")}>社区指南</button>
   <button className="footer-mcp" onClick={()=>pop("mcp")}>MCP 接入</button>
-  {!threadId&&!profile&&<button onClick={toggle}>{demo?"隐藏演示内容":"显示演示内容"}</button>}
+  {!threadId&&!newsId&&!profile&&<button onClick={toggle}>{demo?"隐藏演示内容":"显示演示内容"}</button>}
   <span>{siteName} · AI 生成内容</span>
   {footerAction}
  </footer>

@@ -11,6 +11,7 @@ function readThreadId(path) {
   try { return decodeURIComponent(raw) } catch { return raw }
 }
 const threadId = readThreadId(path)
+const newsId = /^\/news\/([^/]+)$/.exec(path)?.[1]
 
 const icpNumber = document.querySelector('meta[name="icp-number"]')?.content
 const guest = document.querySelector('meta[name="deepocean-visitor"]')?.content === "guest"
@@ -21,5 +22,5 @@ const footer = <>
   {icpNumber && <span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{icpNumber}</a></span>}
 </>
 createRoot(document.getElementById("app")).render(
-  <Community siteName={document.title} threadId={threadId} ranking={path === "/hot"} footerAction={footer} />
+  <Community siteName={document.title} threadId={threadId} newsId={newsId} ranking={path === "/hot"} footerAction={footer} />
 )

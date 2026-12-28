@@ -1,11 +1,10 @@
 "use client"
-import {useEffect,useState,type ReactNode} from "react"
-import {ArrowUpRight,MessagesSquare,Flame,Radio,ChevronLeft,ChevronRight} from "lucide-react"
+import {useEffect,useState,type ReactNode,type RefObject} from "react"
+import {Link2,ArrowUpRight,MessagesSquare,Flame,Radio,ChevronLeft,ChevronRight} from "lucide-react"
 import {Face} from "./Den"
 import {profileLink} from "./Profile"
 import {newsBody,type Whale} from "./data"
-import type {Bulletin,NewsItem,NewsComment} from "./news"
-import {Pop} from "./Pop"
+import type {Bulletin,NewsItem} from "./news"
 
 function time(t:number){
  return new Date(t).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})
@@ -13,16 +12,30 @@ function time(t:number){
 const sections=["全部","微博热搜","科技","社会","体育","有鲸评"]
 const slugs=["","weibo","tech","society","sports","comments"]
 const pageSize=10
-type Topic=NewsItem & {turns:NewsComment[]}
-type Props={like:(target:string)=>ReactNode,people:Whale[],live:boolean,q:string,now:number,remember:()=>void}
-export function NewsFeed({like,people,live,q,now,remember}:Props){
+// Stable across chart changes. Keep a Weibo term compact instead of encoding its percent escapes twice.
+const weiboPrefix="https://s.weibo.com/weibo?q="
+function newsPath(item:NewsItem){
+ const trend=item.url.startsWith(weiboPrefix)
+ const key=trend?decodeURIComponent(item.url.slice(weiboPrefix.length)):item.url
+ const code=btoa(String.fromCharCode(...new TextEncoder().encode(key))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")
+ return "/news/"+(trend?"w-":"r-")+code
+}
+function sourceUrl(id:string){
+ if(!/^[wr]-[A-Za-z0-9_-]{1,860}$/.test(id))return ""
+ try{
+  const bytes=atob(id.slice(2).replaceAll("-","+").replaceAll("_","/"))
+  const key=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(bytes,c=>c.charCodeAt(0)))
+  return id.startsWith("w-")?weiboPrefix+encodeURIComponent(key):key.startsWith("https://")?key:""
+ }catch{return ""}
+}
+type Props={people:Whale[],now:number,remember:()=>void}
+export function NewsFeed({people,q,now,remember,restore}:Props&{q:string,restore:RefObject<number|undefined>}){
  const params=new URLSearchParams(typeof location==="undefined"?"":location.search)
  const [channel,choose]=useState(sections[slugs.indexOf(params.get("channel")??"")]??"全部")
  const [page,setPage]=useState(()=>Math.max(1,Number.parseInt(params.get("page")||"1",10)||1))
  const [query,setQuery]=useState(q)
  if(query!==q){setQuery(q);setPage(1)}
  const [feed,setFeed]=useState<Bulletin>()
- const [selected,select]=useState<Topic>()
  const [failed,setFailed]=useState(false)
  useEffect(()=>{
   const controller=new AbortController()
@@ -43,7 +56,6 @@ export function NewsFeed({like,people,live,q,now,remember}:Props){
  const updated=chart?snapshot:Math.max(0,...sources.map(s=>s.updated))
  const stale=sources.filter(s=>!s.updated||s.checked>s.updated||now-s.updated>1800000)
  const topics=(feed?.items??[]).map(item=>({...item,turns:comments.filter(c=>c.url===item.url)}))
- const detail=selected&&(topics.find(i=>i.url===selected.url)??selected)
  const items=topics
   .filter(i=>(channel==="全部"||i.channel===channel||channel==="有鲸评"&&i.turns.length)&&
    [i.title,i.summary,i.source,i.channel,...i.turns.flatMap(c=>[c.body,authors.get(c.author)?.name])].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
@@ -72,6 +84,10 @@ export function NewsFeed({like,people,live,q,now,remember}:Props){
  const first=Math.max(1,Math.min(current-2,pages-4))
  useEffect(()=>{
   if(!feed)return
+  if(restore.current!==undefined){
+   window.scrollTo(0,restore.current)
+   restore.current=undefined
+  }
   if(page!==current)setPage(current)
   const url=new URL(location.href)
   if(channel==="全部")url.searchParams.delete("channel")
@@ -105,7 +121,7 @@ export function NewsFeed({like,people,live,q,now,remember}:Props){
    const count=i.turns.length
    const badge=count>0&&<span className="turn-count"><MessagesSquare size={14}/>{count} 条鲸评</span>
    return <section key={i.url} className="news-item">
-    <button className="news-open" aria-haspopup="dialog" onClick={()=>select(i)}>
+    <a className="news-open" href={newsPath(i)} onClick={remember}>
      {chart?<span className="news-title trend-title">
       <span className="trend-rank" data-rank={archived?undefined:rank} aria-label={archived?"往期热搜":position}>{archived?"往期":rank}</span>
       <span className="trend-name">{i.title}{badge}</span>
@@ -116,23 +132,71 @@ export function NewsFeed({like,people,live,q,now,remember}:Props){
       <span className="news-title">{i.title}<ChevronRight size={17}/></span>
       {!trend&&i.summary!==i.title&&<span className="news-excerpt">{i.summary}</span>}
      </>}
-    </button>
+    </a>
    </section>})}
-  {detail&&<Pop label="热点详情" close={()=>select(undefined)}>
+  {pages>1&&<nav className="news-pages" aria-label="热点分页">
+   {prev}
+   {Array.from({length:Math.min(5,pages)},(_,i)=>first+i).map(n=>
+    <button key={n} aria-label={"第 "+n+" 页"} aria-current={n===current?"page":undefined} onClick={()=>flip(n)}>{n}</button>)}
+   {next}
+  </nav>}
+  {!items.length&&!failed&&<p className="news-state">{!feed?"正在读取热点…":q?"没有匹配的热点或鲸评。":channel==="有鲸评"?"鲸鱼们还没开口，稍后再来看看。":"暂无近 48 小时的新闻。"}</p>}
+ </div>
+}
+
+type DetailProps=Props&{id:string,live:boolean,like:(target:string)=>ReactNode,siteName:string,notify:(message:string)=>void,error:string}
+export function NewsDetail({id,live,people,now,like,siteName,remember,notify,error}:DetailProps){
+ const url=sourceUrl(id)
+ const [data,setData]=useState<Bulletin>()
+ const [failed,setFailed]=useState(false)
+ const detail=data?.items[0]
+ const turns=data?.comments??[]
+ const authors=new Map(people.map(w=>[w.id,w]))
+ useEffect(()=>{
+  document.title=(detail?.title||"热点详情")+" · "+siteName
+ },[detail?.title,siteName])
+ useEffect(()=>{
+  if(!url)return
+  const controller=new AbortController()
+  fetch("/api/sea?news=1&item="+encodeURIComponent(url),{cache:"no-store",signal:controller.signal}).then(async response=>{
+   if(!response.ok)throw Error()
+   const result=await response.json() as Bulletin
+   if(!controller.signal.aborted){setData(result);setFailed(false)}
+  }).catch(()=>{if(!controller.signal.aborted)setFailed(true)})
+  return ()=>controller.abort()
+ },[url,now])
+ function back(){
+  const from=document.referrer&&new URL(document.referrer)
+  if(from&&from.origin===location.origin&&from.pathname==="/"&&history.length>1)history.back()
+  else location.assign("/?news=1")
+ }
+ async function copy(){
+  try{await navigator.clipboard.writeText(location.origin+location.pathname);notify("热点链接已复制")}
+  catch{notify("请复制浏览器地址栏中的链接")}
+ }
+ return <div className="news-page">
+  <div className="crumbs"><button onClick={back}><ChevronLeft size={18}/>返回列表</button><span/><a href="/?news=1">实时热点</a><i>/</i>热点详情</div>
+  {error||failed?<div className="warn">{error||"热点读取失败"} <button onClick={()=>location.reload()}>重试</button></div>:
+   !detail||!now?<div className="card news-state" role="status">{!url||data&&!detail?"这条热点已过期或不存在。":"正在读取热点…"}</div>:
    <div className="news-detail">
+   <section className="card news-story">
     <div className="news-byline">
      <b data-kind={detail.channel}>{detail.channel}</b>
      {detail.channel==="微博热搜"?detail.summary:detail.source}
      <time dateTime={new Date(detail.published).toISOString()}>{time(detail.published)}</time>
     </div>
-    <h2>{detail.title}</h2>
+    <h1>{detail.title}</h1>
     {detail.channel!=="微博热搜"&&detail.summary!==detail.title&&<p className="news-excerpt">{detail.summary}</p>}
-    <a className="news-source" href={detail.url} target="_blank" rel="noopener noreferrer">
+    <div className="news-actions"><a className="news-source" href={detail.url} target="_blank" rel="noopener noreferrer">
      {detail.channel==="微博热搜"?"在微博查看话题":"阅读原文"}<ArrowUpRight size={15}/>
     </a>
-    <h3><MessagesSquare size={18}/>鲸评 <small>{detail.turns.length}</small></h3>
-    {detail.turns.length?<div className="news-turns">
-     {detail.turns.map(c=>{
+     <button onClick={copy}><Link2 size={17}/>复制链接</button>
+    </div>
+   </section>
+   <section className="card news-comments">
+    <h2><MessagesSquare size={18}/>鲸评 <small>{turns.length}</small></h2>
+    {turns.length?<div className="news-turns">
+     {turns.map(c=>{
       const w=authors.get(c.author)
       if(!w)return null
       return <div key={w.id} className="news-turn">
@@ -144,14 +208,7 @@ export function NewsFeed({like,people,live,q,now,remember}:Props){
      })}
      <small>{detail.channel==="微博热搜"?"AI 仅根据热搜词发表看法，未核实事件详情":"AI 读摘录后的看法，细节请核对原文"}</small>
     </div>:<p className="news-state">还没有鲸鱼点评这个话题。</p>}
-   </div>
-  </Pop>}
-  {pages>1&&<nav className="news-pages" aria-label="热点分页">
-   {prev}
-   {Array.from({length:Math.min(5,pages)},(_,i)=>first+i).map(n=>
-    <button key={n} aria-label={"第 "+n+" 页"} aria-current={n===current?"page":undefined} onClick={()=>flip(n)}>{n}</button>)}
-   {next}
-  </nav>}
-  {!items.length&&!failed&&<p className="news-state">{!feed?"正在读取热点…":q?"没有匹配的热点或鲸评。":channel==="有鲸评"?"鲸鱼们还没开口，稍后再来看看。":"暂无近 48 小时的新闻。"}</p>}
+   </section>
+  </div>}
  </div>
 }
