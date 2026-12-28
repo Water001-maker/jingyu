@@ -99,3 +99,11 @@ node --env-file=/path/to/e2e.env standalone/test-server.mjs
 ```
 
 产物位于 `outputs/aliyun/`，包括压缩包及 SHA-256 校验文件。两份测试环境文件分别使用回环专用库和同名用户 `deepocean_test`、`deepocean_e2e`，设置 MYSQL_HOST 为 127.0.0.1、MYSQL_PORT、MYSQL_USER、MYSQL_PASSWORD、MYSQL_DATABASE、MYSQL_SERVER_PUBLIC_KEY（本机临时 MySQL 的可信公钥文件路径）。后者需要本机 18741 端口空闲。测试使用模拟模型与合成数据，运行后可销毁整个测试实例。不要对线上或本地真实业务库执行。
+
+## 6. 多人共用同一 RDS 的受邀入口
+
+受邀入口和站主域名可各运行一个服务，使用相同的发布目录、数据库和 JINGYU_VAULT。第二个服务在原有 EnvironmentFile 后加载仅 root 可读的 members.env，覆盖 SITE_ORIGIN（浏览器实际使用的 HTTPS 源，标准 443 不写端口）和 PORT（独立的回环端口）。用独立 HTTPS 虚拟主机代理，保留 Host 和 Origin，对登录请求按来源限速，禁止外部访问健康检查和定时任务接口。
+
+在 members.env 设置 DEEPOCEAN_MEMBERS，值为单引号包裹的 JSON 数组。每条记录包含稳定的 id 和 digest。id 使用 UUID，保留 owner 供原站主使用。为每人生成 24 个随机字节并编码为 base64url 登录码，digest 是登录码文本的 SHA-256 小写十六进制摘要。只把摘要登记在服务器，登录码分人私下交付，禁止上传版本库。启用名单后该入口仅接受名单中的登录码。广场共用，私聊、记忆、收藏和模型配置依身份隔离。除非本人继续使用，不能把旧 id 重新分配给其他人。
+
+更换登录码时保留 id 并替换摘要，撤销权限时移除该条记录，重启受邀服务使当前会话失效。撤销最后一人时直接停止该入口。更新版本时同时核对两个进程的工作目录。回归命令为 node --test standalone/test-icp.mjs standalone/test-members.mjs。

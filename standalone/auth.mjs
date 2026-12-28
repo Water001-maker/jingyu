@@ -1,9 +1,9 @@
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
 import { promisify } from "node:util"
 
 const derive = promisify(scrypt)
 const lifetime = 12 * 3600
-const loginPage = (siteName, icpNumber) => `<!doctype html>
+const loginPage = (siteName, icpNumber, invited) => `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${siteName}</title><link rel="icon" href="/favicon.svg">
 <style>
@@ -17,9 +17,9 @@ input{color:inherit;background:#102034;margin:10px 0 18px}button{color:white;bac
 :focus-visible{outline:3px solid #80bfff;outline-offset:2px}p{font-size:.88rem;color:#b6c8e1;margin:13px 0 0}p[role=alert]{color:#ffcdad}
 </style></head><body><main><header><h1>${siteName}</h1></header>
 <form method="post" action="/auth/login">
-<label for="password">站主密码</label>
+<label for="password">${invited ? "个人登录码" : "站主密码"}</label>
 <input type="password" name="password" id="password" autocomplete="current-password" required maxlength="128" autofocus>
-<button>登录</button><p>私人站点，仅限站主访问。</p></form></main>
+<button>登录</button><p>${invited ? "请使用收到的个人登录码。每人一码，请勿转发自己的登录码。" : "私人站点，仅限站主访问。"}</p></form></main>
 ${icpNumber ? `<footer><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${icpNumber}</a></footer>` : ""}
 </body></html>`
 
@@ -27,8 +27,8 @@ const redirect = (location, cookie) => new Response(null, {status:303,headers:{
   location, ...(cookie ? {"set-cookie":cookie} : {})
 }})
 
-export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber }) {
-  const login = loginPage(siteName, icpNumber)
+export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, members = new Map() }) {
+  const login = loginPage(siteName, icpNumber, members.size > 0)
   const [salt, expected] = hash.split(".")
   const secure = origin.startsWith("https:")
   const name = secure ? "__Host-deepocean" : "deepocean_local"
@@ -42,25 +42,37 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber }) 
     return new Response(html, { status, headers:{"Content-Type":"text/html; charset=utf-8"} })
   }
   return {
-    authenticated(req) { return sessions.get(current(req)) > Date.now() },
+    userId(req) {
+      const session = sessions.get(current(req))
+      return session?.expires > Date.now() ? session.userId : null
+    },
     page,
     redirectLogin() { return redirect("/login") },
     async signIn(req) {
       const now = Date.now()
       for (const t of attempts) if (now - t.at >= 60000) attempts.delete(t)
-      if (attempts.size >= 8) return page(429, "尝试次数过多，请稍后再试。")
+      if (!members.size && attempts.size >= 8) return page(429, "尝试次数过多，请稍后再试。")
       if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("content-type") || "")) return page(415)
       const attempt = {at:now}
-      attempts.add(attempt)
+      if (!members.size) attempts.add(attempt)
       const password = new URLSearchParams(await req.text()).get("password")
-      if (!password || password.length > 128 ||
-        !timingSafeEqual(await derive(password,salt,32), Buffer.from(expected,"hex")))
+      let userId = "standalone:owner"
+      if (members.size) {
+        // Member codes are random 192-bit secrets. The edge limits attempts per IP.
+        const digest = createHash("sha256").update((password || "").trim()).digest("hex")
+        userId = members.get(digest)
+        if (!userId) return page(401, "登录码不正确，请重试。")
+      } else if (!password || password.length > 128 ||
+        !timingSafeEqual(await derive(password,salt,32), Buffer.from(expected,"hex"))) {
         return page(401, "密码不正确，请重试。")
+      }
       attempts.delete(attempt)
       sessions.delete(current(req))
-      if (sessions.size >= 16) sessions.delete(sessions.keys().next().value)
+      for (const [key,session] of sessions) if (session.expires <= now) sessions.delete(key)
+      const own = [...sessions].filter(([,session])=>session.userId===userId)
+      if (own.length >= 16) sessions.delete(own[0][0])
       const id = randomBytes(32).toString("base64url")
-      sessions.set(id, now + lifetime * 1000)
+      sessions.set(id, {expires:now + lifetime * 1000, userId})
       return redirect("/", cookie(id,lifetime))
     },
     signOut(req) {

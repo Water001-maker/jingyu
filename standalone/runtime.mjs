@@ -5,4 +5,4 @@ import { AsyncLocalStorage } from "node:async_hooks"
 export const env = {}
 const identity = new AsyncLocalStorage()
 export const getChatGPTUser = async () => identity.getStore() ?? null
-export const asOwner = fn => identity.run({ userId: "standalone:owner" }, fn)
+export const asMember = (userId, fn) => identity.run({ userId }, fn)

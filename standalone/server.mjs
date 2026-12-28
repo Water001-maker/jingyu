@@ -1,7 +1,7 @@
 import { createServer } from "node:http"
 import { readdirSync, readFileSync } from "node:fs"
 import { extname } from "node:path"
-import { env, asOwner } from "./runtime.mjs"
+import { env, asMember } from "./runtime.mjs"
 import { createDatabase } from "./mysql.mjs"
 import { checkInstance } from "./instance.mjs"
 import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
@@ -85,8 +85,9 @@ function createHandler(options) {
     // No network endpoint is provided for the scheduler, even for the owner.
     if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
     if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()
-    if (!auth.authenticated(req)) return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
-    if (path === "/api/sea") return asOwner(()=> post ? community.POST(req) : community.GET(req))
+    const userId = auth.userId(req)
+    if (!userId) return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
+    if (path === "/api/sea") return asMember(userId,()=> post ? community.POST(req) : community.GET(req))
     if (!post && /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path)) return files.get("/index.html")()
     if (!post && files.has(path)) return files.get(path)()
     return failure(404,"页面不存在")
