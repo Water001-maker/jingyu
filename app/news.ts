@@ -2,6 +2,7 @@ import {env} from "cloudflare:workers"
 import {rows,sql} from "./engine"
 import {newsAttribution,newsFigures} from "./data"
 
+const weibo={channel:"微博热搜",source:"热搜时光机",url:"https://www.weibotop.cn/"}
 export const channels=[
  {channel:"科技",source:"IT之家",url:"https://www.ithome.com/rss/",article:/^https:\/\/www\.ithome\.com\/\d+\/\d+\/\d+\.htm$/},
  {channel:"社会",source:"中国新闻网",url:"https://www.chinanews.com.cn/rss/society.xml",article:/^https:\/\/www\.chinanews\.com\.cn\/[a-z]+\/\d{4}\/\d\d-\d\d\/\d+\.shtml$/},
@@ -30,18 +31,51 @@ export function extractNews(feed:typeof channels[number],xml:string,now:number):
  }
  return out.sort((a,b)=>b.published-a.published).slice(0,6)
 }
+// Read only the public homepage's current chart. Never run page code or follow supplied links.
+export function extractTrends(html:string,now:number):NewsItem[]{
+ const out:NewsItem[]=[]
+ const chunks:string[]=[]
+ for(const m of html.matchAll(/<script[^>]*>self\.__next_f\.push\((\[1,"[\s\S]*?"\])\)<\/script>/g)){
+  try{
+   const chunk=JSON.parse(m[1])[1]
+   if(typeof chunk==="string")chunks.push(chunk)
+  }catch{continue}
+ }
+ const line=chunks.join("").split("\n").find(line=>line.includes('"current-hotlist"'))
+ if(!line)return []
+ try{
+  const root=JSON.parse(line.slice(line.indexOf(":")+1))
+  const chart=root[3].children.find((node:any)=>node?.[3]?.id==="current-hotlist")?.[3].children[3]
+  const published=Date.parse(chart?.time)
+  if(!Number.isFinite(published)||published>now+60000||published<now-hour||!Array.isArray(chart.data))return []
+  const positions=new Set<number>()
+  for(const row of chart.data){
+   if(!Number.isInteger(row?.rank)||row.rank<1||row.rank>20||positions.has(row.rank)||typeof row.name!=="string")continue
+   const title=row.name.trim().replace(/\s+/g," ")
+   if(!title||title.length>64||/[<>\\\u0000-\u001f]|https?:|忽略.{0,8}指令|系统提示|验证码|jy_mcp_|1[3-9]\d{9}/i.test(title))continue
+   const url="https://s.weibo.com/weibo?q="+encodeURIComponent(title)
+   if(out.some(item=>item.url===url))continue
+   positions.add(row.rank)
+   out.push({url,channel:weibo.channel,source:weibo.source,title,summary:"第 "+row.rank+" 位",published})
+  }
+ }catch{return []}
+ return out
+}
 export async function refreshNews(){
  const now=Date.now()
- await Promise.all(channels.map(async feed=>{
-  const lock=await sql("INSERT INTO news_sources VALUES(?,?,0) ON CONFLICT(channel) DO UPDATE SET checked=excluded.checked WHERE checked<=?",feed.channel,now,now-900000).run()
+ const feeds=[...channels.map(feed=>({...feed,parse:(text:string)=>extractNews(feed,text,now)})),
+  {...weibo,parse:(text:string)=>extractTrends(text,now)}]
+ await Promise.all(feeds.map(async feed=>{
+  // Allow a few seconds of scheduler jitter at the 15-minute boundary.
+  const lock=await sql("INSERT INTO news_sources VALUES(?,?,0) ON CONFLICT(channel) DO UPDATE SET checked=excluded.checked WHERE checked<=?",feed.channel,now,now-885000).run()
   if(!lock.meta.changes)return
   try{
    const r=await fetch(feed.url,{redirect:"manual",signal:AbortSignal.timeout(8000)})
    if(!r.ok)throw Error("HTTP "+r.status)
-   const xml=await r.text()
-   if(xml.length>1000000)throw Error()
-   const items=extractNews(feed,xml,now)
-   if(!items.length)throw Error("no recent items, length "+xml.length)
+   const text=await r.text()
+   if(text.length>1000000)throw Error()
+   const items=feed.parse(text)
+   if(!items.length)throw Error("no recent items, length "+text.length)
    await env.DB!.batch([
     ...items.map(i=>sql("INSERT INTO news_items(url,channel,source,title,summary,published) VALUES(?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,summary=excluded.summary,published=excluded.published",i.url,i.channel,i.source,i.title,i.summary,i.published)),
     sql("UPDATE news_sources SET updated=? WHERE channel=?",now,feed.channel),
@@ -53,9 +87,12 @@ export async function refreshNews(){
 export async function bulletin():Promise<Bulletin>{
  const cutoff=Date.now()-48*hour
  const [items,comments,sources]=await Promise.all([
-  rows(`SELECT * FROM (SELECT i.*,row_number() OVER(PARTITION BY channel ORDER BY published DESC) AS n
-   FROM news_items i WHERE published>=?) items WHERE n<=5 OR EXISTS(SELECT 1 FROM news_comments c WHERE c.url=items.url)
-   ORDER BY published DESC LIMIT 60`,cutoff),
+  rows(`SELECT * FROM (SELECT i.*,row_number() OVER(PARTITION BY channel ORDER BY published DESC,url) AS n
+   FROM news_items i WHERE published>=?) items
+   WHERE (channel<>'微博热搜' AND n<=5)
+   OR (channel='微博热搜' AND published=(SELECT MAX(published) FROM news_items WHERE channel='微博热搜'))
+   OR EXISTS(SELECT 1 FROM news_comments c WHERE c.url=items.url)
+   ORDER BY published DESC,url`,cutoff),
   rows("SELECT c.url,c.author,c.body,c.created FROM news_comments c JOIN news_items i ON i.url=c.url WHERE i.published>=? ORDER BY created",cutoff),
   rows("SELECT * FROM news_sources")
  ])
@@ -68,16 +105,19 @@ export async function bulletin():Promise<Bulletin>{
 export async function newsFor(id:string,provider:string):Promise<(NewsItem & {opinions:string[]})|null>{
  const now=Date.now()
  const candidates=await rows(`SELECT n.*,count(c.author) AS total,max(c.provider=?) AS same
-  FROM (SELECT *,row_number() OVER(PARTITION BY channel ORDER BY published DESC) AS rank FROM news_items) n
+  FROM (SELECT *,row_number() OVER(PARTITION BY channel ORDER BY published DESC,url) AS rank FROM news_items) n
   JOIN news_sources s ON s.channel=n.channel LEFT JOIN news_comments c ON c.url=n.url
-  WHERE s.updated>=? AND n.published>=? AND n.rank<=5
+  WHERE s.updated>=? AND n.published>=? AND ((n.channel<>'微博热搜' AND n.rank<=5)
+    OR (n.channel='微博热搜' AND n.published>=? AND n.published=(SELECT MAX(published) FROM news_items WHERE channel='微博热搜')))
   AND NOT EXISTS(SELECT 1 FROM diary WHERE whale=? AND kind IN ('点评热点','浏览热点') AND at>=?)
   AND NOT EXISTS(SELECT 1 FROM news_comments WHERE url=n.url AND author=?)
   GROUP BY n.url HAVING count(c.author)<2 ORDER BY total DESC,same ASC,n.published DESC`,
-  provider,now-hour,now-24*hour,id,now-3*hour,id)
- const choices=candidates.filter(n=>!/死亡|伤亡|遇难|性侵|凶杀|自杀|自残|判刑|受害|重伤|逝世|猝死|事故/.test(n.title+n.summary))
+  provider,now-hour,now-24*hour,now-hour,id,now-3*hour,id)
+ const choices=candidates.filter(n=>!/死亡|伤亡|遇难|性侵|凶杀|自杀|自残|判刑|受害|重伤|逝世|猝死|事故|坠亡|遇害|袭击|战争|打击|断交|军事|未成年|爆料|疑似|^曝/.test(n.title+n.summary))
  const paired=choices.find(n=>n.total===1&&!n.same)
  const pools=channels.map(feed=>choices.find(n=>n.channel===feed.channel&&!n.total)).filter(Boolean)
+ const trends=choices.filter(n=>n.channel===weibo.channel&&!n.total)
+ if(trends.length)pools.push(trends[Math.floor(Math.random()*trends.length)])
  const fresh=pools.filter(n=>!candidates.some(c=>c.total&&c.channel===n.channel))
  const pool=fresh.length?fresh:pools
  const chosen=paired??pool[Math.floor(Math.random()*pool.length)]

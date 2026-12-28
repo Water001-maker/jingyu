@@ -144,7 +144,7 @@ function createHandler(options) {
 
 async function main(mode) {
   const config = databaseOptions()
-  if (!["migrate","tide","serve"].includes(mode)) throw new Error("未知命令")
+  if (!["migrate","news","tide","serve"].includes(mode)) throw new Error("未知命令")
   const secrets = runtimeOptions()
   const options = mode === "serve" ? webOptions() : null
   const db = await createDatabase(config)
@@ -153,6 +153,10 @@ async function main(mode) {
     await checkInstance(db,secrets.JINGYU_VAULT,mode === "migrate" ? config : undefined)
     if (mode === "migrate") {
       console.info("DeepOcean 已核对站点密钥并补齐缺失表")
+      return
+    }
+    if (mode === "news") {
+      await refreshNews()
       return
     }
     if (!options) {

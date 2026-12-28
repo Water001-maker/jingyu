@@ -1,0 +1,25 @@
+[Unit]
+Description=DeepOcean public news refresh
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=deepocean
+Group=deepocean
+WorkingDirectory=/opt/deepocean/current
+EnvironmentFile=/etc/deepocean/site.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.mjs news
+TimeoutStartSec=60s
+TimeoutStopSec=60s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=deepocean-news
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=

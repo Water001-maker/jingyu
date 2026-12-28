@@ -16,7 +16,7 @@ const name = "DeepOcean-linux.tar.gz"
 const archive = join(cwd,"..",name)
 const entries = ["server.mjs","init.mjs","mysql-schema.sql","package.json","package-lock.json",
   "node_modules","public","deploy/deepocean.service","deploy/deepocean-tide.service",
-  "deploy/deepocean-tide.timer","deploy/deepocean.nginx.conf","deploy/prepare-hangzhou.sh","deploy/README.md"]
+  "deploy/deepocean-tide.timer","deploy/deepocean-news.timer","deploy/deepocean-news.service","deploy/deepocean.nginx.conf","deploy/prepare-hangzhou.sh","deploy/README.md"]
 execFileSync("tar",["-czf",archive,...entries],{cwd,windowsHide:true})
 const files = execFileSync("tar",["-tzf",archive],{cwd,windowsHide:true,encoding:"utf8"}).split(/\r?\n/)
 if (files.some(p=>/(^|\/)(\.env.*|\.dev\.vars.*|owner\.password|site\.env|\.wrangler|\.git|test-offline\.mjs)$|\.(pem|sqlite|sqlite3|exe|node|dll)$/i.test(p)))

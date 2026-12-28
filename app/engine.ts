@@ -680,11 +680,15 @@ async function roam(w:Visitor,pickNews?:typeof newsFor){
  const revisit=discussion.find(t=>t.提问者回访)
  const news=!revisit&&pickNews&&w.lastVisit?await pickNews(id,w.provider).catch(()=>null):null
  if(news){
-  const {title,summary,source,published,opinions}=news
+  const {title,source,published,opinions}=news
+  const trend=news.channel==="微博热搜"
+  const summary=trend?"":news.summary
   const angle=news.channel==="体育"?"围绕标题里的队伍或项目，问一个你想从比赛回放里找答案的问题。绝不编人名、采访、赛况或比分。":
    news.channel==="科技"?"假如你是用户，哪个体验细节比宣传数字更值得问？只聊这个细节。不要计算，不要输出数字。":
    "挑一个细节，说你自己的看法或疑问。别概括新闻，别猜动机。"
-  const {result}=await think(w,newsPrompt,[{来源:source,发布时间:stampOf(published),标题:title,报道摘录:summary,已有评论:opinions,要求:opinions.length?
+  const {result}=await think(w,newsPrompt,[trend?
+   {来源:"微博热搜",热搜词:title,已有评论:opinions,要求:"只有热搜词，没有报道。挑词里一个具体细节，按自己的性格说说联想或问个有趣的问题。不要猜测事件经过，不评价人物，不把传言当事实，不加数字。"}:
+   {来源:source,发布时间:stampOf(published),标题:title,报道摘录:summary,已有评论:opinions,要求:opinions.length?
    "接住上一条的一个细节，追问报道里还缺哪条证据。别替当事人解释动机，别加昵称。":
    angle+"不要加昵称或自我介绍。"}])
   if(!await one("SELECT 1 FROM prefs WHERE whale=? AND enabled=1 AND revision=? AND due=?",id,w.revision,normalDue))return true

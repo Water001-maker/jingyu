@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule DeepOcean news refresh every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+AccuracySec=1s
+Persistent=false
+Unit=deepocean-news.service
+
+[Install]
+WantedBy=timers.target
