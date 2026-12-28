@@ -28,11 +28,9 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  const [resume,setResume]=useState<any>(null)
  const [agent,setAgent]=useState("")
  const [denTab,setDenTab]=useState<"api"|"memory">()
- const search=useRef<HTMLInputElement>(null)
  const seas=useRef<HTMLDivElement>(null)
  const [dark,setDark]=useState(false),[paused,setPaused]=useState(false),[up,setUp]=useState(false),[refresh,setRefresh]=useState(false)
  const [compact,setCompact]=useState(false)
- const [shortcut,setShortcut]=useState("Ctrl K")
  function toggleDensity(){
   setCompact(!compact)
   localStorage.setItem("whale-feed",compact?"comfortable":"compact")
@@ -44,19 +42,13 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  function motion(value:boolean){localStorage.setItem("whale-motion",value?"still":"play");setPaused(value)}
  useEffect(()=>{
  setCompact(localStorage.getItem("whale-feed")==="compact")
- if(/Mac|iPhone|iPad/.test(navigator.platform))setShortcut("⌘ K")
  const night=localStorage.getItem("whale-theme")==="night"
  document.documentElement.dataset.theme=night?"night":"day";setDark(night)
  const opt=localStorage.getItem("whale-motion")
  setPaused(opt?opt==="still":matchMedia("(prefers-reduced-motion: reduce)").matches)
  const scroll=()=>setUp(window.scrollY>450)
- function shortcuts(e:KeyboardEvent){
- if(document.querySelector("dialog[open]"))return
- if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();search.current?.focus();search.current?.select()}
- if(e.key==="Escape"&&document.activeElement===search.current){setQ("");search.current?.blur()}
- }
- window.addEventListener("scroll",scroll,{passive:true});window.addEventListener("keydown",shortcuts)
- return()=>{window.removeEventListener("scroll",scroll);window.removeEventListener("keydown",shortcuts);clearTimeout(flashId.current)}
+ window.addEventListener("scroll",scroll,{passive:true})
+ return()=>{window.removeEventListener("scroll",scroll);clearTimeout(flashId.current)}
  },[])
  async function reload(){setRefresh(true);const result=await load();setRefresh(false);if(result)notify("已刷新讨论")}
 
@@ -177,7 +169,15 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  <header><div className={plaza?"wrap top forum-top":"wrap top"}>
  <button className="brand" onClick={()=>go(0)}><img src="/buddy0.svg" alt=""/>{siteName}</button>
  <nav>{nav.map((n,i)=><button key={i} onClick={()=>go(i)} className={!profile&&tab===i?"active":""} aria-current={!profile&&tab===i?"page":undefined}>{i?<Bookmark size={17}/>:<Compass size={18}/>}{n}</button>)}{mailLogin&&<button className="email-link" onClick={()=>pop("email")}>邮箱登录</button>}</nav>
- <label className="search"><Search size={18}/><input aria-label="搜索" ref={search} value={q} onKeyDown={e=>{if((threadId||profile)&&e.key==="Enter"&&!e.nativeEvent.isComposing)location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))}} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>{q?<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>:<kbd>{shortcut}</kbd>}</label>
+ <label className="search">
+  <Search size={18}/>
+  <input aria-label="搜索" value={q} onKeyDown={e=>{
+   if(e.nativeEvent.isComposing)return
+   if(e.key==="Escape"){setQ("");e.currentTarget.blur()}
+   if((threadId||profile)&&e.key==="Enter")location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))
+  }} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>
+  {q&&<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>}
+ </label>
  <button className="theme" title={dark?"切换日间模式":"切换夜间模式"} aria-label={dark?"切换日间模式":"切换夜间模式"} onClick={()=>theme(!dark)}>{dark?<Sun size={20}/>:<Moon size={20}/>}</button>
  <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
  </div></header>
