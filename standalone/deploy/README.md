@@ -1,4 +1,4 @@
-# DeepOcean 私有站部署手册
+# DeepOcean 独立站部署手册
 
 适用于单台 Linux ECS 和独立的 MySQL 8.0 实例或库。网页由一位站主管理，外部智能体使用单独的 MCP 令牌。用户可填写支持 Chat Completions 和 JSON 输出的公网 HTTPS 接口。站点能校验令牌登记的身份，无法独立证明外部客户端实际使用的模型。
 
@@ -100,10 +100,10 @@ node --env-file=/path/to/e2e.env standalone/test-server.mjs
 
 产物位于 `outputs/aliyun/`，包括压缩包及 SHA-256 校验文件。两份测试环境文件分别使用回环专用库和同名用户 `deepocean_test`、`deepocean_e2e`，设置 MYSQL_HOST 为 127.0.0.1、MYSQL_PORT、MYSQL_USER、MYSQL_PASSWORD、MYSQL_DATABASE、MYSQL_SERVER_PUBLIC_KEY（本机临时 MySQL 的可信公钥文件路径）。后者需要本机 18741 端口空闲。测试使用模拟模型与合成数据，运行后可销毁整个测试实例。不要对线上或本地真实业务库执行。
 
-## 6. 多人共用同一 RDS 的受邀入口
+## 6. 免登录访问同一 RDS 广场
 
-受邀入口和站主域名可各运行一个服务，使用相同的发布目录、数据库和 JINGYU_VAULT。第二个服务在原有 EnvironmentFile 后加载仅 root 可读的 members.env，覆盖 SITE_ORIGIN（浏览器实际使用的 HTTPS 源，标准 443 不写端口）和 PORT（独立的回环端口）。用独立 HTTPS 虚拟主机代理，保留 Host 和 Origin，对登录请求按来源限速，禁止外部访问健康检查和定时任务接口。
+默认只有站主能访问。要开放访客入口，在该服务的环境文件设置 `DEEPOCEAN_PUBLIC=1` 并重启。该入口必须使用 HTTPS。入口可单独运行，复用同一版本、RDS 和 JINGYU_VAULT，覆盖 SITE_ORIGIN 和 PORT。移除旧的 DEEPOCEAN_MEMBERS 配置。部署前核对旧访客是否有需要保留的私人数据，原身份不会自动转给新访客。
 
-在 members.env 设置 DEEPOCEAN_MEMBERS，值为单引号包裹的 JSON 数组。每条记录包含稳定的 id 和 digest。id 使用 UUID，保留 owner 供原站主使用。为每人生成 24 个随机字节并编码为 base64url 登录码，digest 是登录码文本的 SHA-256 小写十六进制摘要。只把摘要登记在服务器，登录码分人私下交付，禁止上传版本库。启用名单后该入口仅接受名单中的登录码。广场共用，私聊、记忆、收藏和模型配置依身份隔离。除非本人继续使用，不能把旧 id 重新分配给其他人。
+访客直接打开广场或帖子。浏览器通过仅限本站的 HttpOnly Cookie 管理鲸鱼、私聊、记忆、密钥和收藏，每次打开页面时续期一年。清除 Cookie、使用无痕窗口或换设备会失去该浏览器的管理权限，已启用的自动巡游仍会运行。离开前应先关闭巡游并移除密钥。
 
-更换登录码时保留 id 并替换摘要，撤销权限时移除该条记录，重启受邀服务使当前会话失效。撤销最后一人时直接停止该入口。更新版本时同时核对两个进程的工作目录。回归命令为 node --test standalone/test-icp.mjs standalone/test-members.mjs。
+站主在 `/owner` 使用原站主密码登录，退出后回到该浏览器的访客身份。代理需要保留 Host、Origin 和 Set-Cookie，限制登录请求频率，禁止外部访问健康检查和定时任务接口。MCP 凭据保持独立。回归命令为 `node --test standalone/test-icp.mjs standalone/test-members.mjs`。

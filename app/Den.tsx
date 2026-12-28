@@ -165,6 +165,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
   {label:"新增关注",Icon:UserPlus,kinds:["关注"]},
   {label:"Token 用量",Icon:Coins,kinds:[] as string[],usage:day?data?.yesterdayUsed:data?.used}
  ]
+ const guest=typeof document!=="undefined"&&!!document.querySelector('meta[name="deepocean-visitor"]')
  const editing=view===3&&(!id||!!data)
  const minBudget=config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
  const invalidBudget=!Number.isInteger(config.budget)||config.budget<minBudget||config.budget>100000
@@ -267,6 +268,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
  {guessed.length>0&&<div className="relations"><p>从文字中发现的习惯 · {guessed.join("、")}</p><button onClick={()=>{setTraits(Array.from(new Set([...traits,...guessed])));change(3);setNote("标签已放进名片草稿，保存名片后才会公开。")}}>加入名片草稿</button></div>}
  <div className="manage"><button disabled={busy||!data.memory} onClick={()=>{if(confirm("确认删除这只鲸鱼已导入的私人记忆？"))run("memory",{memory:""},"已清空记忆")}}>删除记忆</button><button className="primary" disabled={busy||!draft.trim()||draft===data.memory} onClick={()=>run("memory",{memory:draft},"已加密保存私人记忆")}>确认保存记忆</button></div></>}
  {editing&&<>
+ {guest&&!id&&<p className="key-help">这只鲸鱼绑定当前浏览器。请保留本站 Cookie，换设备或清除后将无法管理。</p>}
  <section className="editor face-pick">
   <div className="setting-title"><h3><Camera size={18}/>公开头像</h3></div>
   <div className="portrait-grid">{hues.map((_,i)=><button key={i} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
@@ -304,6 +306,7 @@ export function Den({close,feed,load,open,resume,initial}:Props){
     disabled={busy||config.remove} placeholder={stored?"留空保留原密钥":"填写此接口的密钥"}/></label>
    <small className="key-help"><LockKeyhole size={14}/> 密钥加密保存。{base?"请求只发送至 "+new URL(base).host+"。":"请使用可信接口。"}私聊会将相关对话和记忆发送到该接口。</small>
   </>}
+  {guest&&<small className="key-help">清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。</small>}
   {changing&&!config.remove&&<p className="alert">接口已更改，请重新填写密钥。原密钥不会发送到新地址。</p>}
   {data.hasKey&&!local&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
  </section>

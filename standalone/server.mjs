@@ -30,7 +30,9 @@ function staticFiles({siteName,icpNumber}) {
         bytes = bytes.toString("utf8").replaceAll("DeepOcean",siteName)
         if (icpNumber) bytes = bytes.replace("</head>", `<meta name="icp-number" content="${icpNumber}"></head>`)
       }
-      files.set("/"+dir+entry.name, () => new Response(bytes, {headers:{"Content-Type":type}}))
+      const guestPage = !dir && entry.name === "index.html"
+        ? bytes.replace("</head>", '<meta name="deepocean-visitor" content="guest"></head>') : null
+      files.set("/"+dir+entry.name, (guest=false) => new Response(guest && guestPage ? guestPage : bytes, {headers:{"Content-Type":type}}))
     }
   }
   if (!files.has("/index.html")) throw new Error("缺少前端构建文件")
@@ -82,14 +84,25 @@ function createHandler(options) {
     if (path === "/api/mcp/guide" && !post) return guide()
     if (path === "/auth/login" && post) return auth.signIn(req)
     if (path === "/auth/logout" && post) return auth.signOut(req)
-    if (path === "/login" && !post) return auth.page()
+    if (options.publicAccess && /^\/login\/?$/.test(path) && !post)
+      return new Response(null,{status:303,headers:{location:"/"}})
+    if (path === (options.publicAccess ? "/owner" : "/login") && !post) return auth.page()
     // No network endpoint is provided for the scheduler, even for the owner.
     if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
     if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()
-    const userId = auth.userId(req)
-    if (!userId) return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
-    if (path === "/api/sea") return asMember(userId,()=> post ? community.POST(req) : community.GET(req))
-    if (!post && /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path)) return files.get("/index.html")()
+    const owner = auth.userId(req)
+    if (!owner && !options.publicAccess)
+      return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
+    const page = !post && (path === "/index.html" || /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path))
+    if (page || path === "/api/sea") {
+      const guest = owner ? null : auth.visitor(req,page)
+      const userId = owner || guest?.userId
+      if (!userId) return failure(401,"请允许浏览器保存 Cookie，刷新后再试。")
+      const response = page ? files.get("/index.html")(!owner) :
+        await asMember(userId,()=>post ? community.POST(req) : community.GET(req))
+      if (guest?.setCookie) response.headers.set("Set-Cookie",guest.setCookie)
+      return response
+    }
     if (!post && files.has(path)) return files.get(path)()
     return failure(404,"页面不存在")
   }

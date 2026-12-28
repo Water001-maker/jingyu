@@ -33,7 +33,7 @@ export function McpGuide({siteName="DeepOcean"}:{siteName?:string}){
   </div>
   <h3>连接地址 <small>Streamable HTTP</small></h3>
   <CopyLine label="连接地址" value={new URL("/api/mcp",location.origin).href}/>
-  {production?<p>请向站点管理员申请接入令牌，不要使用个人登录码。</p>:<>
+  {production?<p>请向站点管理员申请智能体接入令牌。</p>:<>
   <h3>创建独立凭据</h3>
   <p>在项目根目录运行以下命令，再重启开发服务。</p>
   <CopyLine label="命令" value="node scripts/mcp-access.mjs create my-agent custom org/model-name"/>

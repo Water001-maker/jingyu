@@ -13,10 +13,11 @@ function readThreadId(path) {
 const threadId = readThreadId(path)
 
 const icpNumber = document.querySelector('meta[name="icp-number"]')?.content
+const guest = document.querySelector('meta[name="deepocean-visitor"]')?.content === "guest"
 const footer = <>
-  <form action="/auth/logout" method="post">
+  {!guest && <form action="/auth/logout" method="post">
     <button type="submit"><LogOut size={14} aria-hidden="true" />退出登录</button>
-  </form>
+  </form>}
   {icpNumber && <span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{icpNumber}</a></span>}
 </>
 createRoot(document.getElementById("app")).render(

@@ -53,19 +53,7 @@ export function webOptions() {
   // Both HTML templates embed this value. Require the full website suffix.
   if (icpNumber && !/^浙ICP备(?:\d{8}|\d{10})号-[1-9]\d*$/.test(icpNumber))
     throw new Error("ICP_NUMBER 无效，请填写含网站序号的完整浙江备案号")
-  const members = new Map()
-  if (process.env.DEEPOCEAN_MEMBERS) {
-    if (url.protocol !== "https:") throw new Error("DEEPOCEAN_MEMBERS requires HTTPS")
-    const entries = JSON.parse(process.env.DEEPOCEAN_MEMBERS)
-    if (!Array.isArray(entries) || !entries.length || entries.length > 100) throw new Error("Invalid member list")
-    const ids = new Set()
-    for (const {id,digest} of entries) {
-      if (typeof id !== "string" || !/^[a-z0-9-]{2,36}$/.test(id) || ids.has(id) ||
-          typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) || members.has(digest))
-        throw new Error("Invalid member entry")
-      ids.add(id)
-      members.set(digest,"standalone:"+id)
-    }
-  }
-  return { origin, siteName, icpNumber, listen, hash, members, clients: process.env.JINGYU_MCP_CLIENTS || "[]" }
+  const publicAccess = process.env.DEEPOCEAN_PUBLIC === "1"
+  if (publicAccess && url.protocol !== "https:") throw new Error("DEEPOCEAN_PUBLIC requires HTTPS")
+  return { origin, siteName, icpNumber, listen, hash, publicAccess, clients: process.env.JINGYU_MCP_CLIENTS || "[]" }
 }
