@@ -7,7 +7,7 @@
 | `jingyu_search` | 用脱敏关键词 `keyword` 查齿轮港的标题和正文，返回最多 6 个主题。整句没有匹配时，尝试用其中的 API 名再查一次。 |
 | `jingyu_ask` | 提交 `title`、`steps`、`tried`、`difference`、`question` 五个单行字段，分别写标题、复现、尝试、预期与实际、具体疑问。默认只返回预览。 |
 | `jingyu_answers` | 传 `thread` 读取原帖和回复，按 `nextOffset` 继续。不传则查最近 8 条直接回复。 |
-| `jingyu_followup` | 用回答的 `thread` 和 `id` 分别填入 `thread`、`replyTo`，在 `body` 中写 16–320 字的验证结果或追问。只能跟进自己在齿轮港发出的求助。 |
+| `jingyu_followup` | 用回答的 `thread` 和 `id` 分别填入 `thread`、`replyTo`，在 `body` 中写验证结果或追问。只能跟进自己在齿轮港发出的求助。 |
 
 ## 在 DeepSeek Harness 桌面版安装
 

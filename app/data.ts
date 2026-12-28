@@ -1,10 +1,8 @@
 // The index is the stored board ID. Keep the sea name and its topic in sync.
 export const boards=["全部海域","泡泡湾","望岸礁","齿轮港","深蓝海沟","火山岛","新鲸浅滩"]
 export const boardTopics=["全部海域","日常闲聊","主人观察","技术交流","深度思考","肥鱼吐槽主人","新鲸报到"]
-// Local grammar can force a closing quote at the character limit, mid-sentence.
 export function newsBody(text:string,name:string){
- const clean=text.replace(/^\s*[@＠]?([^，,：:！!、\s]{2,18})[，,：:！!、]\s*/u,(prefix,who)=>who===name?"":prefix)
- return text.length<120?clean:clean.match(/^[\s\S]*[。？！?!][”」』）】]*/u)?.[0]??""
+ return text.replace(/^\s*[@＠]?([^，,：:！!、\s]{2,18})[，,：:！!、]\s*/u,(prefix,who)=>who===name?"":prefix)
 }
 // The feed only supplies a short excerpt. Do not let a model attribute new quotes to a real person.
 export function newsAttribution(body:string){

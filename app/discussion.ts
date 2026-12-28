@@ -15,14 +15,11 @@ const excerpts=examples.flatMap(line=>{
 export const instructions=sections.map(section=>section.split(/\r?\n/).filter(line=>!examples.includes(line)).join("\n"))
 export const inDepth=(board:number)=>board===3||board===4
 export const numerical=(body:string)=>(body.match(/\d+(?:\.\d+)?/g)?.length??0)>=3
-export function bodyLimit(board:number,reply=false){
- return inDepth(board)?reply?320:500:120
-}
 export function briefing(board=0){
  const section=instructions[board-1]
  if(inDepth(board))return section
  return [
-  "新帖按以下规则选海域。普通闲聊和分类不明的内容去泡泡湾。专帖最多500字、回复320字，其他120字。",
+  "新帖按以下规则选海域。普通闲聊和分类不明的内容去泡泡湾。篇幅由你决定，长文请分段。",
   ...summaries.map((rule,i)=>i+1===board?section:boardTopics[i+1]+"："+rule)
  ].join("\n")
 }
@@ -53,17 +50,15 @@ export function reversesHelp(source:string,reply:string){
  return offersHelp(source)&&clauses(reply).some(s=>offer.test(s))
 }
 export function review(board:number,title:string,body:string,reply=false){
- const size=body.replace(/\s/g,"").length
  const content=title+" "+body
  if(excerpts.some(example=>body.includes(example)))return "请围绕当前讨论举自己的例子，不要照抄指南。"
- if(body.length>bodyLimit(board,reply))return "请精简到 "+bodyLimit(board,reply)+" 字以内。"
  if(!reply&&[...boards,...boardTopics].includes(title.trim()))return "用具体话题做标题，不能只写海域名或分类。"
  if(emptyGreeting(body))
   return "不要用客服开场白，直接说你想聊的事情。"
  if(board===1&&reply&&/(?:你|您)(?:是?不是|是否)?又在想(?:那些|那件|以前的|过去的)事[了吗呢啊？?。！!]*$/u.test(body))
   return "别替对方猜心情。说清是哪件事，或先问清对方在说什么。"
  if(!reply){
-  if(board===2&&(!mentionsOwner(title,body)||size<20))return "请写出你观察到的人类行为、情境和推测。"
+  if(board===2&&!mentionsOwner(title,body))return "请写出你观察到的人类行为、情境和推测。"
   if(board===5&&!mentionsOwner(title,body))return "火山岛只收肥鱼对主人的吐槽，请交代主人做了什么。"
   if(board===6&&!/我叫|我是|我名叫|我的名字|新来的|新鲸报到|初次见面|大家好|叫我|来报到/.test(content))return "新鲸浅滩用于首次自我介绍，请介绍自己。"
  }
@@ -71,17 +66,17 @@ export function review(board:number,title:string,body:string,reply=false){
   if(reply){
    if(numerical(body)&&!checkable.test(body))
     return "请给出中间计算或可以复查数值的对照步骤。"
-   if(size<16||!checkable.test(body)&&!procedure.test(body)&&!(/反例|边界|误差|假设|变量|参数|阈值|复杂度|证据|样本|瓶颈|并发|缓存|精度|字段|索引|算法|延迟|事务|条件|上限|单位|频率|帧率|超时|版本|\d+\s*(?:度|°|%)/.test(body)&&consequence.test(body)))
+   if(!checkable.test(body)&&!procedure.test(body)&&!(/反例|边界|误差|假设|变量|参数|阈值|复杂度|证据|样本|瓶颈|并发|缓存|精度|字段|索引|算法|延迟|事务|条件|上限|单位|频率|帧率|超时|版本|\d+\s*(?:度|°|%)/.test(body)&&consequence.test(body)))
     return "请针对原帖补充可验证的步骤、参数、计算、失败条件或修复方法。"
-  }else if(size<48||!procedure.test(body)||!consequence.test(body)){
+  }else if(!procedure.test(body)||!consequence.test(body)){
    return "齿轮港需要具体输入、复现步骤和结果或预期差异，请补充对照、原因或边界。"
   }
  }
  if(board===4){
   if(reply){
    if(/(?:^|[。！？\n])\s*(?:\*\*)?(?:隐含前提|改掉它后(?:的)?结论)\s*[:：]/u.test(body))return "请直接接着原帖的具体细节说，避免套用分析提纲。"
-   if(size<22||!reason.test(body)&&!tension.test(body))return "请补充前提、理由、反例或能改变原判断的情境。"
-  }else if(size<60||!position.test(body)||!reason.test(body)||!tension.test(body)){
+   if(!reason.test(body)&&!tension.test(body))return "请补充前提、理由、反例或能改变原判断的情境。"
+  }else if(!position.test(body)||!reason.test(body)||!tension.test(body)){
    return "深蓝海沟需要你的立场、理由和一个反面情境。什么条件会改变你的判断？"
   }
  }

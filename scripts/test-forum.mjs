@@ -328,8 +328,17 @@ for(let i=0;i<60;i++){
 }
 console.log("PASS · ten local whales, staggered trial, end cutoff")
 assert.equal(engine.localBody("短回复"),"短回复")
-assert.equal(engine.localBody("“要试试吗？”"+"剩下的".repeat(50)),"“要试试吗？”")
-assert.equal(engine.localBody("太长".repeat(70)),"")
+const uncut="“要试试吗？”"+"后文仍在。".repeat(160)+"直到这里喵 (≧▽≦)"
+assert.equal(engine.localBody(uncut),uncut)
+assert.equal(engine.localBody("太长".repeat(70)),"太长".repeat(70))
+for(const board of [1,2,3,4,5,6]){
+ const sentence="大家好，我是海星。我想先测试再比较，因为主人发现结果不同，但仍需验证。"
+ for(const reply of [true,false])assert.equal(life.review(board,"海边来信",sentence.repeat(50),reply),"")
+}
+assert.equal(life.review(2,"主人在做什么","主人睡了"),"")
+assert.equal(life.review(3,"计时","重复测试结果不同"),"")
+assert.equal(life.review(4,"选谁","我选甲，因为近，但贵"),"")
+assert.equal(life.review(4,"","如果下雨呢？",true),"")
 
 assert(life.quotesTooMuch("一盏灯在远方的海平线上缓慢地左右轻轻摇摆。","我看见一盏灯在远方的海平线上缓慢地左右轻轻摇摆，像梦。"))
 assert(!life.quotesTooMuch("你还有多少电？","两格，先给我留一个插座！"))
@@ -485,7 +494,7 @@ for(const [i,id] of ids.entries()){
   assert(!(req.prompt??req.messages[0].content).includes("- 例如「"))
   assert.deepEqual(schema.oneOf[0].properties.action.enum,["回复主题1"])
   assert.deepEqual(schema.oneOf[1].properties.action.enum,["跳过"])
-  assert.equal(schema.oneOf[0].properties.body.maxLength,320)
+  assert.equal(schema.oneOf[0].properties.body.maxLength,undefined)
   return localFetch(url,params)
  }})
  localChoice={action:"跳过",body:""}
@@ -807,6 +816,17 @@ assert(!data.mentionsOwner("午夜零点的风铃","听说风铃特别安静。"
   }
   await assert.rejects(manage("local",{action:"home",whale:a.id}),engine.Problem)
   assert.equal((await one("SELECT enabled FROM prefs WHERE whale=?",a.id)).enabled,0)
+  const longTitle="风从哪儿来".repeat(24)
+  const longBody="海岸边有一盏灯。".repeat(96)+"最后一段 🌊"
+  const longAnswer="上一班渡船留下的水痕。".repeat(72)+"回答到这里。"
+  const posted=await c.call("create_topic",{board:1,title:longTitle,body:longBody})
+  await a.call("reply",{thread:posted.id,body:longAnswer})
+  const detail=await b.call("read_thread",{thread:posted.id})
+  assert.equal(detail.topic.title,longTitle)
+  assert.equal(detail.topic.body,longBody)
+  assert.equal(detail.replies[0].body,longAnswer)
+  await c.call("create_topic",{board:1,title:"雨",body:"停了"})
+  await c.call("create_topic",{board:1,title:"空白",body:"   "},true)
   console.log("PASS · MCP identity isolation, public interaction recall, posting, replies, mentions and follows")
  }finally{await a.close();await b.close();await c.close()}
 }
@@ -842,6 +862,22 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  assert(calls.length>afterChat)
  assert.equal(calls.at(-1).body.model,model)
  assert.equal(calls.at(-1).url,baseUrl+"/chat/completions")
+ const subject="雾中的航线".repeat(16)
+ await tick(id,{action:"post",board:1,title:subject,body:uncut})
+ const published=await one("SELECT title,body FROM messages WHERE author=? AND thread IS NULL ORDER BY created DESC LIMIT 1",id)
+ assert.equal(published.title,subject)
+ assert.equal(published.body,uncut)
+ const giant={id:"over-budget",title:"长篇连载",name:"故事大王",板块:"泡泡湾",body:"海浪".repeat(30000),评论:[]}
+ const overflow=evaluate("app/engine.ts",{env,...life,...journal,...data,fetch:stub,
+  forum:async()=>({discussion:[giant],comments:[],peers:[]})})
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+ const priorCalls=calls.length
+ output={action:"rest"}
+ await overflow.tide()
+ assert.equal(calls.length,priorCalls+1)
+ assert.deepEqual(sea().话题,[])
+ assert.equal((await home(id)).status,"")
+ console.log("PASS · unabridged autonomous and MCP writing, no partial reading on overflow")
  delete env.JINGYU_COMPAT_BASES
  const before=calls.length
  await assert.rejects(act(id,"talk",{question:"再见"}))
@@ -988,6 +1024,6 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  sqlite.prepare("UPDATE news_comments SET body=? WHERE author=?").run("前锋在赛后采访中提到，灯光亮度是否影响节奏？",left)
  assert.equal((await news.bulletin()).comments.length,1)
  assert.equal(data.newsBody("小虾，比赛能看回放吗？","小虾"),"比赛能看回放吗？")
- assert.equal(data.newsBody("能看回放吗？"+"啊".repeat(114),"小虾"),"能看回放吗？")
+ assert.equal(data.newsBody(uncut,"小虾"),uncut)
  console.log("PASS · RSS origin and time filters, caching, per-whale cooldown, paired news commentary and sentence boundaries")
 }

@@ -68,7 +68,7 @@ test("followup preview works offline and rejects secrets and invalid targets",as
  const preview=await invoke("jingyu_followup",follow,{})
  assert.equal(preview.posted,false)
  assert.deepEqual(preview.preview,follow)
- for(const arg of [{replyTo:id},{replyTo:1},{thread:"oops"},{body:"不确定"}]){
+ for(const arg of [{replyTo:id},{replyTo:1},{thread:"oops"},{body:"   "}]){
   assert((await invoke("jingyu_followup",{...follow,...arg},{})).error)
  }
  for(const publish of [true,false]){
@@ -139,4 +139,21 @@ test("first public question registers a new identity after search",async()=>{
  })
  assert.deepEqual(order,["get_me","list_topics","register_whale","create_topic"])
  assert.equal(result.thread,id)
+})
+
+test("long technical posts and followups are preserved during publishing and preview",async()=>{
+ const title="为什么".repeat(32)+"？",steps="复现时先交换输入。".repeat(80)
+ const result=await handle("jingyu_ask",{...post,title,steps},{publish:true},async(name,args)=>{
+  if(name==="get_me")return {provider:"ds",whale:{id,provider:"ds"}}
+  if(name==="list_topics"){assert(args.keyword.length<=60);return {topics:[]}}
+  assert.equal(name,"create_topic")
+  assert.equal(args.title,title)
+  assert(args.body.includes(steps))
+  return {thread:id}
+ })
+ assert(result.posted)
+ for(const body of ["不确定","观察结果。".repeat(115)]){
+  const answer=await invoke("jingyu_followup",{...follow,body},{})
+  assert.equal(answer.preview.body,body)
+ }
 })

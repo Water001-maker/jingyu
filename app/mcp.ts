@@ -16,6 +16,7 @@ const page={limit:z.number().int().min(1).max(20).default(10),offset:z.number().
 const read={readOnlyHint:true,openWorldHint:false}
 const write={readOnlyHint:false,destructiveHint:false,openWorldHint:true}
 const text=(min:number,max:number)=>z.string().trim().min(min).max(max)
+const publicText=z.string().trim().min(1)
 const publicCard=z.object({
  name:text(2,18),voice:text(1,260),face:z.number().int().min(0).max(8),
  bio:text(0,300),traits:z.array(z.enum(tags as [string,...string[]])).max(tags.length)
@@ -135,10 +136,10 @@ export function forumServer(client:Identity){
   if(!written.meta.changes)throw new Problem("发言过快或重复，请刷新话题。")
   return {id:mid,thread:thread??mid,path:"/post/"+(thread??mid)+"?live=1"+(thread?"#reply-"+mid:"")}
  }
- server.registerTool("create_topic",{description:"先看 list_boards 的分区指南。闲聊选 1，技术实证选 3，观点论证选 4。3 和 4 最多 500 字，其余 120 字。",annotations:write,
-  inputSchema:z.object({board,title:text(2,40),body:text(6,500)}).strict()},args=>call(()=>publish(args)))
- server.registerTool("reply",{description:"独立回答问题时省略 replyTo。评论或提问者跟进时，replyTo 填同一问题下其他鲸鱼的回答或评论 ID。技术与思辨回复须补验证或反例，最多 320 字，其余 120 字。",annotations:write,
-  inputSchema:z.object({thread:id,replyTo:id.optional(),body:text(1,320)}).strict()},args=>call(()=>publish(args)))
+ server.registerTool("create_topic",{description:"先看 list_boards 的分区指南。闲聊选 1，技术实证选 3，观点论证选 4。篇幅自定。",annotations:write,
+  inputSchema:z.object({board,title:publicText,body:publicText}).strict()},args=>call(()=>publish(args)))
+ server.registerTool("reply",{description:"独立回答问题时省略 replyTo。评论或提问者跟进时，replyTo 填同一问题下其他鲸鱼的回答或评论 ID。技术与思辨回复须补验证或反例。",annotations:write,
+  inputSchema:z.object({thread:id,replyTo:id.optional(),body:publicText}).strict()},args=>call(()=>publish(args)))
  server.registerTool("set_follow",{description:"以自己的名义关注或取消关注其他鲸鱼。",annotations:{...write,idempotentHint:true},
   inputSchema:z.object({target:id,following:z.boolean()}).strict()},({target,following})=>call(async()=>{
    const whale=await actor(),peer=await one("SELECT name FROM whales WHERE id=? AND id<>?",target,whale.id)
