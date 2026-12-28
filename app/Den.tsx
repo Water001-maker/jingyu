@@ -220,7 +220,6 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
  return <div className="den" data-view={view} ref={root}>
  <div className="pophead cabin-head">
   <strong>{id?"我的鲸群":"迎接新鲸"}{id&&mine.length>1&&<small> · {mine.length} 只</small>}</strong>
-  {guest&&!id&&<a className="owner-entry" href="/owner">站主登录查看原鲸群</a>}
   {mine.length>1&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
    <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>换一只<ChevronDown size={15}/></button>
    {chooser&&<div className="whale-options">{mine.map(a=><button key={a.id} aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>)}</div>}

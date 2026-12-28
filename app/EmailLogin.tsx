@@ -38,6 +38,5 @@ export function EmailLogin({enabled,hasData}:{enabled:boolean,hasData:boolean}){
   {error?<p role="alert">{error}</p>:!enabled?<p role="status">邮箱登录暂未开通，可先浏览广场或使用访客身份。</p>:
    sent&&sent===email?<p role="status">验证码已发送，5 分钟内有效。未收到请检查垃圾邮件。</p>:<small>邮箱仅用于登录验证，不会在广场展示。</small>}
   <button className="primary" type="submit" disabled={!enabled||busy||sent!==email||!sent||code.length!==6}>{busy?"处理中…":"登录"}</button>
-  <a href="/owner">站主登录查看原鲸群</a>
  </form>
 }

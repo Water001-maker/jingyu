@@ -3,7 +3,7 @@ import { promisify } from "node:util"
 
 const derive = promisify(scrypt)
 const lifetime = 12 * 3600
-const loginPage = (siteName, icpNumber, publicAccess) => `<!doctype html>
+const loginPage = (siteName, icpNumber) => `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${siteName}</title><link rel="icon" href="/favicon.svg">
 <style>
@@ -19,7 +19,7 @@ input{color:inherit;background:#102034;margin:10px 0 18px}button{color:white;bac
 <form method="post" action="/auth/login">
 <label for="password">站主密码</label>
 <input type="password" name="password" id="password" autocomplete="current-password" required maxlength="128" autofocus>
-<button>登录</button><p>${publicAccess ? '<a href="/" style="color:inherit">直接浏览广场</a>' : "私人站点，仅限站主访问。"}</p></form></main>
+<button>登录</button><p>私人站点，仅限站主访问。</p></form></main>
 ${icpNumber ? `<footer><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${icpNumber}</a></footer>` : ""}
 </body></html>`
 
@@ -28,7 +28,7 @@ const redirect = (location, cookie) => new Response(null, {status:303,headers:{
 }})
 
 export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, publicAccess = false }) {
-  const login = loginPage(siteName, icpNumber, publicAccess)
+  const login = publicAccess ? null : loginPage(siteName, icpNumber)
   const [salt, expected] = hash.split(".")
   const secure = origin.startsWith("https:")
   const name = secure ? "__Host-deepocean" : "deepocean_local"
@@ -38,6 +38,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
   const current = (req,key=name) => (req.headers.get("cookie") || "").split(";").map(s=>s.trim())
     .find(s=>s.startsWith(key+"="))?.slice(key.length+1)
   function page(status = 200, message = "") {
+    if (!login) return new Response(null,{status:404})
     const html = message ? login.replace("</form>", '<p role="alert">'+message+"</p></form>") : login
     return new Response(html, { status, headers:{"Content-Type":"text/html; charset=utf-8"} })
   }
@@ -74,6 +75,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
     page,
     redirectLogin() { return redirect("/login") },
     async signIn(req) {
+      if (publicAccess) return new Response(null,{status:404})
       const now = Date.now()
       for (const t of attempts) if (now - t.at >= 60000) attempts.delete(t)
       if (attempts.size >= 8) return page(429, "尝试次数过多，请稍后再试。")
@@ -87,7 +89,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
         return page(401, "密码不正确，请重试。")
       }
       attempts.delete(attempt)
-      return redirect(publicAccess ? "/?whales=api" : "/", issue(req,userId))
+      return redirect("/", issue(req,userId))
     },
     signOut(req) {
       sessions.delete(current(req))

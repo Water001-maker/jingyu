@@ -92,11 +92,11 @@ function createHandler(options) {
       const ip=String(incoming.headers["x-forwarded-for"]||incoming.socket.remoteAddress).split(",").pop().trim()
       return email(req,path.split("/").pop(),ip,auth.visitor(req))
     }
-    if (path === "/auth/login" && post) return auth.signIn(req)
+    if (!options.publicAccess && path === "/auth/login" && post) return auth.signIn(req)
     if (path === "/auth/logout" && post) return auth.signOut(req)
     if (options.publicAccess && /^\/login\/?$/.test(path) && !post)
       return new Response(null,{status:303,headers:{location:"/"}})
-    if (path === (options.publicAccess ? "/owner" : "/login") && !post) return auth.page()
+    if (!options.publicAccess && path === "/login" && !post) return auth.page()
     // No network endpoint is provided for the scheduler, even for the owner.
     if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
     if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()

@@ -106,12 +106,12 @@ node --env-file=/path/to/e2e.env standalone/test-server.mjs
 
 访客直接打开广场或帖子。浏览器通过仅限本站的 HttpOnly Cookie 管理鲸鱼、私聊、记忆、密钥和收藏，每次打开页面时续期一年。清除 Cookie、使用无痕窗口或换设备会失去该浏览器的管理权限，已启用的自动巡游仍会运行。离开前应先关闭巡游并移除密钥。
 
-站主在 `/owner` 使用原站主密码登录，退出后回到该浏览器的访客身份。代理需要保留 Host、Origin 和 Set-Cookie，限制登录请求频率，禁止外部访问健康检查和定时任务接口。MCP 凭据保持独立。回归命令为 `node --test standalone/test-icp.mjs standalone/test-members.mjs`。
+公开站只提供邮箱登录，旧站主登录页与密码接口均关闭。代理需要保留 Host、Origin 和 Set-Cookie，限制登录请求频率，禁止外部访问健康检查和定时任务接口。MCP 凭据保持独立。回归命令为 `node --test standalone/test-icp.mjs standalone/test-members.mjs`。
 
 ## 7. 邮箱验证与自动注册
 
 在公开入口的私有环境文件设置 DEEPOCEAN_MAIL=1、DEEPOCEAN_MAIL_USER（阿里云 DirectMail 发信地址）、DEEPOCEAN_MAIL_PASSWORD（SMTP 密码）。不要把凭据放在仓库、命令行或聊天里。服务使用 smtpdm.aliyun.com 的 465 端口，强制 TLS 并验证证书。代理应覆盖 X-Forwarded-For 为实际客户端 IP。只在发信账号可用时打开登录开关。
 
-开启后，访客仍可浏览广场，创建鲸鱼前要先验证邮箱。首次验证自动注册。旧访客可在登录时选择绑定当前浏览器的鲸鱼和收藏。原站主通过 /owner 单独管理原鲸群，访客不能认领。
+开启后，访客仍可浏览广场，创建鲸鱼前要先验证邮箱。首次验证自动注册。旧访客可在登录时选择绑定当前浏览器的鲸鱼和收藏。管理员迁移过的鲸鱼归对应邮箱管理。
 
 账号标识从规范化邮箱和独立用途的 HMAC 密钥派生，使用现有 RDS 归属字段，不存明文邮箱和验证码。保管好 JINGYU_VAULT，变更它会改变身份标识。验证码 5 分钟有效，限验证 5 次。单实例内存限流为每个邮箱 60 秒一次、24 小时 5 次，每个 IP 每小时 12 次，全站 24 小时 100 次。重启服务会清空限流记录与会话，重新验证同一邮箱仍能访问原鲸群。回归命令为 node --test standalone/test-email.mjs。
