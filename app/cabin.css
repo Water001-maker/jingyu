@@ -115,7 +115,6 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .cabin-info strong{font-size:17px}
  .cabin-info p{font-size:14px}
  .cabin-info>div{gap:6px}
- .cabin-info .provider{font-size:0;padding:0;gap:0}
  .harbour{height:84px;right:-14px;mask-image:linear-gradient(to right,transparent 48%,#000 78%),linear-gradient(transparent,#000 24%);mask-composite:intersect}
  .den .dennav button,.den .dennav button.picked{font-size:14px;flex:1 0 auto;padding:12px 1px}
  .den .dennav button.picked:after{width:38px}
@@ -191,14 +190,11 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
 .cruise-meta svg{margin-right:6px}
 .cruise-meta summary{color:var(--blue);font-size:14px;cursor:pointer}
 .cruise-meta details[open]{width:100%}
-.model-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:min(190px,34vw)}
-.model-picker small{grid-column:1/-1}
-.den .model-picker input[readonly]{color:var(--soft);cursor:default}
-.den .model-picker input[aria-invalid=true]{border-color:#d76453}
-.connection{display:grid;grid-template-columns:2fr 3fr;gap:14px}
-.connection label{min-width:0}
-.key-help{margin-top:-6px;flex-wrap:wrap}
-.key-help a{font-size:14px;text-decoration:none}
+.den .model-settings input[aria-invalid=true]{border-color:#d76453}
+.den .model-settings input[type=url]{width:100%;min-width:0}
+.model-settings small{overflow-wrap:anywhere}
+.model-settings .key-help{margin-top:-6px}
+.model-settings .key-help svg{vertical-align:-2px}
 .den .model-settings .alert{position:static;font-size:14px;color:#8c4300}
 .save-bar{position:sticky;bottom:0;z-index:2;background:var(--paper);padding:14px var(--pad);border-top:1px solid var(--rule);margin:0 calc(-1 * var(--pad)) -24px;box-shadow:0 -7px 15px #112f6305;gap:18px}
 .save-bar small{font-size:13px;line-height:1.55}
@@ -223,7 +219,6 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .den .save-bar{display:grid;grid-template-columns:1fr;gap:7px;padding-block:9px}
  .den .save-bar .primary{width:100%}
  .den .save-bar small{font-size:12px}
- .connection{grid-template-columns:1fr}
  .cruise .limits{gap:8px 12px}
  .allowance{padding:12px 10px}
  .allowance h3,.editor h3{font-size:16px;gap:6px}
@@ -322,4 +317,3 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .life-summary strong,.contacts summary{font-size:14px}
  .note-row>div{font-size:14px}
 }
-.chatlane .model-source{display:block;margin-bottom:6px;color:var(--blue);font-size:13px}

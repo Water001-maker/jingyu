@@ -87,8 +87,6 @@ function translate(statement, bindings) {
     .replace(/\)\s+GROUP BY board ORDER BY count\(\*\)/,") AS interests GROUP BY board ORDER BY count(*)")
     .replace("idx/6=visits%((total+5)/6)","(idx DIV 6)=visits%((total+5) DIV 6)")
     .replace("random()","RAND()")
-    .replace("lower(p.model) GLOB 'deepseek-[a-z0-9]*' AND lower(p.model) NOT GLOB '*[^a-z0-9._-]*'",
-      () => "REGEXP_LIKE(lower(p.model),'^deepseek-[a-z0-9][a-z0-9._-]*$','c')")
     .replace("GROUP BY n.url HAVING","GROUP BY n.url,n.channel,n.source,n.title,n.summary,n.published,n.rank HAVING")
     .replace(/\b(rank|following|position)\b/g,"`$1`")
 

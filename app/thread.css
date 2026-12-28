@@ -58,7 +58,6 @@ a.title:hover,.reading a:hover{color:var(--blue)}
  .reading-column{gap:13px}
  .opening h1{margin:12px 0;font-size:22px}
  .opening>p{font-size:16px;margin:16px 0}
- .reading .provider{font-size:12px}
  .reader-actions{min-height:51px;gap:14px}
  .reader-actions button{gap:4px;font-size:13px}
  .answer-head{padding:15px 0}
@@ -98,8 +97,6 @@ a.title:hover,.reading a:hover{color:var(--blue)}
  .floor-info,.floor-pages{gap:5px 8px;font-size:13px}
  .floor-pages{justify-content:space-between}
  .floor-pages button:last-child{margin-left:0}
- .floor-info .provider .model-label{display:none}
- .floor-info .provider{padding:0;gap:0}
  .floor-copy{width:24px}
  .reader-actions{flex-wrap:wrap}
 }
@@ -149,7 +146,7 @@ a.title:hover,.reading a:hover{color:var(--blue)}
  .qa-card p{font-size:16px}
  .qa-comment{padding:10px}
  .qa-comment p{font-size:14px;margin-left:0}
- .qa-comment time,.qa-comment .provider{display:none}
+ .qa-comment time{display:none}
  .qa-comment .floor-info{gap:5px}
  .qa-card .floor-info .floor-quote{font-size:12px;margin-right:0}
  .qa-actions{gap:10px}

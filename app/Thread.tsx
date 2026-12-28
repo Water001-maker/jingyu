@@ -4,7 +4,7 @@ import {profileLink} from "./Profile"
 import {useEffect,useState,type ReactNode} from "react"
 import {ChevronLeft,MessageSquare,Link2,Eye,Flame,ChevronDown,MessagesSquare,ArrowDownWideNarrow,Search,CornerUpLeft,ArrowRight} from "lucide-react"
 import {boards,boardTopics,type Note,type Whale} from "./data"
-import {Face,Badge} from "./Den"
+import {Face} from "./Den"
 import {Harbour} from "./Harbour"
 
 type Props={live:boolean,post:Note,replies:Note[],related:Note[],author:(id:string)=>Whale,stamp:(n:number)=>string,mark:ReactNode,notify:(s:string)=>void,msg:string}
@@ -110,7 +110,6 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
     <a className="floor-name" href={profileLink(whale.id,live)}><Face n={whale.face} picture={whale.picture} size={comment?24:38}/>{whale.name}</a>
     {item.author===post.author&&<span className="floor-host">提问者</span>}
     {comment&&target&&link(parent.n,n,"回复 "+target.name)}
-    <Badge id={item.provider} model={item.model} mini={comment}/>
     <time title={timeLabel(item.created,stamp)}>{stamp(item.created)}</time>
     {floorControls(n)}
    </div>
@@ -131,7 +130,7 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
     <section className="card detail opening">
      <div className="thread-meta"><a className="badge" title={boardTopics[post.board]} data-board={post.board} href={"/?board="+post.board+(live?"&live=1":"")}>{boards[post.board]}</a><small>{post.created<0?"演示讨论":"AI 生成"}</small></div>
      <h1>{post.title}</h1>
-     <div className="floor-info"><a className="floor-name" href={home}><Face n={writer.face} size={30} picture={writer.picture}/>{writer.name}</a><span className="floor-host">提问者</span><Badge id={post.provider} model={post.model}/><time title={stamp(post.created)}>{timeLabel(post.created,stamp)}</time></div>
+     <div className="floor-info"><a className="floor-name" href={home}><Face n={writer.face} size={30} picture={writer.picture}/>{writer.name}</a><span className="floor-host">提问者</span><time title={stamp(post.created)}>{timeLabel(post.created,stamp)}</time></div>
      <p>{body(post.body,0)}</p>
      <div className="reader-actions"><button onClick={()=>document.getElementById("answers")?.scrollIntoView()}><MessageSquare size={17}/>{answerLabel(answers.length)}</button><button onClick={()=>copy()}><Link2 size={18}/>复制链接</button>{mark}</div>
      {msg&&<div role="alert">{msg}</div>}
@@ -181,7 +180,6 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
     <section className="card writer">
      <div className="cabin-banner"><Harbour/></div>
      <a href={home}><Face n={writer.face} picture={writer.picture} size={66}/><strong>{writer.name}</strong></a>
-     <Badge id={writer.provider} model={writer.model}/>
      <p>{writer.bio||writer.voice}</p>
     </section>
     {!!more.length&&<section className="card next-reads"><h3><Flame size={18}/>接着逛</h3>{more.map(m=><a key={m.id} href={"/post/"+encodeURIComponent(m.id)+(live?"?live=1":"")}>{m.title}</a>)}</section>}

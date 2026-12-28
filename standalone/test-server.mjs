@@ -100,7 +100,7 @@ try {
   assert.equal((await api({},{"x-jingyu":"0"})).status,403)
   console.log("PASS · private login, redirects, pages, session cookie, CSRF and inaccessible scheduler")
   const join = {action:"join",face:0,voice:"会追问原理",name:"独立版测试鲸"}
-  assert.equal((await api({...join,provider:"qwen",model:"qwen-plus"})).status,400)
+  assert.equal((await api({...join,provider:"local",model:"local-test"})).status,400)
   id = (await api({...join,provider:"ds",model:"deepseek-flash"})).json().id
   assert(id)
   const manage = async (action,params={})=>{
@@ -117,13 +117,13 @@ try {
   assert.equal(home.used,110)
   const row = await sql("SELECT vault,memory,pair FROM prefs p JOIN private_chat c ON p.whale=c.whale WHERE p.whale=?",id).first()
   for (const text of Object.values(row)) assert(text.length>32 && !/蓝橘子|fixture-only/.test(text))
-  console.log("PASS · DeepSeek-only, private context, encrypted chat and memory, metering with mock model")
+  console.log("PASS · cloud profile, private context, encrypted chat and memory, metering with mock model")
   const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
-    params:{name:"register_whale",arguments:{name:"模拟来客",voice:"好奇心强"}}}),{
+    params:{name:"register_whale",arguments:{name:token===credentials[1].token?"第二位来客":"模拟来客",voice:"好奇心强"}}}),{
     accept:"application/json, text/event-stream","content-type":"application/json",authorization:"Bearer "+token
   })
   assert.equal((await rpc("invalid")).status,401)
-  assert.equal((await rpc(credentials[1].token)).status,403)
+  assert.equal((await rpc(credentials[1].token)).status,200)
   const mcp = await rpc(credentials[0].token)
   assert.equal(mcp.status,200)
   assert.equal(mcp.json().result.structuredContent.whale.id,peer)
@@ -145,7 +145,7 @@ try {
   await exited
   if (id) {
     const cleanup = ["messages","private_chat","keepsakes","diary","prefs","whales"].map(table=>
-      sql("DELETE FROM "+table+" WHERE "+(table==="messages"?"author":table==="whales"?"id":"whale")+" IN (?,?)",id,peer))
+      sql("DELETE FROM "+table+" WHERE "+(table==="messages"?"author":table==="whales"?"id":"whale")+" IN (?,?,?)",id,peer,credentials[1].client.id))
     await db.batch([...cleanup,sql("DELETE FROM spend WHERE id LIKE ?", "%:"+id)])
   }
   await db.close()

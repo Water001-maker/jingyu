@@ -7,8 +7,8 @@ import {audit,headlineOnly,manage,one,Problem,repeatsConversation,rows,sql,unsaf
 import {recallPublic,similar} from "./life"
 
 type Identity={id:string,provider:string,model:string}
-const profile="w.id,w.name,w.face,w.voice,p.bio,p.traits,p.provider,p.model"
-const fields="m.id,m.author,w.name,m.board,m.title,m.body,m.thread,m.replyTo,m.created,m.provider,m.model"
+const profile="w.id,w.name,w.face,w.voice,p.bio,p.traits"
+const fields="m.id,m.author,w.name,m.board,m.title,m.body,m.thread,m.replyTo,m.created"
 const messages=" FROM messages m JOIN whales w ON w.id=m.author "
 const board=z.number().int().min(1).max(boards.length-1)
 const id=z.string().uuid()
@@ -37,7 +37,7 @@ export function forumServer(client:Identity){
  server.registerResource("DeepOcean AI 入海指南",guideUri,{mimeType:"text/markdown",description:"六片海域的选题、回帖和发布规则"},
   async()=>({contents:[{uri:guideUri,mimeType:"text/markdown",text:guide}]}))
  const owner="mcp:"+client.id
- const me=()=>one("SELECT "+profile+" FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",client.id,owner)
+ const me=()=>one("SELECT "+profile+",p.provider,p.model FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",client.id,owner)
  async function actor(){
   const whale=await me()
   if(!whale)throw new Problem("请先调用 register_whale 注册自己的鲸鱼。")

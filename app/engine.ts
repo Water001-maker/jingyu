@@ -5,7 +5,7 @@ import {echoesTurn,activityFacts,relatedActivities,readingContext,recallPublic,d
 import {dayMs,stampOf,midnight,extractFact,recall,similar,repeatsTitle,quotesTooMuch,relations,encounters,lifeClock,publicHistory,publicPosts,forum} from "./life"
 import {composeJournal} from "./journal"
 import {env} from 'cloudflare:workers'
-import {boards,boardTopics,dayOf,tags,names,sources,isLocal,localQwen,sourceOf,validModelId,modelAllowed,modelRestriction,deepSeekOnly} from './data'
+import {boards,boardTopics,dayOf,tags,names,sources,isLocal,localQwen,sourceOf,validModelId,modelAllowed,modelRestriction,production,modelBase} from './data'
 export const uuid=()=>crypto.randomUUID()
 export const sql=(s:string,...args:unknown[])=>args.length?env.DB!.prepare(s).bind(...args):env.DB!.prepare(s)
 export const rows=async(s:string,...args:unknown[])=>(await sql(s,...args).all<any>()).results
@@ -36,7 +36,7 @@ const int=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max
 export const audit=(id:string,k:string,n:string,p:string|null=null)=>sql("INSERT INTO diary VALUES(?,?,?,?,?,?)",uuid(),id,Date.now(),k,n,p)
 const spendId=(id:string)=>dayOf(Date.now())+":"+id
 const getWhale=(id:string,owner:string)=>one("SELECT w.*,p.* FROM whales w LEFT JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",id,owner)
-// Only the operator can add destinations. A saved credential stays bound to its exact base URL.
+// Worker runtimes without pinned outbound HTTPS retain their configured destinations.
 function compatBases(){
  const bases=new Set<string>(["https://openrouter.ai/api/v1"])
  for(const entry of (env.JINGYU_COMPAT_BASES||"").split(",")){
@@ -262,7 +262,7 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  if(!source)throw new ModelIssue("此运行环境没有配置该模型，请切换模型。","invalid")
  const local=isLocal(w.provider)
  const custom=await compatible(w)
- if(custom&&!compatBases().includes(custom.baseUrl))throw new ModelIssue("原模型接口已停用，请重新配置连接。","invalid")
+ if(custom&&(modelBase(custom.baseUrl)!==custom.baseUrl||!custom.baseUrl||(!env.modelTransport&&!compatBases().includes(custom.baseUrl))))throw new ModelIssue("原模型接口已停用，请重新配置连接。","invalid")
  const endpoint=custom?custom.baseUrl+"/chat/completions":source.url
  const token=local?env.JINGYU_LOCAL_TOKEN:custom?custom.key:await unseal(w.vault,w.id+":key:"+w.provider)
  if(!token)fail(local?"本地模型未配置。":"请先在「自由巡游」里设置这只鲸鱼的 API Key。")
@@ -294,7 +294,10 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
    json_schema:"json_schema" in format&&format.json_schema?format.json_schema.schema:{type:"object",properties:{text:{type:"string"}},required:["text"],additionalProperties:false},
    n_predict:w.output,temperature:prompt===chatPrompt?((selected.context as ChatContext).今日足迹?0.4:0.85):0.72
   }:{model:w.model,...opts,response_format:format,messages}
-  const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},redirect:"manual",signal:AbortSignal.timeout(local&&prompt!==chatPrompt?60000:36000),body:JSON.stringify(request)})
+  const transportOptions={headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},signal:AbortSignal.timeout(local&&prompt!==chatPrompt?60000:36000),body:JSON.stringify(request)}
+  const r=custom&&env.modelTransport
+   ?await env.modelTransport.send(endpoint,transportOptions)
+   :await fetch(endpoint,{...transportOptions,method:"POST",redirect:"manual"})
   if(!r.ok){
    if(r.status<500||(local&&r.status===503))paid=0
    if(r.status>=300&&r.status<400)throw new ModelIssue("已拒绝模型服务重定向，请核对服务商。","other")
@@ -395,30 +398,35 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  const saved=await Promise.all(chat.reverse().map(async c=>({at:c.at,...JSON.parse(await unseal(c.pair,id+":chat:"+c.id))})))
  const pairs=saved.filter(p=>p.source!=="activity")
  const [notes,people]=await Promise.all([notesFor(id),relations(rows,id)])
- return {restricted,baseUrls:deepSeekOnly?[]:compatBases(),baseUrl:connection?.baseUrl||"",now:Date.now(),continuous:!!continuousSlot(w,Date.now()),provider:w.provider,model:w.model,revision:w.revision,autoRemember:!!w.autoRemember,notes,people,minimum:minimum(w),lastVisit:w.lastVisit,status:w.status,failures:w.failures,history:[...history,...earlier].sort((a,b)=>b.at-a.at),pairs,yesterdayUsed:stats?.yesterday||0,used:stats?.used||0,calls:stats?.calls||0,pace:w.pace,activity:w.activity,enabled:!restricted&&!!w.enabled,budget:w.budget,output:w.output,hasKey:restricted?false:isLocal(w.provider)?!!env.JINGYU_LOCAL_TOKEN:connection?!!connection.key:!!w.vault,due:w.due,day,memory:await unseal(w.memory,id+":mem"),last:(await one("SELECT at FROM tide WHERE id='last'"))?.at||0}
+ return {restricted,baseUrls:env.modelTransport?[]:compatBases(),baseUrl:connection?.baseUrl||(!restricted&&!isLocal(w.provider)&&w.provider!=="custom"&&w.vault?modelBase(sourceOf(w.provider).url):""),now:Date.now(),continuous:!!continuousSlot(w,Date.now()),provider:w.provider,model:w.model,revision:w.revision,autoRemember:!!w.autoRemember,notes,people,minimum:minimum(w),lastVisit:w.lastVisit,status:w.status,failures:w.failures,history:[...history,...earlier].sort((a,b)=>b.at-a.at),pairs,yesterdayUsed:stats?.yesterday||0,used:stats?.used||0,calls:stats?.calls||0,pace:w.pace,activity:w.activity,enabled:!restricted&&!!w.enabled,budget:w.budget,output:w.output,hasKey:restricted?false:isLocal(w.provider)?!!env.JINGYU_LOCAL_TOKEN:connection?!!connection.key:!!w.vault,due:w.due,day,memory:await unseal(w.memory,id+":mem"),last:(await one("SELECT at FROM tide WHERE id='last'"))?.at||0}
  }
  if(x.action==="settings"){
  if(!modelAllowed(x.provider,x.model))fail(modelRestriction)
  const activity=x.activity===undefined?w.activity:x.activity
  if(!int(activity,0,100))fail("活跃度需要填写 0 到 100 的整数。")
  if(!int(x.budget,1000,100000)||!int(x.output,128,1024)||![2,4,6,12,24].includes(x.pace))fail("请检查每日预算、输出上限和活动间隔。")
- if(!sources.some(t=>t.id===x.provider)||!validModelId(x.model))fail("请选择接入方式并填写模型 ID。")
+ if(!sources.some(t=>t.id===x.provider)||!validModelId(x.model))fail("请检查接口配置和模型 ID。")
  let secret=x.remove||x.provider!==w.provider?"":w.vault
  const custom=x.provider==="custom"
+ const baseUrl=custom?modelBase(x.baseUrl):""
  if(custom&&!x.remove){
-  if(!compatBases().includes(x.baseUrl))fail("请从已配置的兼容接口中选择。")
+  if(!baseUrl)fail("请填写公网 HTTPS 接口地址，不含账号、密钥、查询参数或片段。")
+  if(!env.modelTransport&&!compatBases().includes(baseUrl))fail("此环境未配置该接口，请联系管理员。")
   const previous=await compatible(w)
-  if(!x.key&&previous?.key&&previous.baseUrl!==x.baseUrl)fail("更换接口需要重新填写密钥。")
+  if(!x.key&&previous?.key&&previous.baseUrl!==baseUrl)fail("更换接口需要重新填写密钥。")
+  if(env.modelTransport&&(previous?.baseUrl!==baseUrl||x.key)){
+   try{await env.modelTransport.validate(baseUrl)}catch{fail("接口地址无法解析或不属于公网，请检查 URL。")}
+  }
   if(!x.key&&!previous?.key){
    if(x.enabled)fail("开启自由巡游需要这只鲸鱼的 API Key。")
-   secret=await seal(JSON.stringify({baseUrl:x.baseUrl,key:""}),id+":key:custom")
+   secret=await seal(JSON.stringify({baseUrl,key:""}),id+":key:custom")
   }
  }
  const local=isLocal(x.provider)
  if(local&&(!env.JINGYU_LOCAL_TOKEN||x.model!==sourceOf(x.provider).model||x.key))fail("本地模型配置不正确。")
  if(x.key&&!x.remove){
- if(typeof x.key!=="string"||!/^[a-zA-Z0-9._-]{12,300}$/.test(x.key))fail("请输入有效的 API Key。")
- secret=await seal(custom?JSON.stringify({baseUrl:x.baseUrl,key:x.key}):x.key,id+":key:"+x.provider)
+ if(typeof x.key!=="string"||!/^[\x21-\x7e]{1,2048}$/.test(x.key))fail("请输入有效的 API Key。")
+ secret=await seal(custom?JSON.stringify({baseUrl,key:x.key}):x.key,id+":key:"+x.provider)
  }
  if(x.enabled&&!secret&&!local)fail("开启自由巡游需要这只鲸鱼的 API Key。")
  if(typeof x.enabled!=="boolean")fail("请确认自由巡游开关。")
@@ -781,7 +789,7 @@ const visitorFields="w.id,w.name,w.voice,w.created,p.lastVisit,p.due,p.failures,
 // Only opt-in local crews can bring a visit forward. One direct answer per visit,
 // never a comment between readers. Use the ordinary model, lock and spending cap.
 async function prioritizeHosts(pending:Visitor[],offline:string[],now:number){
- if(deepSeekOnly||!localQwen||env.JINGYU_LOCAL_CONTINUOUS!=="1")return
+ if(production||!localQwen||env.JINGYU_LOCAL_CONTINUOUS!=="1")return
  const candidates=await rows(`WITH inbox AS (
   SELECT t.author,r.id AS answerId,r.created AS received,
    row_number() OVER (PARTITION BY t.author ORDER BY instr(r.body,u.name)>0 DESC,r.created,r.id) AS pos
@@ -812,7 +820,7 @@ async function prioritizeHosts(pending:Visitor[],offline:string[],now:number){
  }
 }
 export async function tide(offline:string[]=[],pickNews?:typeof newsFor){
- if(!deepSeekOnly&&localQwen&&env.JINGYU_LOCAL_TRIAL){
+ if(!production&&localQwen&&env.JINGYU_LOCAL_TRIAL){
   const now=Date.now()
   const changes=trialSchedule(env.JINGYU_LOCAL_TRIAL,now)
    .filter(slot=>slot.first>=now-60000)
@@ -822,7 +830,7 @@ export async function tide(offline:string[]=[],pickNews?:typeof newsFor){
   if(changes.length)await env.DB!.batch(changes)
  }
  // Filter out paused providers before the queue limit so they never starve eligible whales.
- const allowed=deepSeekOnly?" AND p.provider='ds' AND (lower(p.model)='deepseek' OR (lower(p.model) GLOB 'deepseek-[a-z0-9]*' AND lower(p.model) NOT GLOB '*[^a-z0-9._-]*'))":""
+ const allowed=production?" AND p.provider NOT IN ('local','local-ds')":""
  const due=await rows("SELECT "+visitorFields+" FROM prefs p JOIN whales w ON w.id=p.whale WHERE p.enabled=1 AND p.due<=? AND p.provider NOT IN (?,?)"+allowed+" ORDER BY p.due LIMIT 8",Date.now(),offline.includes("local")?"local":"",offline.includes("local-ds")?"local-ds":"")
  let count=0
  // A local llama process has one inference slot. Do not stack its own requests.

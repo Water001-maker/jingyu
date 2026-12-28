@@ -6,6 +6,7 @@ import { createDatabase } from "./mysql.mjs"
 import { checkInstance } from "./instance.mjs"
 import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
 import { createAuth } from "./auth.mjs"
+import { modelTransport } from "./model-transport.mjs"
 import * as community from "../app/api/sea/route.ts"
 import * as mcp from "../app/api/mcp/route.ts"
 import { GET as guide } from "../app/api/mcp/guide/route.ts"
@@ -117,7 +118,7 @@ async function main(mode) {
   const secrets = runtimeOptions()
   const options = mode === "serve" ? webOptions() : null
   const db = await createDatabase(config)
-  Object.assign(env, secrets, {DB:db})
+  Object.assign(env, secrets, {DB:db,modelTransport})
   try {
     await checkInstance(db,secrets.JINGYU_VAULT,mode === "migrate" ? config : undefined)
     if (mode === "migrate") {

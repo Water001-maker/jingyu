@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "build": "node build.mjs",
     "release": "node release.mjs"
@@ -12,6 +14,7 @@
     "mysql2": "3.27.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.0"
+    "esbuild": "0.28.0",
+    "ipaddr.js": "2.2.0"
   }
 }

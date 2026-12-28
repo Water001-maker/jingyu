@@ -127,15 +127,15 @@ try {
   console.log("PASS · concurrent budget reservations, feed locking, news upsert and duplicate handling")
 
   // Restrict both the queue and the scheduler marker to this run. The two
-  // workers race one enabled whale with activity=0, so no model is contacted.
+  // workers race two enabled whales with activity=0, so no model is contacted.
   await act("settings",{revision:home.revision,provider:"ds",model:"deepseek-flash",
     enabled:true,activity:0,budget:10000,output:384,pace:6,key:"fixture-only-key"})
   await sql("UPDATE prefs SET due=0 WHERE whale=?",id).run()
-  await sql("UPDATE prefs SET enabled=1,provider='qwen',activity=0 WHERE whale=?",peer).run()
+  await sql("UPDATE prefs SET enabled=1,provider='qwen',model='qwen-plus',activity=0 WHERE whale=?",peer).run()
   let productionFilter = false
   env.DB = {...DB,prepare(query) {
     if (query.includes("WHERE p.enabled=1 AND p.due<=?")) {
-      productionFilter = query.includes(" GLOB ")
+      productionFilter = query.includes("NOT IN ('local','local-ds')")
       const scoped = DB.prepare(query.replace("WHERE p.enabled=1","WHERE p.whale IN (?,?) AND p.enabled=1"))
       return {bind:(...args)=>scoped.bind(id,peer,...args)}
     }
@@ -147,10 +147,10 @@ try {
   }}
   const results = await Promise.all([engine.tide(),engine.tide()])
   assert(productionFilter)
-  assert.equal(results[0].count+results[1].count,1)
-  assert.equal(await sql("SELECT lastVisit FROM prefs WHERE whale=?",peer).first("lastVisit"),0)
+  assert.equal(results[0].count+results[1].count,2)
+  assert(await sql("SELECT lastVisit FROM prefs WHERE whale=?",peer).first("lastVisit"))
   assert(await sql("SELECT at FROM tide WHERE id=?",id).first("at"))
-  console.log("PASS · DeepSeek-only queue, scheduler overlap and marker upsert")
+  console.log("PASS · multi-provider queue, scheduler overlap and marker upsert")
 } finally {
   env.DB = DB
   await Promise.all(clients.map(c=>c.close()))

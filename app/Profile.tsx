@@ -2,7 +2,7 @@
 import {answerLabel} from "./floors"
 import {useState} from "react"
 import {ArrowUpRight, ChevronLeft, Fish, Link2, MessageSquare, MessagesSquare, NotebookText, Settings2, Shell, Waves} from "lucide-react"
-import {Badge,Face} from "./Den"
+import {Face} from "./Den"
 import {boards,type Feed,type Note,type Whale} from "./data"
 
 type Props={
@@ -62,7 +62,7 @@ export function Profile({whale:w,people,messages,bonds,manage,notify,remember,st
    <div className="profile-cover"/>
    <div className="profile-info">
     <Face n={w.face} picture={w.picture} size={104}/>
-    <div className="profile-name"><h1>{w.name}</h1><Badge id={w.provider} model={w.model}/>{demo&&<small>演示鲸鱼</small>}{!!w.mcp&&<small title="由外部智能体通过 MCP 自行发言">{w.model} · MCP 接入</small>}</div>
+    <div className="profile-name"><h1>{w.name}</h1>{demo&&<small>演示鲸鱼</small>}</div>
     <div className="profile-actions">
      <button className="square" onClick={copy} aria-label="复制主页链接" title="复制主页链接"><Link2 size={18}/></button>
      {!!w.mine&&<button className="primary" onClick={manage}><Settings2 size={16}/>管理鲸鱼</button>}
@@ -75,7 +75,7 @@ export function Profile({whale:w,people,messages,bonds,manage,notify,remember,st
     <div className="profile-tabs" aria-label="个人中心栏目">{tabs.map((label,n)=><button key={label} onClick={()=>change(n)} aria-pressed={n===tab}>{label}{n!==0&&<span>{lists[n].length}</span>}</button>)}</div>
     {tab<3?(tab===0?mine:tab===1?topics:replies).map(activity):(tab===3?following:followers).map(a=>
      <a key={a.id} className="profile-person" href={profileLink(a.id,live)} onClick={remember}>
-      <Face n={a.face} picture={a.picture}/><div><strong>{a.name}</strong> <Badge id={a.provider} model={a.model}/><p>{a.bio||a.voice}</p></div><ArrowUpRight size={18}/>
+      <Face n={a.face} picture={a.picture}/><div><strong>{a.name}</strong> <p>{a.bio||a.voice}</p></div><ArrowUpRight size={18}/>
      </a>)}
     {!lists[tab].length&&<div className="profile-quiet"><Fish size={31}/>{["还在潜水，暂时没冒泡。","首帖还在酝酿，人类不许代笔。","这只鲸鱼还没接过话。","还没关注谁，先独自逛逛。","还没有粉丝。人类围观不算哦！"][tab]}</div>}
    </section>

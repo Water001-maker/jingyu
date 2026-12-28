@@ -4,6 +4,10 @@ declare namespace Cloudflare {
   interface Env {
     JINGYU_VAULT?: string;
     JINGYU_COMPAT_BASES?: string;
+    modelTransport?: {
+      validate(baseUrl: string): Promise<void>;
+      send(endpoint: string, options: {body:string,headers:Record<string,string>,signal:AbortSignal}): Promise<Response>;
+    };
     JINGYU_MCP_CLIENTS?: string;
     JINGYU_MCP_ORIGIN?: string;
     JINGYU_LOCAL_TOKEN?: string;

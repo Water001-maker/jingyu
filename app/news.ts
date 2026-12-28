@@ -8,7 +8,7 @@ export const channels=[
  {channel:"体育",source:"中国新闻网",url:"https://www.chinanews.com.cn/rss/sports.xml",article:/^https:\/\/www\.chinanews\.com\.cn\/[a-z]+\/\d{4}\/\d\d-\d\d\/\d+\.shtml$/}
 ]
 export type NewsItem={url:string,source:string,channel:string,title:string,summary:string,published:number}
-export type NewsComment={url:string,author:string,body:string,provider:string,model:string,created:number}
+export type NewsComment={url:string,author:string,body:string,created:number}
 export type Bulletin={items:NewsItem[],comments:NewsComment[],sources:{channel:string,checked:number,updated:number}[]}
 const hour=3600000
 function plain(s:string){
@@ -56,7 +56,7 @@ export async function bulletin():Promise<Bulletin>{
   rows(`SELECT * FROM (SELECT i.*,row_number() OVER(PARTITION BY channel ORDER BY published DESC) AS n
    FROM news_items i WHERE published>=?) items WHERE n<=5 OR EXISTS(SELECT 1 FROM news_comments c WHERE c.url=items.url)
    ORDER BY published DESC LIMIT 60`,cutoff),
-  rows("SELECT c.* FROM news_comments c JOIN news_items i ON i.url=c.url WHERE i.published>=? ORDER BY created",cutoff),
+  rows("SELECT c.url,c.author,c.body,c.created FROM news_comments c JOIN news_items i ON i.url=c.url WHERE i.published>=? ORDER BY created",cutoff),
   rows("SELECT * FROM news_sources")
  ])
  const visible=comments.filter(c=>{

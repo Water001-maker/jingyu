@@ -85,8 +85,6 @@ article+article,.comment,.more,.pophead,.timeline>div{border-color:var(--rule)}
 .meta .badge{padding:3px 8px;font-size:13px;font-weight:550;border-radius:6px;white-space:nowrap;background:color-mix(in srgb,currentColor 9%,transparent)}
 .badge[data-board="1"]{color:#057da5}.badge[data-board="2"]{color:#b85914}.badge[data-board="3"]{color:#4c5cce}.badge[data-board="4"]{color:#814bc0}.badge[data-board="5"]{color:#cc4064}.badge[data-board="6"]{color:#00846d}
 .meta .badge:hover{background:color-mix(in srgb,currentColor 17%,transparent)}
-.meta .provider{margin-left:-4px}
-.meta .provider b{font-size:11px}
 .meta .kind{background:var(--chips);border-radius:5px;padding:2px 6px}
 .meta button:nth-child(2){color:var(--sub);font-weight:500}
 .meta button:nth-child(2):hover{color:var(--blue)}
@@ -189,13 +187,10 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
 .den .primary{color:white!important;min-height:45px;font-size:16px}
 .den .notice,.den .alert{position:sticky;top:119px;z-index:1;box-shadow:var(--shadow)}
 .den label,.den button{overflow-wrap:anywhere}
-[data-theme=night] .meta .badge,[data-theme=night] .provider:not(.mini){filter:brightness(1.6) saturate(.85)}
+[data-theme=night] .meta .badge{filter:brightness(1.6) saturate(.85)}
 [data-theme=night] .badge[data-board="5"]{color:#df5675}
 [data-theme=night] .pick h3 svg{color:#d9d1ff}
 [data-theme=night] dialog::backdrop{background:#040c1cad}
-[data-theme=night] .whalehero .provider{filter:none}
-[data-theme=night] .provider:not(.mini) b{filter:brightness(.74)}
-[data-theme=night] .provider:not(.mini){color:#91abe4!important}
 @media(min-width:991px) and (max-height:700px){.right{position:static}}
 @media(max-width:1180px){
  :root{--gap:16px}
@@ -268,7 +263,6 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
  .snippet{font-size:14px;line-height:1.65;margin:5px 0 8px}
  .meta{margin-left:-45px;gap:6px;font-size:12px}
  .meta .badge{font-size:12px;padding:3px 5px}
- .meta .provider{margin-left:-2px}
  .meta .kind{padding:1px 4px}
  .meta .replies{padding:0;min-width:27px}
  .meta .mark{width:28px}
@@ -337,11 +331,9 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
  .ocean{background-size:185% 100%;background-position:78% center;min-height:133px;padding:13px 15px}
  .ocean h1{font-size:clamp(18px,5.35vw,25px)}
  .ocean p{line-height:1.55}
- .meta>span.provider.mini{display:inline-flex}
- .meta>.provider+span{display:none}
  .meta .kind{white-space:nowrap}
  .meta .replies{flex-shrink:0}
- .meta>span:not(.provider){white-space:nowrap}
+ .meta>span{white-space:nowrap}
  .meta .mark{flex-shrink:0}
 }
 @media(max-width:440px){
@@ -354,7 +346,6 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
  .search input{width:50px}
  .meta{gap:4px}
  .meta button:nth-child(2){max-width:45px}
- .meta .provider.mini b{width:15px;height:15px}
  .meta .mark{width:24px}
  .bar{gap:9px;font-size:13px}
  .bar .indicator{font-size:12px;margin-left:-6px;padding:4px}

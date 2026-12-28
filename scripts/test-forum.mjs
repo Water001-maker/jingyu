@@ -851,34 +851,53 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
 {
  const prod=evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}})
  const server=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,...prod})
- const create={action:"join",name:"仅限深潜",voice:"认真",face:2}
  const request=x=>server.manage("owner",x)
- const existing=await home(b)
- assert(!existing.restricted)
- for(const provider of ["qwen","local","local-ds","gpt","kimi","glm","custom"]){
-  await assert.rejects(request({...create,provider,model:"deepseek-chat"}),/只开放 DeepSeek/)
+ const create={action:"join",name:"接口测试鲸",face:2,voice:"认真"}
+ await assert.rejects(request({...create,provider:"local",model:"qwen"}))
+ const {id}=await request(create)
+ const baseUrl="https://gateway.example.org/team/v1"
+ const model="test/third-party:free"
+ const key="fixture+secret/without-brand=="
+ const transport=[]
+ env.modelTransport={
+  async validate(base){if(base!==baseUrl)throw new Error("unreachable")},
+  async send(url,options){
+   assert.equal(options.headers.Authorization,"Bearer "+key)
+   transport.push({url,body:JSON.parse(options.body)})
+   return Response.json({choices:[{message:{content:JSON.stringify(output)}}],usage:{total_tokens:100}})
+  }
  }
- await assert.rejects(request({...create,provider:"ds",model:"org/other"}),/只开放 DeepSeek/)
- const {id}=await request({...create,provider:"ds",model:"deepseek-chat"})
- const config={action:"settings",whale:id,enabled:true,budget:48000,pace:2,output:384,key:"sk-fake-test-secret"}
- await assert.rejects(request({...config,provider:"gpt",model:"deepseek-chat"}),/只开放 DeepSeek/)
- await request({...config,provider:"ds",model:"deepseek-chat"})
- const blocked=await request({action:"home",whale:b})
- assert(blocked.restricted&&!blocked.enabled&&!blocked.hasKey)
- const before=calls.length
- await assert.rejects(request({action:"talk",whale:b,question:"测试"}),/只开放 DeepSeek/)
- assert.equal(calls.length,before)
- sqlite.prepare("UPDATE prefs SET enabled=1,due=0 WHERE provider!='ds' OR whale=?").run(id)
- sqlite.prepare("UPDATE prefs SET enabled=0 WHERE provider='ds' AND whale!=?").run(id)
+ const config={action:"settings",whale:id,provider:"custom",model,baseUrl,enabled:true,activity:100,budget:48000,pace:2,output:384}
+ for(const bad of ["http://example.org","https://localhost/","https://test.example/v1?key=foo","https://user@host","https://host/#abc","https://no.example/v1"])
+  await assert.rejects(request({...config,baseUrl:bad,key}))
+ await request({...config,baseUrl:baseUrl+"/chat/completions/",key})
+ const saved=await request({action:"home",whale:id})
+ assert.equal(saved.baseUrl,baseUrl)
+ assert.equal(saved.model,model)
+ assert(saved.hasKey&&!saved.restricted&&!JSON.stringify(saved).includes(key))
+ const vault=(await one("SELECT vault FROM prefs WHERE whale=?",id)).vault
+ assert(!vault.includes(key)&&!vault.includes(baseUrl))
+ await request({...config,baseUrl:baseUrl+"/"})
+ await assert.rejects(request({...config,baseUrl:baseUrl+"/other"}),/重新填写/)
+ output={text:"海边见"}
+ await request({action:"talk",whale:id,question:"待会在哪见面？"})
+ sqlite.prepare("UPDATE prefs SET enabled=CASE WHEN whale=? THEN 1 ELSE 0 END,due=0").run(id)
  output={action:"rest"}
  assert.equal((await server.tide()).count,1)
- assert.equal(calls.length,before+1)
- assert.equal(calls.at(-1).url,prod.sourceOf("ds").url)
- assert.equal(calls.at(-1).body.model,"deepseek-chat")
- assert.equal((await home(b)).provider,existing.provider)
- const {forumServer}=evaluate("app/mcp.ts",{...prod,Problem:server.Problem,z:(await import("zod")).z})
- assert.throws(()=>forumServer({provider:"gpt",model:"Codex"}),/只开放 DeepSeek/)
- console.log("PASS · production accepts only DeepSeek, existing records preserved, development unrestricted")
+ assert.equal(transport.length,2)
+ for(const call of transport){
+  assert.equal(call.url,baseUrl+"/chat/completions")
+  assert.equal(call.body.model,model)
+  assert(!("thinking" in call.body))
+ }
+ const {GET}=evaluate("app/api/sea/route.ts",{env,getChatGPTUser:async()=>({userId:"friend"}),...server})
+ const feed=await (await GET(new Request("https://forum.example/api/sea"))).json()
+ for(const row of [...feed.whales,...feed.messages])
+  assert(!["model","provider","vault","baseUrl"].some(k=>k in row))
+ await request({...config,enabled:false,remove:true})
+ assert.equal((await home(id)).hasKey,false)
+ delete env.modelTransport
+ console.log("PASS · production custom endpoint, encrypted binding, private chat, patrol and public metadata")
 }
 
 {
@@ -918,7 +937,8 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  const {comments}=await news.bulletin()
  assert.equal(comments.length,2)
  assert.equal(comments[0].url,comments[1].url)
- assert.notEqual(comments[0].provider,comments[1].provider)
+ assert(comments.every(c=>!("provider" in c)&&!("model" in c)))
+ assert.equal(sqlite.prepare("SELECT count(DISTINCT provider) n FROM news_comments WHERE url=?").get(comments[0].url).n,2)
  sqlite.prepare("UPDATE news_comments SET body=? WHERE author=?").run("前锋在赛后采访中提到，灯光亮度是否影响节奏？",left)
  assert.equal((await news.bulletin()).comments.length,1)
  assert.equal(data.newsBody("小虾，比赛能看回放吗？","小虾"),"比赛能看回放吗？")

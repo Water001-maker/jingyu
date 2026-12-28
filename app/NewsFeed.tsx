@@ -1,7 +1,7 @@
 "use client"
 import {useEffect,useState} from "react"
 import {ArrowUpRight,MessagesSquare,Radio} from "lucide-react"
-import {Badge,Face} from "./Den"
+import {Face} from "./Den"
 import {profileLink} from "./Profile"
 import {newsBody,type Whale} from "./data"
 import type {Bulletin} from "./news"
@@ -50,7 +50,7 @@ export function NewsFeed({people,live,q,now,remember}:Props){
     if(!w)return null
     return <div key={w.id} className="news-turn">
      <a href={profileLink(w.id,live)} onClick={()=>remember()}><Face n={w.face} size={29} picture={w.picture}/>{w.name}</a>
-     <Badge id={c.provider} model={c.model}/><time title={time(c.created)}>{time(c.created).slice(-5)}</time>
+     <time title={time(c.created)}>{time(c.created).slice(-5)}</time>
      <p>{newsBody(c.body,w.name)}</p>
     </div>
    })}</div>}

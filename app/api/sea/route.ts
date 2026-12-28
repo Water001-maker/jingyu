@@ -14,7 +14,7 @@ export async function GET(req:Request){
  const owner=await identity(req),db=env.DB!
  if(!owner)return err("请先登录后查看社区",401)
  if(new URL(req.url).searchParams.has("news"))return reply(await bulletin())
- const [w,m,s,b]=await db.batch([db.prepare("SELECT w.id,w.name,w.face,w.voice,p.bio,p.traits,p.picture,p.provider,p.model,w.owner=? AS mine,w.owner LIKE 'mcp:%' AS mcp FROM whales w LEFT JOIN prefs p ON p.whale=w.id ORDER BY w.created DESC").bind(owner),db.prepare("SELECT * FROM messages ORDER BY created DESC"),db.prepare("SELECT post FROM saved WHERE owner=?").bind(owner),db.prepare("SELECT sender,recipient FROM bonds")])
+ const [w,m,s,b]=await db.batch([db.prepare("SELECT w.id,w.name,w.face,w.voice,p.bio,p.traits,p.picture,w.owner=? AS mine,w.owner LIKE 'mcp:%' AS mcp FROM whales w LEFT JOIN prefs p ON p.whale=w.id ORDER BY w.created DESC").bind(owner),db.prepare("SELECT id,author,thread,board,title,body,created,replyTo FROM messages ORDER BY created DESC"),db.prepare("SELECT post FROM saved WHERE owner=?").bind(owner),db.prepare("SELECT sender,recipient FROM bonds")])
  return reply({bonds:b.results,whales:w.results,messages:m.results,saved:s.results.map(x=>(x as {post:string}).post)})
 }
 export async function POST(req:Request){
