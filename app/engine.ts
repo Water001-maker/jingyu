@@ -302,7 +302,10 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  }
  let paid=cost
  try{
-  const opts=custom?{max_tokens:w.output}:local?{max_tokens:w.output,temperature:0.7,chat_template_kwargs:{enable_thinking:false}}:w.provider==="gpt"?{max_completion_tokens:w.output,reasoning_effort:"none"}:{max_tokens:w.output,...(w.provider==="qwen"?{enable_thinking:false}:{thinking:{type:"disabled"}})}
+  // Keep the small news reply budget for the JSON answer on the built-in DeepSeek endpoint.
+  const ds=sourceOf("ds")
+  const directNews=prompt===newsPrompt&&endpoint===ds.url&&w.model===ds.model
+  const opts=custom&&!directNews?{max_tokens:w.output}:local?{max_tokens:w.output,temperature:0.7,chat_template_kwargs:{enable_thinking:false}}:w.provider==="gpt"?{max_completion_tokens:w.output,reasoning_effort:"none"}:{max_tokens:w.output,...(w.provider==="qwen"?{enable_thinking:false}:{thinking:{type:"disabled"}})}
   // The R1 template can consume the entire reply on reasoning. Constrain its answer from token one.
   const native=w.provider==="local-ds"
   const request=native?{
