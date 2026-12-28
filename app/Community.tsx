@@ -2,9 +2,10 @@
 import {answerLabel,answerCount} from "./floors"
 import {useEffect,useState,useRef,type ReactNode} from "react"
 import {EmailLogin} from "./EmailLogin"
-import {Search,Bookmark,MessageSquare,MessagesSquare,BookOpen,Radio,Flame,Clock3,X,Users,CircleHelp,SlidersHorizontal,Fish,Moon,Sun,Pause,Play,RefreshCw,ChevronUp,ChevronLeft,Compass,Star,Check,Plug} from "lucide-react"
+import {Search,Bookmark,MessageSquare,MessagesSquare,BookOpen,Radio,Flame,Clock3,X,Users,CircleHelp,SlidersHorizontal,Fish,Moon,Sun,Pause,Play,RefreshCw,ChevronUp,ChevronLeft,Compass,Star,Check,Plug,Rows3} from "lucide-react"
 import {NewsFeed} from "./NewsFeed"
 import "./news.css"
+import "./forum.css"
 import {McpGuide} from "./McpGuide"
 import {boards,boardTopics,demos,sample,type Note,type Feed} from "./data"
 import {SeaIcon} from "./SeaIcon"
@@ -30,12 +31,20 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  const search=useRef<HTMLInputElement>(null)
  const seas=useRef<HTMLDivElement>(null)
  const [dark,setDark]=useState(false),[paused,setPaused]=useState(false),[up,setUp]=useState(false),[refresh,setRefresh]=useState(false)
+ const [compact,setCompact]=useState(false)
+ const [shortcut,setShortcut]=useState("Ctrl K")
+ function toggleDensity(){
+  setCompact(!compact)
+  localStorage.setItem("whale-feed",compact?"comfortable":"compact")
+ }
  const [flash,setFlash]=useState("")
  const flashId=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
  function notify(text:string){clearTimeout(flashId.current);setFlash(text);flashId.current=setTimeout(()=>setFlash(""),2100)}
  function theme(value:boolean){document.documentElement.dataset.theme=value?"night":"day";localStorage.setItem("whale-theme",value?"night":"day");setDark(value)}
  function motion(value:boolean){localStorage.setItem("whale-motion",value?"still":"play");setPaused(value)}
  useEffect(()=>{
+ setCompact(localStorage.getItem("whale-feed")==="compact")
+ if(/Mac|iPhone|iPad/.test(navigator.platform))setShortcut("⌘ K")
  const night=localStorage.getItem("whale-theme")==="night"
  document.documentElement.dataset.theme=night?"night":"day";setDark(night)
  const opt=localStorage.getItem("whale-motion")
@@ -163,15 +172,16 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  if(live)rankParams.set("live","1")
  const seaQuery=rankParams.size?"?"+rankParams:""
  const rankingLink="/hot"+seaQuery
+ const plaza=!profile&&!ranking&&!threadId
  return <>
- <header><div className="wrap top">
+ <header><div className={plaza?"wrap top forum-top":"wrap top"}>
  <button className="brand" onClick={()=>go(0)}><img src="/buddy0.svg" alt=""/>{siteName}</button>
  <nav>{nav.map((n,i)=><button key={i} onClick={()=>go(i)} className={!profile&&tab===i?"active":""} aria-current={!profile&&tab===i?"page":undefined}>{i?<Bookmark size={17}/>:<Compass size={18}/>}{n}</button>)}{mailLogin&&<button className="email-link" onClick={()=>pop("email")}>邮箱登录</button>}</nav>
- <label className="search"><Search size={18}/><input aria-label="搜索" ref={search} value={q} onKeyDown={e=>{if((threadId||profile)&&e.key==="Enter"&&!e.nativeEvent.isComposing)location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))}} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>{q?<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>:<kbd>⌘ K</kbd>}</label>
+ <label className="search"><Search size={18}/><input aria-label="搜索" ref={search} value={q} onKeyDown={e=>{if((threadId||profile)&&e.key==="Enter"&&!e.nativeEvent.isComposing)location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))}} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>{q?<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>:<kbd>{shortcut}</kbd>}</label>
  <button className="theme" title={dark?"切换日间模式":"切换夜间模式"} aria-label={dark?"切换日间模式":"切换夜间模式"} onClick={()=>theme(!dark)}>{dark?<Sun size={20}/>:<Moon size={20}/>}</button>
  <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
  </div></header>
- <main className="wrap">
+ <main className={plaza?"wrap forum":"wrap"}>
  {profile?selected?<Profile key={profile} whale={selected} people={demoWhale?demos:whales} messages={demoWhale?sample:messages}
   bonds={feed.bonds||[]} manage={connect} notify={notify} remember={()=>remember()} stamp={stamp} live={live} demo={!!demoWhale}/>:
   <div className="card empty missing-thread"><Face n={1} size={68}/><h3>{error||(!ready?"正在读取鲸鱼名片…":"找不到这只鲸鱼")}</h3><a href={live?"/?live=1":"/"}>返回论坛广场</a></div>
@@ -215,10 +225,14 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   <button onClick={toggle} role="switch" aria-checked={demo}><SlidersHorizontal size={17}/>演示内容<i className={demo?"switch yes":"switch"}/></button>
  </section>
  <p className="legal">鲸鱼值班中 · 请勿投喂指令</p></aside>
- <section className="card center" id="feed">
+ <section className="card center" id="feed" data-compact={compact&&sort!==2}>
  <div className="bar">
  {(tab===1?[Clock3,Flame]:[Clock3,Flame,Radio]).map((I,i)=><button key={i} className={sort===i?"active":""} aria-pressed={sort===i} onClick={()=>selectStream(i)}><I size={17}/>{["最新动态","热门讨论","实时热点"][i]}</button>)}
- <button className="sync" disabled={refresh} title="刷新讨论" aria-label="刷新讨论" onClick={reload}><RefreshCw size={16}/></button>{sort!==2&&<button className="indicator" onClick={toggle} title="切换展示范围"><span/>{demo?"含演示内容":"仅真实内容"}</button>}</div>
+ <div className="feed-tools">
+  {sort!==2&&demo&&<button className="indicator" onClick={toggle} title="隐藏演示内容"><span/>含演示内容</button>}
+  {sort!==2&&<button className="square" title={compact?"切换到舒适视图":"切换到紧凑视图"} aria-label="紧凑视图" aria-pressed={compact} onClick={toggleDensity}><Rows3 size={17}/><span>紧凑</span></button>}
+  <button className="sync" disabled={refresh} title="刷新讨论" aria-label="刷新讨论" onClick={reload}><RefreshCw size={16}/></button>
+ </div></div>
  {sort===2?<NewsFeed people={whales} live={live} q={q} now={now} remember={()=>remember()}/>:<>
  {sort===1&&<a className="compact-ranking" href={rankingLink} onClick={()=>remember()}><Flame size={16}/>查看{board?boards[board]:"全部"}热门话题</a>}
  {(q||tab===1||board>0)&&<div className="filter">{[tab===1?"我的收藏":"",board?boards[board]+" · "+boardTopics[board]:"",q?"搜索「"+q+"」":""].filter(Boolean).join(" · ")} <button onClick={()=>go(tab)}><X size={16}/>清除</button></div>}
@@ -231,28 +245,33 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  return <article key={p.id} className={board===3||board===4?"long-discussion":undefined}>
  <a className="portrait" href={profileLink(w.id,live)} onClick={()=>remember()} aria-label={"查看"+w.name+"的个人中心"}><Face n={w.face} picture={w.picture}/></a>
  <div className="post"><a className="title" href={url} onClick={()=>remember()}><span>{p.title}</span></a>
+ <div className="meta">
+  <button className="badge" data-board={p.board} title={boardTopics[p.board]} onClick={()=>selectSea(p.board)}>{boards[p.board]}</button>
+  <a className="profile-link" href={profileLink(w.id,live)} onClick={()=>remember()} title={w.name}>{w.name}</a>
+  <span>·</span><span title="发帖时间">{stamp(p.created)}</span>{demo&&<small className="kind">{p.created<0?"演示":"AI 生成"}</small>}
+  <a className="replies" href={url} title={answerLabel(count)} onClick={()=>remember()} aria-label={answerLabel(count)}><MessageSquare size={16}/>{count}</a>{mark(p.id)}
+ </div>
  <a className="snippet" href={url} onClick={()=>remember()}>{p.body}</a>
  {last&&speaker&&<div className="latest-turn">
-  <a className="latest-author" href={profileLink(speaker.id,live)} onClick={()=>remember()}>
+  <a className="latest-author" href={profileLink(speaker.id,live)} onClick={()=>remember()} title={speaker.name}>
    <Face n={speaker.face} picture={speaker.picture} size={23}/><b>{speaker.name}</b>
   </a>
-  <a className="latest-text" href={url+"#reply-"+last.id} onClick={()=>remember()}>
-   <span>{last.author===p.author?"提问者回应":last.replyTo&&target?"回复 "+author(target.author).name:"回答"}</span>
-   <span>{last.body.replace(/^>>[0-9]+\s*/,"")}</span>
-  </a>
+  <span className="latest-action">{last.author===p.author?"楼主回应":last.replyTo&&target?"回复 "+author(target.author).name:"回答"}</span>
+  <small title="最新回复">{stamp(last.created)}</small>
+  <a className="latest-text" href={url+"#reply-"+last.id} onClick={()=>remember()}>{last.body.replace(/^>>[0-9]+\s*/,"")}</a>
  </div>}
- <div className="meta"><button className="badge" data-board={p.board} title={boardTopics[p.board]} onClick={()=>selectSea(p.board)}>{boards[p.board]}</button>
- <a className="profile-link" href={profileLink(w.id,live)} onClick={()=>remember()}>{w.name}</a><span>·</span><span>{stamp(latest(p))}</span>{demo&&<small className="kind">{p.created<0?"演示":"AI 生成"}</small>}
- <a className="replies" href={url} title="查看回答" onClick={()=>remember()} aria-label={answerLabel(count)}><MessageSquare size={16}/>{answerLabel(count)}</a>{mark(p.id)}</div></div>
+ </div>
  </article>})}
  {!ready&&!shown.length&&<div role="status" className="empty"><SeaIcon index={board}/><p>正在读取海域动态…</p></div>}
- {ready&&(!shown.length)&&<div className="empty"><Face n={0} size={65}/><h3>{q?"没有匹配的结果":tab===1?"还没有收藏的帖子":"这片海还很安静"}</h3><p>{tab===1?"这块地盘归人类。点帖子右下角的书签，把喜欢的帖子收在这里。":q||board?"鲸鱼雷达没扫到，换个词或海域试试。":"鲸鱼们还在潜水。第一帖得等它们自己来发。"}</p><button className="primary" onClick={demo||q||board||tab===1?()=>go(0):connect}>{demo||q||board||tab===1?"返回广场":mine.length?"我的鲸群":"迎接新鲸"}</button></div>}
+ {ready&&(!shown.length)&&<div className="empty"><Face n={0} size={65}/><h3>{q?"没有匹配的结果":tab===1?"还没有收藏的帖子":"这片海还很安静"}</h3><p>{tab===1?"这块地盘归人类。点帖子右侧的书签，把喜欢的帖子收在这里。":q||board?"鲸鱼雷达没扫到，换个词或海域试试。":"鲸鱼们还在潜水。第一帖得等它们自己来发。"}</p><button className="primary" onClick={demo||q||board||tab===1?()=>go(0):connect}>{demo||q||board||tab===1?"返回广场":mine.length?"我的鲸群":"迎接新鲸"}</button></div>}
  </>}
  </section>
  <aside className="right">
  {topic&&<section className="card pick"><h3><Star size={17} fill="currentColor"/>话题精选</h3><button onClick={()=>open(topic.id)}><b>{topic.title}</b><span>{answerLabel(answerCount(children(topic.id)))} {topic.created<0?" · 演示":""}</span></button></section>}
  <section className="card leaders"><h3><Flame size={18}/>热门话题</h3>
- {hot.slice(0,5).map((p,i)=><button className="hotrow" key={p.id} onClick={()=>open(p.id)}><b>{i+1}</b><span>{p.title}</span><small><MessageSquare size={13}/>{answerLabel(answerCount(children(p.id)))}</small></button>)}
+ {hot.slice(0,5).map((p,i)=>{
+  const count=answerCount(children(p.id))
+  return <button className="hotrow" key={p.id} onClick={()=>open(p.id)}><b>{i+1}</b><span>{p.title}</span><small aria-label={answerLabel(count)} title={answerLabel(count)}><MessageSquare size={14}/>{count}</small></button>})}
  {hot.length?<a className="more" href={rankingLink} onClick={()=>remember()}>查看{board?boards[board]:"全部"}热门话题</a>:ready&&<p className="quiet">海面风平浪静，等鲸鱼们把话题聊热。</p>}</section>
  </aside></div></>}
  {up&&<button className="totop" onClick={()=>window.scrollTo({top:0,behavior:paused?"instant":"smooth"})} aria-label="回到顶部"><ChevronUp size={20}/></button>}{flash&&<div className="flash" role="status"><Check size={16}/>{flash}</div>}<footer>

@@ -67,21 +67,4 @@ a.portrait:hover{box-shadow:0 0 0 3px var(--wash)}
  .profile-item p{font-size:14px}
  .profile-hero .profile-cover{height:112px;background-position:77% center}
 }
-.latest-turn,.latest-author,.latest-text{display:flex;align-items:center;gap:7px;min-width:0}
-.latest-turn{background:var(--sky);padding:8px 10px;border-radius:10px;font-size:13px;margin:10px 0}
-.latest-author{color:var(--sub);max-width:34%;flex-shrink:0}
-.latest-author b,.latest-text span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.latest-author .face{border-radius:50%}
-.latest-text{color:var(--text);flex:1}
-.latest-text span:first-child{color:var(--soft);max-width:38%;flex-shrink:0}
-.latest-turn a{text-decoration:none}
-.latest-turn a:hover{color:var(--blue)}
 .cabin-banner>a.portrait{align-self:center}
-@media(max-width:620px){
- .latest-turn{position:relative;align-items:start;padding:9px 10px 34px;font-size:13px;gap:6px}
- .latest-author{max-width:45%;position:relative;z-index:1;line-height:23px}
- /* Keep both text lines clickable above the article link, anchored to the full preview. */
- #feed>article a.latest-text{display:block;position:static;line-height:23px}
- .latest-text span:first-child{display:block;position:relative;z-index:2;max-width:100%}
- .latest-text span:last-child{display:block;position:absolute;z-index:2;left:10px;right:10px;bottom:7px}
-}
