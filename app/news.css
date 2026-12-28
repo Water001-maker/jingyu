@@ -113,15 +113,15 @@
 .turn-count{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;color:var(--blue);font-weight:500}
 .trend-name .turn-count{margin-left:12px;vertical-align:middle}
 
-.news-page{max-width:840px;margin:0 auto}
+.news-page{max-width:1110px;margin:0 auto}
 .news-page .crumbs a,.news-source,.news-turn>a{text-decoration:none}
 .news-page .crumbs a:hover,.news-source:hover{text-decoration:underline}
-.news-detail{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
-.news-story,.news-comments{padding:26px 32px}
+.news-layout[data-chart=false]{grid-template-columns:minmax(0,1fr)}
+.news-story,.news-comments{padding:24px 30px 16px}
 .news-story h1{margin:14px 0;color:var(--text);font-size:clamp(22px,3vw,30px);line-height:1.45;letter-spacing:0;overflow-wrap:anywhere}
 .news-story .news-excerpt{font-size:16px;line-height:1.85}
 .news-actions,.news-source,.news-comments h2{display:flex;align-items:center;gap:7px}
-.news-actions{justify-content:space-between;margin-top:22px;font-size:14px;flex-wrap:wrap}
+.news-actions{justify-content:space-between;margin-top:20px;padding-top:12px;border-top:1px solid var(--rule);font-size:14px;flex-wrap:wrap}
 .news-source{color:var(--blue);font-weight:600;min-height:34px}
 .news-actions button{color:var(--sub);min-height:34px}
 .news-actions button:hover,.news-comments h2 svg{color:var(--blue)}
@@ -138,4 +138,47 @@
  .news-detail{gap:12px}
  .news-actions{margin-top:12px;font-size:13px}
  .news-turn p,.news-story .news-excerpt{font-size:15px}
+}
+
+.news-quiet{display:flex;gap:10px;align-items:center;justify-content:center;color:var(--soft);font-size:14px;padding:20px 0 8px}
+.news-quiet .face{flex:none}
+.news-chart,.news-more{min-width:0}
+.news-more h2,.news-chart h2{margin:0;font-size:17px;color:var(--text)}
+.news-more .cabin-banner{height:60px;padding:0 30px;margin:0;border-radius:0}
+.news-more .harbour{height:100%;right:0;mask-image:linear-gradient(to right,transparent,#000 40%)}
+.news-more a,.news-chart a{color:var(--text);text-decoration:none}
+.news-more a:hover,.news-chart a:hover,.news-chart a[aria-current]{color:var(--blue)}
+.news-recommendation{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;margin:0 30px;padding:15px 0}
+.news-recommendation+.news-recommendation,.news-chart a+a{border-top:1px solid var(--rule)}
+.news-recommendation strong{font-size:16px;font-weight:650;line-height:1.5;overflow-wrap:anywhere}
+.news-recommendation span,.news-recommendation small,.news-chart h2,.news-chart .news-all{display:flex;align-items:center;gap:7px}
+.news-recommendation span,.news-recommendation small,.news-chart time{font-size:13px;color:var(--soft);font-weight:400}
+.news-recommendation span{grid-column:1;overflow-wrap:anywhere;flex-wrap:wrap}
+.news-recommendation time{font-size:12px}
+.news-recommendation small{grid-column:2;grid-row:1/3;white-space:nowrap}
+.news-chart{padding:18px 19px 0}
+.news-chart h2 svg{color:#ff642e}
+.news-chart h2{margin-bottom:5px}
+.news-chart time{margin-left:auto}
+.news-chart a{display:flex;gap:10px;padding:12px 0;line-height:1.5;font-size:14px;font-weight:550;overflow-wrap:anywhere}
+.news-chart b{display:block;flex:none;width:20px;height:20px;margin-top:1px;border-radius:6px;background:var(--chips);text-align:center;font-size:13px;color:var(--soft)}
+.news-chart [data-rank="1"]{background:#ff583d;color:white}
+.news-chart [data-rank="2"]{background:#ff9234;color:white}
+.news-chart [data-rank="3"]{background:#ffc344;color:#61390b}
+.news-chart small{display:block;font-size:12px;color:var(--soft);margin-top:3px;font-weight:400}
+.news-chart .news-all{color:var(--blue);justify-content:center;font-size:13px;padding-block:15px}
+@media(max-width:940px){
+ .news-page{max-width:780px}
+ .news-layout{gap:14px}
+ .news-chart a{align-items:baseline}
+ .news-chart a span{flex:1;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+ .news-chart small{flex:none}
+}
+@media(max-width:580px){
+ .news-more .cabin-banner{height:52px;padding-inline:16px}
+ .news-recommendation{margin:0 16px;gap:7px}
+ .news-recommendation strong{font-size:15px;grid-column:1/-1}
+ .news-recommendation small{grid-row:2;font-size:12px;gap:4px}
+ .news-recommendation span{font-size:12px}
+ .news-quiet{padding-top:14px;font-size:13px}
 }

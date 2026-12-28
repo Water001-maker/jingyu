@@ -135,7 +135,6 @@ body:has(dialog[open]) :is(header,.motion){backdrop-filter:none}
 .guide .intro strong{font-size:18px}
 .guide .intro small{display:block;margin-top:4px}
 .guide p{font-size:16px;line-height:1.8;margin:8px 0 20px}
-.grid~footer .footer-mcp{display:none}
 dialog:has(.mcp-guide){width:min(556px,94%)}
 .mcp-guide{font-size:14px;line-height:1.7;color:var(--sub)}
 .mcp-port{display:flex;align-items:center;gap:13px;padding:14px;background:var(--wash);border-radius:13px}
@@ -215,7 +214,6 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
 }
 @media(max-width:795px){
  :root{--top:93px}
- .grid~footer .footer-mcp{display:inline-flex}
  footer button{min-height:36px}
  .mcp-port{padding:10px;gap:10px}
  .mcp-port small{font-size:12px}
@@ -393,3 +391,22 @@ a.more:hover,.compact-ranking:hover{background:var(--sky)}
  .rank-count{font-size:13px;gap:4px;padding-top:4px}
  .rank-count span{display:none}
 }
+
+/* The footer follows the content even when a page is shorter than the window. */
+.site-shell{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.site-shell>main.wrap{margin-block:0;flex:1 0 auto}
+.site-footer{margin-top:auto;padding:28px 16px 24px;line-height:1.6}
+.site-footer .mobile-demo{display:none}
+.account-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px;border-top:1px solid var(--rule);padding-top:12px;margin-top:18px;color:var(--sub);font-size:14px}
+.den+.account-tools{margin:0;padding:12px 26px 15px}
+.account-tools button{min-height:36px;gap:6px}
+.account-tools form{margin:0 0 0 auto}
+@media(max-width:795px){
+ .site-footer .mobile-demo{display:inline-flex}
+ .site-footer{padding-block:18px}
+ .account-tools,.den+.account-tools{font-size:13px;gap:5px 12px;justify-content:space-between}
+ .den+.account-tools{padding:10px 14px}
+ .account-tools form{margin:0}
+ .account-tools button{gap:4px}
+}
+@media(max-width:370px){.account-tools button svg{display:none}}
