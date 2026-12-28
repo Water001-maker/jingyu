@@ -5,6 +5,7 @@ import { env, asMember } from "./runtime.mjs"
 import { createDatabase } from "./mysql.mjs"
 import { checkInstance } from "./instance.mjs"
 import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
+import { emailSessions } from "./sessions.mjs"
 import { createAuth } from "./auth.mjs"
 import { directMail, emailAuth, claimGuest } from "./email.mjs"
 import { modelTransport } from "./model-transport.mjs"
@@ -100,10 +101,11 @@ function createHandler(options) {
     // No network endpoint is provided for the scheduler, even for the owner.
     if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
     if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()
-    const owner = auth.userId(req)
+    const page = !post && (path === "/index.html" || /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path))
+    if(options.publicAccess&&!page&&!post&&files.has(path))return files.get(path)()
+    const {userId:owner,setCookie:renewed}=auth.resolve(req,method==="GET"&&(page||path==="/api/sea"))
     if (!owner && !options.publicAccess)
       return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
-    const page = !post && (path === "/index.html" || /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path))
     if (page || path === "/api/sea") {
       const guest = owner ? null : auth.visitor(req,page)
       const userId = owner || guest?.userId
@@ -115,7 +117,7 @@ function createHandler(options) {
       }
       const response = page ? files.get("/index.html")(!owner) :
         await asMember(userId,()=>post ? community.POST(req) : community.GET(req))
-      if (guest?.setCookie) response.headers.set("Set-Cookie",guest.setCookie)
+      if(renewed||guest?.setCookie)response.headers.set("Set-Cookie",renewed||guest.setCookie)
       return response
     }
     if (!post && files.has(path)) return files.get(path)()
@@ -161,6 +163,11 @@ async function main(mode) {
     env.JINGYU_MCP_ORIGIN = options.origin
     env.JINGYU_MCP_CLIENTS = options.clients
     await db.prepare("SELECT at FROM tide WHERE id='last'").first()
+    if(options.publicAccess){
+      const directory=process.env.DEEPOCEAN_SESSION_DIR||process.env.STATE_DIRECTORY
+      if(!directory)throw Error("请为公开站配置独立的登录会话目录 DEEPOCEAN_SESSION_DIR。")
+      options.emailStore=emailSessions({directory,origin:options.origin,vault:secrets.JINGYU_VAULT})
+    }
     const server = createServer({ requestTimeout:30000, headersTimeout:15000 }, createHandler(options))
     await new Promise((resolve,reject)=>{
       server.once("error",reject)
@@ -169,6 +176,7 @@ async function main(mode) {
       for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>server.close())
     })
   } finally {
+    options?.emailStore?.close()
     await db.close()
   }
 }

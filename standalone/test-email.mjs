@@ -3,6 +3,10 @@ import assert from "node:assert/strict"
 import {randomBytes} from "node:crypto"
 import {DatabaseSync} from "node:sqlite"
 import {emailAuth,mailGateway,directMail,normalizeEmail,claimGuest} from "./email.mjs"
+import {mkdtempSync,readFileSync,rmSync} from "node:fs"
+import {join} from "node:path"
+import {tmpdir} from "node:os"
+import {emailSessions,emailLifetime} from "./sessions.mjs"
 import {createAuth} from "./auth.mjs"
 
 const vault=randomBytes(32).toString("base64")
@@ -11,8 +15,8 @@ const email="fish@example.org"
 const visitor={userId:"guest:"+"a".repeat(64)}
 const post=(body,cookie="")=>new Request(origin,{method:"POST",headers:{"content-type":"application/json","x-jingyu":"1",cookie},body:JSON.stringify(body)})
 const token=r=>r.headers.get("set-cookie").split(";")[0]
-function fixture(){
- const auth=createAuth({origin,hash:"x.x",publicAccess:true})
+function fixture(emailStore){
+ const auth=createAuth({origin,hash:"x.x",publicAccess:true,emailStore})
  let t=1,code=""
  const claims=[]
  const gateway={send:async(p,c)=>{code=c;return true}}
@@ -101,4 +105,61 @@ test("only guest whales transfer, and saved posts are merged without duplicates"
  assert.equal(sql.prepare("SELECT count(*) n FROM saved WHERE owner=?").get(user).n,2)
  assert.equal(sql.prepare("SELECT count(*) n FROM saved WHERE owner=?").get(guest).n,0)
  sql.close()
+})
+
+test("verified email survives server restarts, renews on visits and is revoked on logout",async()=>{
+ const directory=mkdtempSync(join(tmpdir(),"jingyu-session-"))
+ let time=Date.now()
+ const open=(site=origin,key=vault)=>emailSessions({directory,origin:site,vault:key,now:()=>time})
+ let store=open()
+ try{
+  const f=fixture(store)
+  const verified=await f.check(token(await f.send()))
+  const header=verified.headers.get("set-cookie")
+  assert.match(header,/HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/)
+  const cookie=token(verified),req=post({},cookie),id=f.auth.userId(req)
+  assert.match(id,/^email:[a-f0-9]{64}$/)
+  store.close()
+  const bytes=readFileSync(join(directory,"email-sessions.sqlite"))
+  assert(!bytes.includes(cookie.split("=")[1]))
+  assert(!bytes.includes(email))
+  for(const args of [["https://other.example"],[origin,randomBytes(32).toString("base64")]]){
+   store=open(...args)
+   assert.equal(fixture(store).auth.userId(req),null)
+   store.close()
+  }
+  store=open()
+  const auth=fixture(store).auth
+  assert.deepEqual(auth.resolve(req,true),{userId:id,setCookie:null})
+  assert.equal(auth.userId(post({},cookie+"x")),null)
+  time+=29*86400000
+  assert.equal(auth.resolve(req,true).setCookie,header)
+  assert.equal(auth.resolve(req,true).setCookie,null)
+  time+=2*86400000
+  assert.equal(auth.userId(req),id)
+  assert.match(auth.signOut(req).headers.get("set-cookie"),/Max-Age=0/)
+  store.close()
+  store=open()
+  assert.equal(fixture(store).auth.userId(req),null)
+ }finally{
+  store.close()
+  rmSync(directory,{recursive:true,force:true})
+ }
+})
+
+test("email sessions rotate, limit devices, and expire without activity",()=>{
+ let time=Date.now()
+ const store=emailSessions({origin,vault,now:()=>time})
+ try{
+  assert.throws(()=>store.issue(visitor.userId))
+  const id="email:"+"b".repeat(64)
+  const first=store.issue(id),second=store.issue(id,first)
+  assert.equal(store.lookup(first),null)
+  assert.equal(store.lookup(second).userId,id)
+  const others=Array.from({length:16},()=>store.issue(id))
+  assert.equal(store.lookup(second),null)
+  assert(others.every(token=>store.lookup(token)?.userId===id))
+  time+=emailLifetime*1000
+  assert.equal(store.lookup(others[0],true),null)
+ }finally{store.close()}
 })

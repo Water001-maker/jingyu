@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
+import {emailLifetime} from "./sessions.mjs"
 import { promisify } from "node:util"
 
 const derive = promisify(scrypt)
@@ -27,7 +28,7 @@ const redirect = (location, cookie) => new Response(null, {status:303,headers:{
   location, ...(cookie ? {"set-cookie":cookie} : {})
 }})
 
-export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, publicAccess = false }) {
+export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, publicAccess = false, emailStore }) {
   const login = publicAccess ? null : loginPage(siteName, icpNumber)
   const [salt, expected] = hash.split(".")
   const secure = origin.startsWith("https:")
@@ -43,7 +44,8 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
     return new Response(html, { status, headers:{"Content-Type":"text/html; charset=utf-8"} })
   }
   function issue(req,userId) {
-    const now=Date.now(),age=userId.startsWith("email:")?7*86400:lifetime
+    if(publicAccess&&emailStore)return cookie(emailStore.issue(userId,current(req)),emailLifetime)
+    const now=Date.now(),age=userId.startsWith("email:")?emailLifetime:lifetime
     sessions.delete(current(req))
     for (const [key,session] of sessions) if (session.expires <= now) sessions.delete(key)
     const own = [...sessions].filter(([,session])=>session.userId===userId)
@@ -52,12 +54,18 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
     sessions.set(id, {expires:now + age * 1000, userId})
     return cookie(id,age)
   }
+  function resolve(req,renew=false){
+    const id=current(req)
+    if(publicAccess&&emailStore){
+      const session=emailStore.lookup(id,renew)
+      return {userId:session?.userId??null,setCookie:session?.refreshed?cookie(id,emailLifetime):null}
+    }
+    const session=sessions.get(id)
+    return {userId:session?.expires>Date.now()?session.userId:null,setCookie:null}
+  }
   return {
-    issue,
-    userId(req) {
-      const session = sessions.get(current(req))
-      return session?.expires > Date.now() ? session.userId : null
-    },
+    issue, resolve,
+    userId(req) {return resolve(req).userId},
     // The random cookie is a bearer credential. Only its digest is stored in
     // RDS. Its namespace cannot resolve to a site owner or MCP identity.
     visitor(req, renew=false) {
@@ -92,6 +100,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
       return redirect("/", issue(req,userId))
     },
     signOut(req) {
+      if(publicAccess&&emailStore)emailStore.revoke(current(req))
       sessions.delete(current(req))
       return redirect(publicAccess ? "/" : "/login", cookie("",0))
     }

@@ -7,6 +7,8 @@ After=network-online.target
 Type=simple
 User=deepocean
 Group=deepocean
+StateDirectory=deepocean
+StateDirectoryMode=0700
 WorkingDirectory=/opt/deepocean/current
 EnvironmentFile=/etc/deepocean/site.env
 Environment=NODE_ENV=production
