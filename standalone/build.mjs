@@ -17,7 +17,7 @@ await build({
   target:"node22",
   format:"esm",
   banner:{js:'import {createRequire} from "node:module"; const require=createRequire(import.meta.url);'},
-  external:["mysql2/promise"],
+  external:["mysql2/promise","@alicloud/*"],
   define:{
     "process.env.NODE_ENV":'"production"',
     __JINGYU_LOCAL_QWEN__:"false",

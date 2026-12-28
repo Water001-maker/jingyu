@@ -41,7 +41,18 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
     const html = message ? login.replace("</form>", '<p role="alert">'+message+"</p></form>") : login
     return new Response(html, { status, headers:{"Content-Type":"text/html; charset=utf-8"} })
   }
+  function issue(req,userId) {
+    const now=Date.now(),age=userId.startsWith("phone:")?7*86400:lifetime
+    sessions.delete(current(req))
+    for (const [key,session] of sessions) if (session.expires <= now) sessions.delete(key)
+    const own = [...sessions].filter(([,session])=>session.userId===userId)
+    if (own.length >= 16) sessions.delete(own[0][0])
+    const id = randomBytes(32).toString("base64url")
+    sessions.set(id, {expires:now + age * 1000, userId})
+    return cookie(id,age)
+  }
   return {
+    issue,
     userId(req) {
       const session = sessions.get(current(req))
       return session?.expires > Date.now() ? session.userId : null
@@ -76,13 +87,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
         return page(401, "密码不正确，请重试。")
       }
       attempts.delete(attempt)
-      sessions.delete(current(req))
-      for (const [key,session] of sessions) if (session.expires <= now) sessions.delete(key)
-      const own = [...sessions].filter(([,session])=>session.userId===userId)
-      if (own.length >= 16) sessions.delete(own[0][0])
-      const id = randomBytes(32).toString("base64url")
-      sessions.set(id, {expires:now + lifetime * 1000, userId})
-      return redirect(publicAccess ? "/?whales=api" : "/", cookie(id,lifetime))
+      return redirect(publicAccess ? "/?whales=api" : "/", issue(req,userId))
     },
     signOut(req) {
       sessions.delete(current(req))
