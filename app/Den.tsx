@@ -6,6 +6,8 @@ import {tags,suggestTags,validModelId,modelBase,voices,isLocal,clockOf,dayOf,typ
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
 import {Harbour} from "./Harbour"
+import {LocalMemory,ChatSource,destination} from "./LocalMemory"
+import {chatEvidence} from "./localFiles"
 import {parseExport,redact} from "./memories"
 const hues=[0,260,165,45,305,120,203,21,85]
 const bg=["#dceeff","#ffe8ce","#d6f5e9","#ede5ff","#daf6ff","#ffe1eb","#fff0bc","#e1e7ff","#f9dfff"]
@@ -26,10 +28,10 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,openApi?:boolean}
+type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,initialTab?:"api"|"memory"}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
-export function Den({close,feed,load,open,resume,initial,openApi}:Props){
+export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -38,7 +40,7 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
  const avatarInput=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(!updated)return;const t=setTimeout(()=>setUpdated(false),2000);return()=>clearTimeout(t)},[updated])
  const mine=feed.whales.filter(w=>w.mine)
- const [id,setId]=useState(initial),[view,setView]=useState(initial?(openApi?4:0):3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
+ const [id,setId]=useState(initial),[view,setView]=useState(initial?(initialTab==="memory"?2:initialTab==="api"?4:0):3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
  useEffect(()=>{
  if(!data||logPosition.current===undefined)return
  const dialog=root.current?.closest("dialog")
@@ -58,7 +60,7 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
- function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?(view===4?4:0):3);setDay(0);setDraft("")}
+ function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0);setDraft("")}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  setData(a);setDraft(a?.memory||"");setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
@@ -104,8 +106,11 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
    setQuestion("");setBusy(true);setBad("");setNote("")
   })
   try{
-   const {pair}=await api({action:"talk",whale:id,question:text})
+   const evidence=await chatEvidence(id,text,destination(data.baseUrl,data.model),data.revision)
    if(version.current!==ticket)return
+   const {pair}=await api({action:"talk",whale:id,question:text,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
+   if(version.current!==ticket)return
+   if(evidence)setNote((evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
    if(pair)setData({...data,pairs:[...data.pairs,pair].slice(-40)})
   }catch(error){
    if(version.current!==ticket)return
@@ -283,6 +288,7 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
  {w&&view===5&&<JournalView key={w.id} whale={w} request={api}/>}
  {data&&view===1&&<>
  <small><LockKeyhole size={14}/> 仅你和这只鲸鱼可见。每条消息都由当前模型回答，计入今日 Token 用量。{data.autoRemember?"已开启自动整理，可在「记忆」中管理。":""}</small>
+ <ChatSource key={id} whale={id} busy={busy} open={()=>change(2)}/>
  <div className="chatlane" ref={lane} role="log" aria-label="私聊记录">
  {!data.pairs.length&&!pending&&<p>还没有对话。和它聊聊你们的第一段回忆吧。</p>}
  {data.pairs.map((a:any,i:number)=><div key={i}>
@@ -299,8 +305,9 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动整理和导入的记忆会保留。"))run("clear")}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
+ <LocalMemory key={id} whale={id} busy={busy} baseUrl={data.baseUrl} model={data.model}/>
  <Notebook key={id} notes={data.notes||[]} auto={!!data.autoRemember} busy={busy} save={run}/>
- <h3>带上以前的记忆</h3><p>从聊天应用导出记录，选择文件或粘贴片段。先在本机预览并删去隐私，只保存你有权使用的内容。</p>
+ <h3>一次性导入记忆</h3><p>从聊天应用导出记录，选择文件或粘贴片段。先在本机预览并删去隐私，只保存你有权使用的内容。</p>
  <label className="filebox"><Upload size={18}/>读取 TXT、Markdown 或 JSON 文件<input type="file" accept=".txt,.md,.json" onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return
  try{if(f.size>10e6)throw Error("文件不能超过 10 MB。")
  const t=redact(parseExport(await f.text()));setDraft(t.slice(-24000));setBad("");setNote((t.length>24000?"仅预览最后 24000 字。":"")+"预览会替换编辑框内容，保存后才会覆盖原记忆。请检查自动遮盖结果。")}catch(e){setBad((e as Error).message)}}}/></label>

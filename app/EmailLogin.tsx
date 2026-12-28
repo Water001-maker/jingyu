@@ -2,7 +2,7 @@
 import {useEffect,useState} from "react"
 import {Mail} from "lucide-react"
 
-export function EmailLogin({enabled,hasData}:{enabled:boolean,hasData:boolean}){
+export function EmailLogin({enabled,hasData,returnToMemory}:{enabled:boolean,hasData:boolean,returnToMemory?:boolean}){
  const [email,setEmail]=useState(""),[code,setCode]=useState(""),[sent,setSent]=useState("")
  const [remaining,setRemaining]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState("")
  const [claim,setClaim]=useState(false)
@@ -20,7 +20,7 @@ export function EmailLogin({enabled,hasData}:{enabled:boolean,hasData:boolean}){
    const result=await res.json() as {ok?:boolean,error?:string}
    if(!res.ok||!result.ok){setError(result.error||"操作失败，请稍后再试。");return}
    if(action==="send"){setSent(email);setRemaining(60);setCode("")}
-   else location.replace("/?whales=api")
+   else location.replace(returnToMemory?"/?whales=memory":"/?whales=api")
   }catch{setError("连接失败，请稍后再试。")}finally{setBusy(false)}
  }
  return <form className="email-login" onSubmit={e=>{e.preventDefault();void submit("verify")}}>

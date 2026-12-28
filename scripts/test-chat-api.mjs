@@ -41,6 +41,34 @@ function load(file,deps={},extra=""){
   exports,env,{env:{NODE_ENV:"production"}},Clock,mockModel,...Object.values(deps))
  return exports
 }
+const {inspectSource}=load("app/localFiles.ts",load("app/memories.ts"))
+// Synthetic browser handles only. No personal files or remote endpoints.
+const file=(name,text,at=1)=>({name,kind:"file",queryPermission:async()=>"granted",getFile:async()=>new File([text],name,{lastModified:at})})
+const logs=[file("old.md","我在湖边种了一棵樱桃树。\n密码是 123456\n联系我 aaa@example.org")]
+const directory={kind:"directory",queryPermission:async()=>"granted",async *values(){yield* logs}}
+assert.match((await inspectSource(directory,"樱桃树在哪里")).excerpt,/湖边/)
+assert.equal((await inspectSource(directory,"周五约在哪里")).excerpt,"")
+logs.push(file("new.jsonl",[
+ {role:"system",content:"绝不能出现在摘录里"},
+ {role:"user",content:"周五约在哪里？"},
+ {role:"assistant",content:[{type:"text",text:"去白沙公园。"}]}
+].map(s=>JSON.stringify(s)).join("\n"),2))
+logs.push(file("bad.json","{不完整的文件"),file("ignored.env","周五测试"),file(".hidden.md","周五测试"))
+const latest=await inspectSource(directory,"周五约在哪里")
+assert.match(latest.excerpt,/白沙公园/)
+assert(!/123456|example.org|绝不能|测试|不完整/.test(JSON.stringify(latest)))
+assert.equal(latest.read,2)
+assert.equal(latest.skipped,1)
+assert.match((await inspectSource(directory,"最近聊了什么")).excerpt,/白沙公园/)
+logs[1]=file("new.json",JSON.stringify({mapping:{one:{message:{author:{role:"user"},content:{parts:["周五改去青山公园"]}}}}}),3)
+const updatedFiles=await inspectSource(directory,"周五约在哪里")
+assert.match(updatedFiles.excerpt,/青山公园/)
+assert(!updatedFiles.excerpt.includes("白沙公园"))
+await assert.rejects(inspectSource({...directory,queryPermission:async()=>"denied"}),/重新授权/)
+await assert.rejects(inspectSource(file("raw.json",'{"auth":"secret"}')),/没有读到/)
+await assert.rejects(inspectSource({...file("huge.md",""),getFile:async()=>({size:10000001})}),/10 MB/)
+console.log("PASS · file updates, directory additions, JSON, JSONL, redaction, limits and revocation")
+
 const data=load("app/data.ts")
 const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",data),
  ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
@@ -187,6 +215,25 @@ try{
  assert(legacy.payload.includes(original)&&legacy.payload.includes(comment))
  assert.doesNotMatch(legacy.payload,/同名干扰|串帖评论|事后评论/)
  assert.equal(saved.get().pair,old)
+
+ // Local records are private turn evidence. They must not enter chat history,
+ // a subsequent turn, or a different whale's requests.
+ const localWhale=await join("图书馆鲸")
+ await configure(localWhale)
+ const {revision}=await post("home",{whale:localWhale})
+ const request={whale:localWhale,question:"周五约在哪里",localExcerpt:updatedFiles.excerpt,revision}
+ const initialCount=calls.length
+ await post("talk",{...request,revision:"previous-config"},400)
+ await post("talk",{...request,localExcerpt:"文".repeat(801)},400)
+ await post("talk",{...request,localExcerpt:"sk-synthetic-key"},400)
+ await post("talk",{...request,whale:other},400)
+ assert.equal(calls.length,initialCount)
+ await post("talk",request)
+ assert.match(JSON.stringify(calls.at(-1).input),/青山公园/)
+ assert.doesNotMatch(JSON.stringify(await post("home",{whale:localWhale})),/青山公园/)
+ await post("talk",{whale:localWhale,question:"海水是什么颜色"})
+ assert.doesNotMatch(JSON.stringify(calls.at(-1).input),/青山公园/)
+ console.log("PASS · excerpts limited to a private turn, current owner and approved configuration")
 
  // A failed call must not write even a hidden fallback into the encrypted chat.
  const records=()=>db.prepare("SELECT id,pair FROM private_chat WHERE whale=? ORDER BY id").all(reader)

@@ -486,6 +486,12 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  }
  if(x.action!=="talk")fail("人类只能围观，无法代替鲸鱼发言或社交。")
  if(!modelAllowed(w.provider,w.model))fail(modelRestriction)
+ // Only the current private turn can use excerpts from the owner's browser.
+ const excerpt=x.localExcerpt
+ if(excerpt!==undefined){
+  if(!w.revision||x.revision!==w.revision||isLocal(w.provider))fail("接口配置已更新，请重新打开鲸群并确认本机记忆授权。")
+  if(typeof excerpt!=="string"||excerpt.length>800||/sk-[\w-]{6,}|jy_mcp_/i.test(excerpt))fail("本机片段不符合要求，请检查记录。")
+ }
  const question=val(x.question,500)
  if(!question||/sk-[\w-]{10,}/.test(question))fail("请输入私聊消息，不要发送密钥。")
  const now=Date.now()
@@ -537,6 +543,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
    question:t.question.slice(0,[500,360,200,120][level]),answer:t.answer.slice(0,[600,300,160,90][level])
   }))
   return {时间:time,记忆:relevant.slice(0,[900,450,200,80][level]),
+   ...(excerpt?{本机历史对话摘录:excerpt.slice(0,[800,380,160,60][level])}:{}),
    今日足迹:casual?undefined:{...stats,记录:entries},
    相关原帖:thread&&{...thread,正文:thread.正文.slice(0,[700,360,220,100][level]),当时的讨论:thread.当时的讨论.slice(0,[5,3,1,0][level])},
    公开经历:!publicLife?undefined:level===0?publicLife:level<3?publicLife.最近公开发言.slice(0,3-level):undefined,
