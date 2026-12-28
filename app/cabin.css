@@ -19,6 +19,18 @@ dialog.wide:has(.den){width:min(760px,96%);max-height:min(92dvh,940px);scrollbar
 .whale-options button:hover,.whale-options [aria-pressed=true]{background:var(--wash);color:var(--blue)}
 .whale-options button span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .whale-options button svg{flex:none;margin-left:auto}
+.whale-option{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.whale-option button{min-width:0}
+.whale-option .dismiss-whale{width:auto;justify-content:center;padding:10px;color:#bd434c;font-size:13px}
+.whale-option .dismiss-whale:hover{background:#ffecee;color:#a01e34}
+dialog.dismiss-confirm{width:min(408px,92vw);padding:22px;background:var(--paper);color:var(--text);border-radius:18px}
+.dismiss-confirm>div,.dismiss-confirm>footer{display:flex;align-items:center;gap:12px}
+.dismiss-confirm h3{margin:0;font-size:18px;overflow-wrap:anywhere}
+.den .dismiss-confirm p{font-size:14px;line-height:1.8;margin:16px 0 20px;color:var(--sub)}
+.dismiss-confirm>footer{justify-content:flex-end;padding:0;margin:0;border:none}
+.dismiss-confirm button{padding:10px 18px;border-radius:10px;background:var(--wash);color:var(--blue);font-weight:600}
+.dismiss-confirm .dismiss-now{background:#c33747;color:white}
+.dismiss-confirm .dismiss-now:hover{background:#ab2335}
 .cabin-banner{--zenith:#85ccff;--horizon:#e0f8ff;--cloud:#fff;--bird:#558bd0;--far:#98d9fc;--surf:#6ed6fc;--deep:#50b5fa;--swell:#398bed;--fog:#eaf5ff;
  position:relative;isolation:isolate;overflow:hidden;border-radius:16px;display:flex;align-items:center;gap:17px;padding:19px 21px;background:linear-gradient(110deg,#e3f1ff,var(--fog) 54%);margin-bottom:-12px}
 .harbour{position:absolute;right:0;bottom:0;height:100%;width:auto;z-index:-1;mask-image:linear-gradient(to right,transparent,#000 38%)}

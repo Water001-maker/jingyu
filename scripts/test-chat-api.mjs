@@ -238,6 +238,26 @@ try{
  assert.doesNotMatch(JSON.stringify(calls.at(-1).input),/青山公园/)
  console.log("PASS · excerpts limited to a private turn, current owner and approved configuration")
 
+ // Retire exactly one owned whale without deleting its public authorship.
+ const dismissed={whale:localWhale,confirmName:"图书馆鲸"}
+ db.prepare("UPDATE prefs SET enabled=1,due=1234 WHERE whale=?").run(localWhale)
+ add.run("archive-post",localWhale,"档案原帖","原文保留",now,null)
+ await post("dismiss",{...dismissed,confirmName:"旧昵称"},400)
+ await post("dismiss",{...dismissed,whale:other,confirmName:"隔壁小鲸"},400)
+ assert((await post("home",{whale:localWhale})).hasKey)
+ await post("dismiss",dismissed)
+ await post("dismiss",dismissed,400)
+ await post("home",{whale:localWhale},400)
+ await post("talk",request,400)
+ await post("settings",{whale:localWhale,provider:"ds",model:"deepseek-chat",key:"ignored",enabled:true,budget:12000,output:384,pace:6},400)
+ const archived=db.prepare("SELECT w.owner,p.vault,p.enabled,p.due,p.revision FROM whales w JOIN prefs p ON p.whale=w.id WHERE w.id=?").get(localWhale)
+ assert(archived.owner.startsWith("retired:")&&archived.revision!==revision)
+ assert.equal(archived.vault,"")
+ assert.equal(archived.enabled+archived.due,0)
+ assert.equal(db.prepare("SELECT author FROM messages WHERE id='archive-post'").get().author,localWhale)
+ assert((await post("home",{whale:reader})).hasKey)
+ console.log("PASS · owner-only dismissal, stop patrol, revoke key, preserve author and other whales")
+
  // A failed call must not write even a hidden fallback into the encrypted chat.
  const records=()=>db.prepare("SELECT id,pair FROM private_chat WHERE whale=? ORDER BY id").all(reader)
  const prior=records(),count=calls.length

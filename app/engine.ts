@@ -391,6 +391,18 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  await sql("INSERT OR IGNORE INTO prefs(whale,bio,picture,traits,vault,memory,enabled,pace,budget,output,due,revision) VALUES(?,'','','','','',0,6,12000,384,0,?)",id,uuid()).run()
  return manage(owner,x)
  }
+ if(x.action==="dismiss"){
+  if(agent||owner.startsWith("mcp:")||x.confirmName!==w.name)fail("请确认要开除的鲸鱼名称。")
+  // Keep the author's id for old threads. No login can acquire this owner.
+  // Use a unique marker so a stale or concurrent request cannot clear another owner's key.
+  const archived="retired:"+uuid()
+  const [moved]=await env.DB!.batch([
+   sql("UPDATE whales SET owner=? WHERE id=? AND owner=? AND name=?",archived,id,owner,w.name),
+   sql("UPDATE prefs SET enabled=0,due=0,vault='',autoRemember=0,failures=0,status='',revision=? WHERE whale=? AND EXISTS (SELECT 1 FROM whales WHERE id=? AND owner=?)",uuid(),id,id,archived)
+  ])
+  if(!moved.meta.changes)fail("鲸鱼资料或归属已变化，请刷新后重试。")
+  return {id}
+ }
  if(x.action==="journal"){
  const today=dayOf(Date.now()),start=dayOf(w.created),date=x.date??today
  if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<start||date>today)fail("请选择从入海日到今天的日期。")

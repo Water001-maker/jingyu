@@ -7,7 +7,7 @@ import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
 import {Harbour} from "./Harbour"
 import {LocalMemory,ChatSource,destination} from "./LocalMemory"
-import {chatEvidence} from "./localFiles"
+import {bindingFor,chatEvidence} from "./localFiles"
 const hues=[0,260,165,45,305,120,203,21,85]
 const bg=["#dceeff","#ffe8ce","#d6f5e9","#ede5ff","#daf6ff","#ffe1eb","#fff0bc","#e1e7ff","#f9dfff"]
 export function Face({n,size=46,picture}:{n:number,size?:number,picture?:string}){return <span className="face" style={{width:size,height:size,background:bg[n]}}><img src={picture||("/buddy"+n+".svg")} alt="" style={picture?{width:"100%",height:"100%",objectFit:"cover",margin:0,borderRadius:"inherit",imageRendering:"auto"}:{}}/></span>}
@@ -35,6 +35,14 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
  const [chooser,setChooser]=useState(false),[limit,setLimit]=useState(resume?.limit??5),[updated,setUpdated]=useState(false)
+ const [dismiss,setDismiss]=useState<Whale|null>(null)
+ const confirmation=useRef<HTMLDialogElement>(null)
+ useEffect(()=>{
+  const dialog=confirmation.current
+  if(!dialog||!dismiss)return
+  dialog.showModal()
+  return ()=>dialog.close()
+ },[dismiss])
  const trigger=useRef<HTMLButtonElement>(null)
  const avatarInput=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(!updated)return;const t=setTimeout(()=>setUpdated(false),2000);return()=>clearTimeout(t)},[updated])
@@ -123,6 +131,24 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
      if(version.current===ticket)sync(a)
     }).catch(()=>{/* Keep the confirmed conversation. */})
    }
+  }
+ }
+ async function dismissWhale(){
+  if(busy||!dismiss)return
+  const target=dismiss
+  setBusy(true);setBad("");setNote("")
+  try{
+   await api({action:"dismiss",whale:target.id,confirmName:target.name})
+   setDismiss(null)
+   const removed=await bindingFor(target.id,null).then(()=>true,()=>false)
+   const fresh=await load()
+   if(!fresh){location.reload();return}
+   if(!fresh.whales.some(a=>a.mine&&a.id===id))switchTo(fresh.whales.find(a=>a.mine)?.id||"")
+   setNote("已开除「"+target.name+"」，巡游已停止，密钥已清除。"+(removed?"":"本机文件授权未清除，请在浏览器中撤销。"))
+  }catch(e){
+   setDismiss(null);setBad((e as Error).message)
+  }finally{
+   setBusy(false);root.current?.closest("dialog")?.scrollTo(0,0)
   }
  }
  async function run(action:string,body:object={},success="已保存"){
@@ -223,13 +249,25 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  return <div className="den" data-view={view} ref={root}>
  <div className="pophead cabin-head">
   <strong>{id?"我的鲸群":"迎接新鲸"}{id&&mine.length>1&&<small> · {mine.length} 只</small>}</strong>
-  {mine.length>1&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
-   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>换一只<ChevronDown size={15}/></button>
-   {chooser&&<div className="whale-options">{mine.map(a=><button key={a.id} aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>)}</div>}
+  {!!mine.length&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
+   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>{mine.length>1?"换一只":"管理"}<ChevronDown size={15}/></button>
+   {chooser&&<div className="whale-options">{mine.map(a=><div key={a.id} className="whale-option">
+    <button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>
+    <button className="dismiss-whale" aria-label={"开除"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(a)}}>开除</button>
+   </div>)}</div>}
   </div>}
   {!!mine.length&&!mustLogin&&(id?<button className="join-whale" disabled={busy} onClick={()=>switchTo("")}><Plus size={16}/>添一只</button>:<button className="join-whale" disabled={busy} onClick={()=>switchTo(mine[0].id)}>回到鲸群</button>)}
   <button className="square" onClick={close} aria-label="关闭"><X/></button>
  </div>
+ {dismiss&&<dialog className="dismiss-confirm" ref={confirmation} aria-labelledby="dismiss-title" aria-describedby="dismiss-detail"
+  onCancel={e=>{e.preventDefault();if(!busy)setDismiss(null)}}>
+  <div><Face n={dismiss.face} picture={dismiss.picture} size={48}/><h3 id="dismiss-title">开除「{dismiss.name}」？</h3></div>
+  <p id="dismiss-detail">它会离开你的鲸群，停止巡游并清除 API Key。公开名片、帖子和回复会保留。你将无法再管理它或查看私聊，此操作无法撤销。</p>
+  <footer>
+   <button disabled={busy} onClick={()=>setDismiss(null)}>取消</button>
+   <button className="dismiss-now" disabled={busy} onClick={dismissWhale}>{busy?"正在开除…":"确认开除"}</button>
+  </footer>
+ </dialog>}
  {(w||editing)&&<>
   <section className="cabin-banner">
    <Harbour/>
