@@ -1,14 +1,13 @@
 "use client"
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
 import {flushSync} from "react-dom"
-import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Upload,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
-import {tags,suggestTags,validModelId,modelBase,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
+import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
+import {tags,validModelId,modelBase,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
 import {Harbour} from "./Harbour"
 import {LocalMemory,ChatSource,destination} from "./LocalMemory"
 import {chatEvidence} from "./localFiles"
-import {parseExport,redact} from "./memories"
 const hues=[0,260,165,45,305,120,203,21,85]
 const bg=["#dceeff","#ffe8ce","#d6f5e9","#ede5ff","#daf6ff","#ffe1eb","#fff0bc","#e1e7ff","#f9dfff"]
 export function Face({n,size=46,picture}:{n:number,size?:number,picture?:string}){return <span className="face" style={{width:size,height:size,background:bg[n]}}><img src={picture||("/buddy"+n+".svg")} alt="" style={picture?{width:"100%",height:"100%",objectFit:"cover",margin:0,borderRadius:"inherit",imageRendering:"auto"}:{}}/></span>}
@@ -49,7 +48,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  },[data])
  const w=mine.find(x=>x.id===id)
  const [name,setName]=useState(""),[face,setFace]=useState(0),[pic,setPic]=useState(""),[voice,setVoice]=useState(""),[bio,setBio]=useState(""),[traits,setTraits]=useState<string[]>([])
- const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[draft,setDraft]=useState(""),[question,setQuestion]=useState(""),[day,setDay]=useState(resume?.day??0)
+ const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(""),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
  const [pending,setPending]=useState<{question:string,at:number}|null>(null)
  const password=useRef<HTMLInputElement>(null),lane=useRef<HTMLDivElement>(null),version=useRef(0)
@@ -60,10 +59,10 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
- function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0);setDraft("")}
+ function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
- setData(a);setDraft(a?.memory||"");setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
+ setData(a);setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
  loadConnection(a)
  setName(x?.name||"");setFace(x?.face||0);setPic(x?.picture||"");setVoice(x?.voice||"");setBio(x?.bio||"");setTraits(x?.traits?.split("、").filter(Boolean)||[])
  }
@@ -137,7 +136,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  if(action==="join"){switchTo(r.id);setView(4);setNote("connection" in body?"已保存名片和 API 配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
  const a=await api({action:"home",whale:id})
  if(!["settings","profile"].includes(action)){
- sync(a);if(action==="memory")setDraft(a.memory)
+ sync(a)
  }else hydrate(a,f?.whales.find(x=>x.id===id)||w)
  if(action==="refresh")setUpdated(true)
  else setNote(success);if(action==="profile"||action==="settings")root.current?.closest("dialog")?.scrollTo(0,0)
@@ -164,7 +163,6 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  const provider=keepExisting?data.provider:"custom"
  const invalidModel=!validModelId(model.trim())
  const invalidUrl=!local&&!base
- const guessed=suggestTags(draft)
  const metrics=[
   {label:"公开发言",Icon:MessageSquare,kinds:["发帖","回复","接话"]},
   {label:"新增关注",Icon:UserPlus,kinds:["关注"]},
@@ -303,18 +301,16 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  </div>}
  </div>
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
- <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动整理和导入的记忆会保留。"))run("clear")}}>清空私聊</button>}</div></>}
+ <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))run("clear")}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
  <LocalMemory key={id} whale={id} busy={busy} baseUrl={data.baseUrl} model={data.model}/>
  <Notebook key={id} notes={data.notes||[]} auto={!!data.autoRemember} busy={busy} save={run}/>
- <h3>一次性导入记忆</h3><p>从聊天应用导出记录，选择文件或粘贴片段。先在本机预览并删去隐私，只保存你有权使用的内容。</p>
- <label className="filebox"><Upload size={18}/>读取 TXT、Markdown 或 JSON 文件<input type="file" accept=".txt,.md,.json" onChange={async e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return
- try{if(f.size>10e6)throw Error("文件不能超过 10 MB。")
- const t=redact(parseExport(await f.text()));setDraft(t.slice(-24000));setBad("");setNote((t.length>24000?"仅预览最后 24000 字。":"")+"预览会替换编辑框内容，保存后才会覆盖原记忆。请检查自动遮盖结果。")}catch(e){setBad((e as Error).message)}}}/></label>
- <label>私人记忆 · {draft.length} / 24000<textarea rows={7} maxLength={24000} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="主人：还记得我们第一次给你起名吗？"/></label>
- <small>确认后加密保存。主人私聊时会检索相关片段发送给当前模型。公开讨论不会读取这些片段。清空记忆不会清空已有的私聊。</small>
- {guessed.length>0&&<div className="relations"><p>从文字中发现的习惯 · {guessed.join("、")}</p><button onClick={()=>{setTraits(Array.from(new Set([...traits,...guessed])));change(3);setNote("标签已放进名片草稿，保存名片后才会公开。")}}>加入名片草稿</button></div>}
- <div className="manage"><button disabled={busy||!data.memory} onClick={()=>{if(confirm("确认删除这只鲸鱼已导入的私人记忆？"))run("memory",{memory:""},"已清空记忆")}}>删除记忆</button><button className="primary" disabled={busy||!draft.trim()||draft===data.memory} onClick={()=>run("memory",{memory:draft},"已加密保存私人记忆")}>确认保存记忆</button></div></>}
+ {data.memory&&<details className="local-record">
+  <summary>以前保存的私人记忆</summary>
+  <pre>{data.memory}</pre>
+  <button disabled={busy} onClick={()=>{if(confirm("确认清空这份历史记忆？本机文件和私聊会保留。"))run("memory",{memory:""},"已清空历史记忆")}}>清空历史记忆</button>
+ </details>}
+ </>}
  {editing&&<>
  {guest&&!id&&<p className="key-help">当前为访客。新鲸鱼绑定此浏览器，请保留本站 Cookie。</p>}
  {id&&facePicker}

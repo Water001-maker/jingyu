@@ -61,7 +61,7 @@ export function LocalMemory({whale,baseUrl,model,busy}:Props){
    {picker.showOpenFilePicker&&<button disabled={disabled} onClick={()=>choose("file")}><FileText size={16}/>{linked?"更换文件":"选择文件"}</button>}
    {picker.showDirectoryPicker&&<button disabled={disabled} onClick={()=>choose("directory")}><FolderOpen size={16}/>{linked?"更换文件夹":"选择文件夹"}</button>}
   </div>}
-  {!picker.showOpenFilePicker&&!picker.showDirectoryPicker?<p>当前浏览器不支持持续读取。请使用桌面版 Chrome、Edge，或使用下方的一次性导入。</p>:
+  {!picker.showOpenFilePicker&&!picker.showDirectoryPicker?<p>当前浏览器不支持持续读取。请用电脑上的 Chrome 或 Edge 打开本站，也可以在下方手动添加长期记忆。</p>:
    <small>支持 TXT、Markdown、JSON、JSONL。仅限当前目录，最多 40 个文件，合计 10 MB。导出文件不会自行更新。</small>}
   {preview&&<div className="lr-review">
     <b>{preview.handle.name}</b>

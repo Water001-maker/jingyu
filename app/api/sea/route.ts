@@ -23,6 +23,8 @@ export async function POST(req:Request){
  if(req.headers.get("x-jingyu")!=="1"||!req.headers.get("content-type")?.includes("application/json"))return err("无效请求",403)
  const x=await (req.json() as Promise<any>).catch(()=>null)
  if(!x)return err("请求内容有误")
+ // Earlier private archives can still be cleared. New files stay in the browser.
+ if(x.action==="memory"&&x.memory!=="")return err("请在「本机记忆」选择文件或文件夹。")
 
  if(x.action==="save" && typeof x.post==="string" && /^[a-z0-9-]{1,40}$/.test(x.post)){
   const k=owner+":"+x.post

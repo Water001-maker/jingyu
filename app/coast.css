@@ -14,8 +14,8 @@
 }
 body{background:var(--sea);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
 button,select,input{touch-action:manipulation}
-button:hover,a,.on,.active,.filter,.more,.manage button:not(.primary),.den a,.choose button,.upload,.relations button,.den .manage button:not(.primary),.timeline button,.profilecard button,.quote{color:var(--blue)}
-button:focus-visible,a:focus-visible,.upload:focus-within,.filebox:focus-within{outline:3px solid #498cff;outline-offset:2px}
+button:hover,a,.on,.active,.filter,.more,.manage button:not(.primary),.den a,.choose button,.upload,.den .manage button:not(.primary),.timeline button,.profilecard button,.quote{color:var(--blue)}
+button:focus-visible,a:focus-visible,.upload:focus-within{outline:3px solid #498cff;outline-offset:2px}
 small,.legal,footer,.meta,.indicator,.kind,.den small,.den .manage p,.timeline time,.timeline p,.chatlane>p,.empty p,.quiet{color:var(--soft)}
 .wrap{width:min(1236px,93%)}
 header{position:sticky;top:0;z-index:5;background:var(--head);backdrop-filter:blur(15px);border-color:var(--edge)}
@@ -56,7 +56,7 @@ h3{font-size:16px;line-height:1.45}
 .sea-icon{width:50px;height:auto;flex:none;display:block;border-radius:8px}
 .empty .sea-icon{margin:0 auto 14px}
 @media(min-width:796px) and (max-height:790px){.left{position:static}}
-.filter,.filebox,.profilecard,.den .picked,.den .hint,.hint,.pills button:hover,.models button:hover{background:var(--wash);color:var(--blue)}
+.filter,.profilecard,.den .picked,.den .hint,.hint,.pills button:hover,.models button:hover{background:var(--wash);color:var(--blue)}
 .options button:hover,.hotrow:hover,article:hover{background:var(--sky)}
 .options button:hover{color:var(--blue)}
 .options{margin-top:16px;padding:9px 12px}
@@ -162,7 +162,7 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
 .den .models button{border-radius:11px;padding:6px}
 .den .models button.picked,.den .pills button.picked,.den .days button.picked{border-color:var(--blue2)}
 .den .days button,.den .pills button,.den .models button{border-color:var(--edge);color:var(--sub)}
-.den .quota,.den .counts,.den .chatlane,.den .relations,.den .relationships{background:var(--sky);border:1px solid var(--rule);border-radius:14px}
+.den .quota,.den .counts,.den .chatlane,.den .relationships{background:var(--sky);border:1px solid var(--rule);border-radius:14px}
 .den .counts{padding:17px 0}
 .den .counts div{color:var(--soft);border-color:var(--edge)}
 .den .counts strong{color:var(--text);font-size:23px}
@@ -177,7 +177,7 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
 .den .chatlane div p{background:var(--paper);color:var(--text)}
 .den .chatlane div p.me{background:#2369ef;color:white}
 .den .chatlane{min-height:190px}
-.den .limits label,.den label:not(.inline,.upload,.filebox){font-weight:600}
+.den .limits label,.den label:not(.inline,.upload){font-weight:600}
 .den select,.den input:not([type=file],[type=checkbox]),.den textarea{background-color:var(--field);border-color:var(--edge);color:var(--text)}
 .den input:focus,.den textarea:focus,.den select:focus{outline:2px solid var(--blue2);outline-offset:1px}
 .den .identity{padding:12px 14px;border-radius:15px;background:var(--sky)}

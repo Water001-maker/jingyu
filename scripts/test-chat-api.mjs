@@ -221,6 +221,9 @@ try{
  const localWhale=await join("图书馆鲸")
  await configure(localWhale)
  const {revision}=await post("home",{whale:localWhale})
+ await post("memory",{whale:localWhale,memory:"不应写入整份档案"},400)
+ await post("memory",{whale:localWhale,memory:""})
+ assert.equal((await post("home",{whale:localWhale})).memory,"")
  const request={whale:localWhale,question:"周五约在哪里",localExcerpt:updatedFiles.excerpt,revision}
  const initialCount=calls.length
  await post("talk",{...request,revision:"previous-config"},400)

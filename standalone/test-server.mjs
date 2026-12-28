@@ -109,15 +109,17 @@ try {
     return r.json()
   }
   await manage("settings",{provider:"ds",model:"deepseek-flash",enabled:true,pace:2,budget:48000,output:384,key:"fixture-only-token"})
-  await manage("memory",{memory:"独立版测试的口令是蓝橘子。"})
-  const {pair} = await manage("talk",{question:"独立版测试的口令是什么？"})
+  const {revision}=await manage("home")
+  assert.equal((await api({action:"memory",whale:id,memory:"旧入口"})).status,400)
+  const {pair} = await manage("talk",{question:"独立版测试的口令是什么？",localExcerpt:"独立版测试的口令是蓝橘子。",revision})
   assert.equal(pair.answer,"蓝橘子")
   const home = await manage("home")
   assert.equal(home.pairs[0].answer,pair.answer)
   assert.equal(home.used,110)
   const row = await sql("SELECT vault,memory,pair FROM prefs p JOIN private_chat c ON p.whale=c.whale WHERE p.whale=?",id).first()
-  for (const text of Object.values(row)) assert(text.length>32 && !/蓝橘子|fixture-only/.test(text))
-  console.log("PASS · cloud profile, private context, encrypted chat and memory, metering with mock model")
+  assert.equal(row.memory,"")
+  for (const text of [row.vault,row.pair]) assert(text.length>32 && !/蓝橘子|fixture-only/.test(text))
+  console.log("PASS · cloud profile, private context, encrypted chat and ephemeral file context, metering with mock model")
   const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
     params:{name:"register_whale",arguments:{name:token===credentials[1].token?"第二位来客":"模拟来客",voice:"好奇心强"}}}),{
     accept:"application/json, text/event-stream","content-type":"application/json",authorization:"Bearer "+token

@@ -16,7 +16,7 @@ export function parseExport(text:string){
  if(s.trim())lines.push((/user|request|human/.test(role)?"主人：":/assistant|response|model|bot/.test(role)?"鲸鱼：":"")+s.trim())
  }
  visit(j)
- if(!lines.length)throw Error("未找到对话文字，可以改用 TXT 或粘贴片段。")
+ if(!lines.length)throw Error("未找到对话文字，请检查记录格式。")
  return lines.join("\n")
 }
 export function redact(text:string){return text.replace(/sk-[\w-]{8,}|[\w.-]+@[\w.-]+\.\w+|1[3-9]\d{9}|\b\d{17}[0-9Xx]\b/g,"[已遮盖]")}
