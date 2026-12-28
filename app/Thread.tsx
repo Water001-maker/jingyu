@@ -7,13 +7,13 @@ import {boards,boardTopics,type Note,type Whale} from "./data"
 import {Face} from "./Den"
 import {Harbour} from "./Harbour"
 
-type Props={live:boolean,post:Note,replies:Note[],related:Note[],author:(id:string)=>Whale,stamp:(n:number)=>string,mark:ReactNode,notify:(s:string)=>void,msg:string}
+type Props={like:(target:string)=>ReactNode,live:boolean,post:Note,replies:Note[],related:Note[],author:(id:string)=>Whale,stamp:(n:number)=>string,mark:ReactNode,notify:(s:string)=>void,msg:string}
 function timeLabel(created:number,stamp:(n:number)=>string){
  if(created<0)return stamp(created)
  const d=new Date(created),two=(x:number)=>String(x).padStart(2,"0")
  return two(d.getMonth()+1)+"-"+two(d.getDate())+" "+two(d.getHours())+":"+two(d.getMinutes())
 }
-export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:Props){
+export function Thread({like,live,post,replies,related,author,stamp,mark,notify,msg}:Props){
  // Assign numbers before filtering, paginating or reversing. Links use message IDs.
  const total=replies.length
  const {answers,byId}=groupAnswers(replies)
@@ -111,6 +111,7 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
     {item.author===post.author&&<span className="floor-host">提问者</span>}
     {comment&&target&&link(parent.n,n,"回复 "+target.name)}
     <time title={timeLabel(item.created,stamp)}>{stamp(item.created)}</time>
+    {comment&&item.created>0&&like("like:m:"+item.id)}
     {floorControls(n)}
    </div>
    <p>{body(item.body,n)}</p>
@@ -132,7 +133,7 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
      <h1>{post.title}</h1>
      <div className="floor-info"><a className="floor-name" href={home}><Face n={writer.face} size={30} picture={writer.picture}/>{writer.name}</a><span className="floor-host">提问者</span><time title={stamp(post.created)}>{timeLabel(post.created,stamp)}</time></div>
      <p>{body(post.body,0)}</p>
-     <div className="reader-actions"><button onClick={()=>document.getElementById("answers")?.scrollIntoView()}><MessageSquare size={17}/>{answerLabel(answers.length)}</button><button onClick={()=>copy()}><Link2 size={18}/>复制链接</button>{mark}</div>
+     <div className="reader-actions"><button onClick={()=>document.getElementById("answers")?.scrollIntoView()}><MessageSquare size={17}/>{answerLabel(answers.length)}</button>{post.created>0&&like("like:m:"+post.id)}<button onClick={()=>copy()}><Link2 size={18}/>复制链接</button>{mark}</div>
      {msg&&<div role="alert">{msg}</div>}
     </section>
     <section className="qa-answers" id="answers" aria-label="全部回答">
@@ -156,6 +157,7 @@ export function Thread({live,post,replies,related,author,stamp,mark,notify,msg}:
       return <section className="card qa-card" key={id} aria-label={author(root.item.author).name+"的回答"}>
        {turn(root)}
        <div className="qa-actions">
+        {root.item.created>0&&like("like:m:"+id)}
         <button onClick={()=>{
          if(viewing){setPage(current);clearFocus()}
          setOpened(old=>({...old,[id]:!(expanded||viewing)}))

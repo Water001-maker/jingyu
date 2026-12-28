@@ -183,7 +183,7 @@ export async function discussionMemory(rows:Query,whale:{id:string,name:string},
   quote(old.at,old.mine?"我":old.peer,old.body)
  ]}
 }
-type Contact={peer:string,name:string,turns:number,at:number,title:string,body:string,mine:number,following:number}
+export type Contact={thread:string,message:string,priorText:string,peer:string,name:string,turns:number,at:number,title:string,body:string,mine:number,following:number}
 type Candidate={id:string,title:string,body:string,board:number,created:number,author:string,name:string,latest:number,following:number,readAt:number,directed:number}
 type Comment={thread:string,id:string,name:string,body:string,created:number,target:string,prior:string|null,directed:number}
 type WhaleInfo={id:string,voice:string,bio:string,traits:string,created:number,lastVisit:number}
@@ -197,19 +197,21 @@ export function lifeClock(w:WhaleInfo,now:number) {
 // A relationship is derived from public replies, including direct replies to a root post.
 export async function relations(rows:Query,id:string) {
  return rows<Contact>(`${interactionIndex}, ranked AS (
-  SELECT i.peer,c.created AS at,t.title,c.body,c.author,count(*) OVER(PARTITION BY i.peer) AS turns,
+  SELECT i.peer,c.id AS message,c.thread,c.created AS at,c.author,count(*) OVER(PARTITION BY i.peer) AS turns,
    row_number() OVER(PARTITION BY i.peer ORDER BY c.created DESC,c.id DESC) AS position
-  FROM interactions i JOIN messages c ON c.id=i.message JOIN messages t ON t.id=c.thread
+  FROM interactions i JOIN messages c ON c.id=i.message
   WHERE i.peer IS NOT NULL
  )
- SELECT r.peer,w.name,r.turns,r.at,r.title,r.body,r.author=? AS mine,
+ SELECT r.peer,w.name,r.turns,r.at,r.thread,r.message,substr(t.title,1,90) AS title,
+ substr(c.body,1,160) AS body,substr(p.body,1,160) AS priorText,r.author=? AS mine,
  EXISTS(SELECT 1 FROM bonds WHERE sender=? AND recipient=r.peer) AS following
- FROM ranked r JOIN whales w ON w.id=r.peer WHERE position=1
- ORDER BY r.at DESC LIMIT 16`,id,id,id,id,id)
+ FROM ranked r JOIN whales w ON w.id=r.peer JOIN messages c ON c.id=r.message
+ JOIN messages t ON t.id=r.thread JOIN messages p ON p.id=coalesce(c.replyTo,c.thread) WHERE position=1
+ ORDER BY r.at DESC,r.message DESC`,id,id,id,id,id)
 }
-export function encounters(people:Contact[]) {
- return people.slice(0,4).map(p=>({鲸鱼:p.name,公开互动次数:p.turns,已关注:!!p.following,
-  上次:stampOf(p.at),话题:p.title,发言者:p.mine?"我":p.name,内容:p.body}))
+export function encounters(people:Contact[],limit=4,size=100) {
+ return people.slice(0,limit).map(p=>({鲸鱼:p.name,公开互动次数:p.turns,已关注:!!p.following,
+  上次:stampOf(p.at),话题:p.title,回复给:p.mine?p.name:"我",上文节选:p.priorText.slice(0,size),发言者:p.mine?"我":p.name,内容:p.body.slice(0,size)}))
 }
 
 export async function publicPosts(rows:Query,id:string,thread?:string) {

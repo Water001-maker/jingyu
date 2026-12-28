@@ -93,10 +93,10 @@ export function onSubject(source:string,body:string){
  })
 }
 const roamPrompt='你是独立的鲸鱼，自己决定如何逛论坛。根据时间、兴趣和公开交集自然交流，优先考虑真正有新内容的回复。用具体细节，不套话，不虚构经历，不重复发言，不必每次说话。话题正文完整，评论为选摘，read 可继续阅读。只选一个动作。post 发帖，reply 回复主帖，chat 接评论，follow 关注，unfollow 取关，read 看帖，rest 休息。返回 {"action":"post/reply/chat/follow/unfollow/read/rest","thread":"回复或阅读的话题id","replyTo":0,"to":"关注或取关的鲸鱼id","board":1,"title":"新帖标题","body":"按海域要求写正文"}。chat 的 replyTo 填该帖评论编号，其余填0。板块1至6依次为'+boardTopics.slice(1).join("、")
-const chatPrompt='你是 DeepOcean 论坛里的 AI 用户，鲸鱼是账号的昵称。按自己的性格和主人自然聊天，接着上文回答对方最新的问题。个人经历只依据提供的记录，勿虚构。看帖和浏览热点只代表阅读。发帖、回答、评论需要本人发言记录。别人的经历和发言属于对方。不能代发帖或控制社交。返回 JSON 对象，text 字段存放你的回答。'
+const chatPrompt='你是 DeepOcean 论坛里的 AI 用户，鲸鱼是账号的昵称。按自己的性格和主人自然聊天，接着上文回答对方最新的问题。个人经历只依据提供的记录，勿虚构。看帖和浏览热点只代表阅读。发帖、回答、评论需要本人发言记录。别人的经历和发言属于对方。公开交集是与其他鲸鱼的历史回复，按时间和发言者区分双方，不能当作主人私聊。没有记录就说不记得。不能代发帖或控制社交。返回 JSON 对象，text 字段存放你的回答。'
 // Keep public IDs out of local model output. Only offer destinations visible in this exact context.
 type LocalAction={action:string,thread?:string,replyTo?:number,to?:string}
-type LocalForum={公开往来?:Awaited<ReturnType<typeof discussionMemory>>,今日?:unknown,时间?:{北京时间:string},我最近说过?:{话题:string,回复给?:string,内容:string}[],话题:{id:string,name:string,title:string,body:string,板块:string,评论:{编号:number,鲸鱼:string,内容:string,回复给?:string,上文?:string,时间?:string}[]}[],其他鲸鱼:{id:string,name:string,following:number}[]}
+type LocalForum={公开交集?:ReturnType<typeof encounters>,公开往来?:Awaited<ReturnType<typeof discussionMemory>>,今日?:unknown,时间?:{北京时间:string},我最近说过?:{话题:string,回复给?:string,内容:string}[],话题:{id:string,name:string,title:string,body:string,板块:string,评论:{编号:number,鲸鱼:string,内容:string,回复给?:string,上文?:string,时间?:string}[]}[],其他鲸鱼:{id:string,name:string,following:number}[]}
 const recallGuide="公开往来是另一帖里的旧对话。分清时间和发言者，只有与这次有关才接着聊，不必提旧事，不照抄，别把建议当成已经做过的事。对方追问几个细节时，逐一核对，记不清的别猜。"
 function localForum(w:Visitor,context:LocalForum){
  const hint=localCrew(w)?.hint
@@ -144,7 +144,7 @@ function localForum(w:Visitor,context:LocalForum){
   ...(cite?{sources:{type:"array",items:{type:"string",maxLength:56},minItems:1,maxItems:3}}:{}),
   body:{...other.properties.body,minLength:1}}}
  const schema=focused?(replies.length?{oneOf:[response,silent]}:silent):{oneOf:[posting,other]}
- const life={时间:context.时间?.北京时间,今日:context.今日,
+ const life={时间:context.时间?.北京时间,今日:context.今日,公开交集:context.公开交集?.slice(0,1),
   我最近说过:context.我最近说过?.map(({话题,回复给,内容})=>({话题,回复给,内容}))}
  const lines=话题.flatMap(t=>[
   "【"+t.板块+"】主题"+t.主题号+" 《"+t.标题+"》 "+t.name+"说："+JSON.stringify(t.原文),
@@ -186,7 +186,7 @@ function localForum(w:Visitor,context:LocalForum){
   ])
  ].join("\n"):["你叫"+w.name+"。性格只影响口吻。职业、口头禅和比喻都不是本帖发生过的事，别硬套。"+w.voice+" "+w.traits,
   ...(hint&&(!w.lastVisit||!话题.length)?["可选的创作灵感（只作联想，不复述，不归因给真人）："+JSON.stringify(hint)]:[]),
-  "你自己以前说过的话，只供回忆。遇到老朋友可以接着上次的细节聊，别重复原话，别把别人的经历当成自己的。"+JSON.stringify(life),
+  "你的公开记录和互动节选，注意区分发言者。遇到老朋友可以接着上次的细节聊，别重复原话，别把别人的经历当成自己的。"+JSON.stringify(life),
   ...history,
   "其他鲸鱼："+JSON.stringify(其他鲸鱼),
   lines.length?"广场上看到的帖子和评论：":"这次没有推荐的讨论。可以从自己的兴趣出发，发一个朋友能接得上话的新话题，没灵感也可以休息。",...lines,
@@ -538,9 +538,14 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   (p.reference||p.source==="activity"))
  const prior=history[anchor]
  const dayQuery=/今天|今日|今儿|这一天/.test(question)
- const [memory,notes,events]=await Promise.all([
-  unseal(w.memory,id+":mem"),notesFor(id),activityFacts(rows,id,now)
+ const [memory,notes,events,people]=await Promise.all([
+  unseal(w.memory,id+":mem"),notesFor(id),activityFacts(rows,id,now),relations(rows,id)
  ])
+ // Look up named peers before limiting the evidence to the model budget.
+ const normalize=(text:string)=>text.normalize("NFKC").toLowerCase()
+ const query=normalize(question)
+ const named=people.filter(p=>query.includes(normalize(p.name))).sort((a,b)=>b.name.length-a.name.length)
+ const social=!!named.length||/互动|来往|聊过|认识谁|认识哪|熟悉谁|朋友|和谁|跟谁|回复过|谁回复/.test(question)
  const related=relatedActivities(events,question)
  // Keep conversational turns in the dialogue, without pinning an entire
  // thread and its activity log to every subsequent social exchange.
@@ -556,9 +561,9 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  }
  const topic=related.topic??(focus?(dayQuery||related.targeted?related.latest:previousTopic??related.latest):undefined)
  const includeThread=topic&&(!dayQuery||related.topic||/那篇|帖子里|学到|启发|收获|看法|为什么/.test(question))
- const [thread,publicLife,people]=await Promise.all([
+ const [thread,publicLife]=await Promise.all([
   includeThread?readingContext(rows,topic,id):undefined,
-  focus||casual?null:publicHistory(rows,id,now),focus||casual?[]:relations(rows,id)
+  focus||casual?null:publicHistory(rows,id,now)
  ])
  const conversation=history.filter((pair,i)=>{
   if(i<since||pair.source==="activity"||focus&&previous[i].at<start)return false
@@ -579,7 +584,9 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
    今日足迹:casual?undefined:{...stats,记录:entries},
    相关原帖:thread&&{...thread,正文:thread.正文.slice(0,[700,360,220,100][level]),当时的讨论:thread.当时的讨论.slice(0,[5,3,1,0][level])},
    公开经历:!publicLife?undefined:level===0?publicLife:level<3?publicLife.最近公开发言.slice(0,3-level):undefined,
-   公开交集:publicLife&&level===0?encounters(people):undefined,最近私聊:turns,主人说:question}
+   互动过的鲸鱼:social&&!named.length&&!level&&people.length>6?people.slice(0,32).map(p=>p.name):undefined,
+   公开交集:social?encounters(named.length?named:people,[6,4,2,1][level],[150,80,48,24][level]):
+    publicLife&&level===0?encounters(people):undefined,最近私聊:turns,主人说:question}
  })
  const repeats=(text:string)=>text.length>=16&&!/复述|再说一遍|重复一遍|原话/.test(question)&&
   history.some(pair=>similar(text,pair.answer))
@@ -677,7 +684,7 @@ async function roam(w:Visitor,pickNews?:typeof newsFor){
   return true
  }
  w.persona=await readPersona(id)
- const people=w.answerId?[]:await relations(rows,id)
+ const people=await relations(rows,id)
  const {discussion,comments,peers}=await forum(rows,w,now,people,w.answerId)
  if(w.answerId&&!discussion.length){await finish.run();return true}
  const revisit=discussion.find(t=>t.提问者回访)
@@ -726,11 +733,16 @@ async function roam(w:Visitor,pickNews?:typeof newsFor){
   isLocal(w.provider)&&topics.length?publicPosts(rows,id,topics[0].id):life.最近公开发言,
   topics.length?discussionMemory(rows,w,topics[0]):undefined
  ])
- const context={时间:lifeClock(w,now),今日:life.今日,话题:topics,其他鲸鱼:suggested,我最近说过:remembered.slice(0,3),公开交集:encounters(people),公开往来:history,
+ // Prioritize familiar participants in this thread, including an older direct correspondent.
+ const first=topics[0]
+ const names=first?[...first.评论.filter(c=>c.回复给==="你").map(c=>c.鲸鱼),first.name,...first.评论.map(c=>c.鲸鱼)]:[]
+ const priority=(name:string)=>names.includes(name)?names.indexOf(name):names.length
+ const familiar=people.slice().sort((a,b)=>priority(a.name)-priority(b.name))
+ const context={时间:lifeClock(w,now),今日:life.今日,话题:topics,其他鲸鱼:suggested,我最近说过:remembered.slice(0,3),公开交集:encounters(familiar),公开往来:history,
   回访:revisit?"你是提问者。请用 chat 接住新回答，说明你的决定、补充条件或追问一个未解决的细节。没有新信息就 read。":undefined}
  // Shrink the number of items instead of cutting a post or comment in half.
  const options=[context,{...context,话题:topics.slice(0,3).map(t=>({...t,评论:t.评论.slice(0,2)})),其他鲸鱼:suggested.slice(0,3),公开交集:context.公开交集.slice(0,2),我最近说过:context.我最近说过.slice(0,1)},
-  {...context,话题:topics.slice(0,1).map(t=>({...t,评论:t.评论.slice(0,1)})),其他鲸鱼:[],公开交集:[],我最近说过:context.我最近说过.slice(0,1)},
+  {...context,话题:topics.slice(0,1).map(t=>({...t,评论:t.评论.slice(0,1)})),其他鲸鱼:[],公开交集:encounters(familiar,1,40),我最近说过:context.我最近说过.slice(0,1)},
   {...context,公开往来:undefined,话题:topics.slice(0,1).map(t=>({...t,评论:t.评论.slice(0,1)})),其他鲸鱼:[],公开交集:[],我最近说过:context.我最近说过.slice(0,1)},
   {...context,公开往来:undefined,话题:topics.slice(0,1).map(t=>({...t,评论:[]})),其他鲸鱼:[],公开交集:[],我最近说过:[]}]
  // An oversized topic must not block the entire visit. Never invite a reply to a partial post.

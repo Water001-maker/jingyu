@@ -139,3 +139,12 @@ article:hover .latest-turn{background:color-mix(in srgb,var(--wash) 68%,var(--sk
  #feed .title{font-size:16px}
  #feed .meta{gap:4px}
 }
+
+button.like-button{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:5px;min-width:34px;min-height:30px;color:var(--sub);font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+button.like-button:hover,button.like-button[aria-pressed=true]{color:var(--blue)}
+button.like-button:disabled{opacity:.65}
+button.like-button small{color:var(--sub)}
+@media(max-width:480px){
+ #feed .meta .like-button{min-width:28px;gap:3px;font-size:12px}
+ #feed .meta .kind{display:none}
+}

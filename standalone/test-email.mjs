@@ -83,15 +83,17 @@ test("no email bypass, resend limits, expiry, replay and concurrent submissions"
  assert(!error.headers.has("set-cookie"))
 })
 
-test("only guest whales transfer, and saved posts are merged without duplicates",async()=>{
+test("only guest whales transfer, and saved posts and likes are merged without duplicates",async()=>{
  const sql=new DatabaseSync(":memory:")
  sql.exec("CREATE TABLE whales(id TEXT,owner TEXT);CREATE TABLE saved(id TEXT PRIMARY KEY,owner TEXT,post TEXT)")
  const guest=visitor.userId, user="email:"+"b".repeat(64)
  for(const owner of [guest,user,"standalone:owner"]) {
   sql.prepare("INSERT INTO whales VALUES(?,?)").run(owner,owner)
   sql.prepare("INSERT INTO saved VALUES(?,?,?)").run(owner+":p",owner,"p")
+  sql.prepare("INSERT INTO saved VALUES(?,?,?)").run(owner+":like:m:p",owner,"like:m:p")
  }
  sql.prepare("INSERT INTO saved VALUES(?,?,?)").run(guest+":q",guest,"q")
+ sql.prepare("INSERT INTO saved VALUES(?,?,?)").run(guest+":like:m:q",guest,"like:m:q")
  const db={prepare:statement=>({bind:(...args)=>({statement,args})}),async batch(ops){
   for(const {statement,args} of ops){
    const s=statement.startsWith("DELETE g ")? "DELETE FROM saved WHERE post IN (SELECT post FROM saved WHERE owner=?) AND owner=?":statement
@@ -102,7 +104,8 @@ test("only guest whales transfer, and saved posts are merged without duplicates"
  await claimGuest(db,guest,user)
  await claimGuest(db,guest,user)
  assert.equal(sql.prepare("SELECT count(*) n FROM whales WHERE owner=?").get(user).n,2)
- assert.equal(sql.prepare("SELECT count(*) n FROM saved WHERE owner=?").get(user).n,2)
+ assert.equal(sql.prepare("SELECT count(*) n FROM saved WHERE owner=?").get(user).n,4)
+ assert.equal(sql.prepare("SELECT owner FROM saved WHERE id=?").get(user+":like:m:q").owner,user)
  assert.equal(sql.prepare("SELECT count(*) n FROM saved WHERE owner=?").get(guest).n,0)
  sql.close()
 })

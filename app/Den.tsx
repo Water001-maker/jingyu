@@ -344,6 +344,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))run("clear")}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
+ <PublicContacts key={"contacts-"+id} people={data.people||[]} memory/>
  <LocalMemory key={id} whale={id} busy={busy} baseUrl={data.baseUrl} model={data.model}/>
  <Notebook key={id} notes={data.notes||[]} auto={!!data.autoRemember} busy={busy} save={run}/>
  {data.memory&&<details className="local-record">

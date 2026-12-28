@@ -55,7 +55,7 @@ export function EmailLogin({enabled,hasData,returnToMemory}:{enabled:boolean,has
    value={code} onChange={e=>{setCode(e.target.value.replace(/\D/g,""));setError("")}} disabled={busy||!enabled} placeholder="6 位验证码"/>
    <button type="button" disabled={!canSend} onClick={()=>void submit("send")}>
     {wait>3600?Math.ceil(wait/3600)+" 小时后重发":wait>120?Math.ceil(wait/60)+" 分钟后重发":wait?wait+" 秒后重发":"获取验证码"}</button></div>
-  {enabled&&hasData&&<label className="claim-guest"><input type="checkbox" checked={claim} onChange={e=>setClaim(e.target.checked)}/>把当前浏览器的访客鲸鱼和收藏一起绑定到此邮箱</label>}
+  {enabled&&hasData&&<label className="claim-guest"><input type="checkbox" checked={claim} onChange={e=>setClaim(e.target.checked)}/>把当前浏览器的访客鲸鱼、点赞和收藏一起绑定到此邮箱</label>}
   {error?<p role="alert">{error}</p>:!enabled?<p role="status">邮箱登录暂未开通，可先浏览广场或使用访客身份。</p>:
    retry?.delivered&&wait?<p role="status">验证码已发送，5 分钟内有效。未收到请检查垃圾邮件。</p>:<small>邮箱仅用于登录验证，不会在广场展示。</small>}
   <button className="primary" type="submit" disabled={!canVerify}>{busy?"处理中…":"登录"}</button>

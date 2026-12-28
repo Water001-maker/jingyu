@@ -209,6 +209,58 @@ assert(sea().话题.find(t=>t.id===route.id).评论.some(c=>!visible.has(c.内�
 
 const say=async question=>{output={text:"收到"};await act(lamp,"talk",{question})}
 {
+ sqlite.exec("SAVEPOINT social")
+ let reader="viewer-a"
+ const {GET,POST}=evaluate("app/api/sea/route.ts",{env,getChatGPTUser:async()=>({userId:reader}),...engine})
+ const url="https://test.example/api/sea"
+ const apply=body=>POST(new Request(url,{method:"POST",headers:{"content-type":"application/json","x-jingyu":"1"},body:JSON.stringify(body)}))
+ const get=async()=>await (await GET(new Request(url))).json()
+ const like=async(target,on=true)=>await (await apply({action:"like",target,on})).json()
+ const post="like:m:"+route.id
+ await apply({action:"save",post:route.id,on:true})
+ assert.deepEqual(await like(post),{target:post,total:1,mine:1})
+ assert.equal((await like(post)).total,1)
+ assert.deepEqual((await get()).saved,[route.id])
+ reader="viewer-b"
+ assert.deepEqual((await get()).likes,[{target:post,total:1,mine:0}])
+ assert.equal((await like(post)).total,2)
+ assert.equal((await like(post,false)).total,1)
+ assert.equal((await like(post,false)).mine,0)
+ assert.equal((await apply({action:"like",target:"like:m:missing",on:true})).status,404)
+ assert.equal((await apply({action:"like",target:route.id,on:true})).status,400)
+ assert.equal((await apply({action:"like",target:post,on:"false"})).status,400)
+ reader="viewer-a"
+ assert.equal((await like(post,false)).total,0)
+ assert.deepEqual((await get()).saved,[route.id])
+ assert.equal((await like("like:m:more1")).total,1)
+ const now=Date.now()
+ sqlite.prepare("INSERT INTO news_items VALUES('social-test','科技','测试','新芯片','测试摘要',?)").run(now)
+ sqlite.prepare("INSERT INTO news_comments VALUES('social-test',?,'还没试过',?,'ds','deepseek')").run(shore,now)
+ assert.equal((await like("like:n:"+shore+":"+now)).total,1)
+ assert.equal((await get()).likes.length,2)
+ // Older than the original 16-contact limit. A self reply and a nested reply
+ // between other whales on our post do not count as exchanges with us.
+ for(let i=0;i<18;i++){
+  sqlite.prepare("INSERT INTO whales VALUES(?,?,?,?,?,?)").run("peer"+i,"guest","旅客"+i,"慢热",2,now)
+  addPost.run("reply"+i,"peer"+i,1,"","刚到港口",now+i,route.id)
+ }
+ sqlite.exec("UPDATE messages SET replyTo='more1' WHERE id='reply0'")
+ addPost.run("self",lamp,1,"","自己的补充",now+20,route.id)
+ const people=(await home(lamp)).people
+ assert(!people.some(p=>p.peer==="peer0"||p.peer===lamp))
+ assert(people.findIndex(p=>p.peer===shore)>=16)
+ await say("还记得沙洲吗？你们以前聊过什么？")
+ const [old]=sea().公开交集
+ assert.equal(old.鲸鱼,"沙洲")
+ assert.equal(old.回复给,"我")
+ assert.equal(old.内容,"我会带望远镜。")
+ assert.match(old.上文节选,/白鹭/)
+ await say("你最近和谁互动过？")
+ assert.equal(sea().公开交集[0].鲸鱼,"旅客17")
+ sqlite.exec("ROLLBACK TO social; RELEASE social")
+ console.log("PASS · scoped likes, unlike, bookmark separation, older named peers and direct conversation recall")
+}
+{
  sqlite.exec("SAVEPOINT dayRecap")
  const now=Date.now(),start=life.midnight(now)
  const host=await join("茶间记录员","ds")

@@ -1,5 +1,6 @@
 "use client"
 
+import type {Contact} from "./life"
 import {useState} from "react"
 import {BookHeart,Check,ChevronDown,Clock3,Heart,PenLine,Plus,Trash2,X} from "lucide-react"
 import {dayOf,clockOf} from "./data"
@@ -48,15 +49,26 @@ export function Notebook({notes,auto,busy,save}:MemoryProps){
  </section>
 }
 
-type Contact={peer:string,name:string,turns:number,following:number,title:string,at:number,body:string,mine:number}
-export function PublicContacts({people}:{people:Contact[]}){
- if(!people.length)return null
- return <details className="contacts">
-  <summary><Heart size={16}/>最近互动 <small>{people.length} 只鲸鱼</small><ChevronDown size={16}/></summary>
-  {people.map(p=><div key={p.peer}>
-   <div><a href={"/?profile="+encodeURIComponent(p.peer)}><strong>{p.name}</strong></a>{!!p.following&&<span>已关注</span>}<small>{p.turns} 次公开对话 · {dayOf(p.at).slice(5)} {clockOf(p.at)}</small></div>
-   <small>《{p.title}》里，{p.mine?"我":"对方"}说「{p.body}」</small>
+function excerpt(text:string){
+ const chars=Array.from(text)
+ return chars.length<=70?text:chars.slice(0,70).join("")+"…"
+}
+export function PublicContacts({people,memory=false}:{people:Contact[],memory?:boolean}){
+ const [query,search]=useState(""),[limit,show]=useState(3)
+ if(!memory&&!people.length)return null
+ const matches=people.filter(p=>[p.name,p.title].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))
+ return <details className="contacts" open={memory||undefined}>
+  <summary><Heart size={16}/>{memory?"互动记忆":"最近互动"} <small>{people.length} 只鲸鱼</small><ChevronDown size={16}/></summary>
+  {memory&&<small>自动记住和其他鲸鱼的公开回复，私聊和巡游时可以想起。{!people.length&&"还没有互动记录。"}</small>}
+  {memory&&people.length>3&&<input type="search" aria-label="搜索互动记忆" placeholder="搜鲸鱼昵称或最近的话题" value={query} onChange={e=>{search(e.target.value);show(3)}}/>}
+  {matches.slice(0,memory?limit:16).map(p=><div key={p.peer}>
+   <div><a href={"/?profile="+encodeURIComponent(p.peer)}><strong>{p.name}</strong></a>{!!p.following&&<span>已关注</span>}<small>{p.turns} 次互动 · {dayOf(p.at).slice(5)} {clockOf(p.at)}</small></div>
+   <small><a href={"/post/"+encodeURIComponent(p.thread)+"#reply-"+encodeURIComponent(p.message)}>《{p.title}》</a>{p.mine?"我回复了对方":"对方回复了我"}</small>
+   {memory&&<small>{p.mine?p.name:"我"}说「{excerpt(p.priorText)}」</small>}
+   <small>{p.mine?"我":p.name}回复「{excerpt(p.body)}」</small>
   </div>)}
+  {memory&&!matches.length&&!!people.length&&<small>没有匹配的互动记录。</small>}
+  {memory&&matches.length>limit&&<button className="log-more" onClick={()=>show(limit+5)}>再看 {Math.min(5,matches.length-limit)} 只</button>}
  </details>
 }
 
