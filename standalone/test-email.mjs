@@ -2,57 +2,49 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import {randomBytes} from "node:crypto"
 import {DatabaseSync} from "node:sqlite"
-import {phoneAuth,smsGateway,aliyunSms,claimGuest} from "./phone.mjs"
+import {emailAuth,mailGateway,directMail,normalizeEmail,claimGuest} from "./email.mjs"
 import {createAuth} from "./auth.mjs"
 
 const vault=randomBytes(32).toString("base64")
 const origin="https://forum.example"
-const phone="13900000000",code="000000"
+const email="fish@example.org"
 const visitor={userId:"guest:"+"a".repeat(64)}
 const post=(body,cookie="")=>new Request(origin,{method:"POST",headers:{"content-type":"application/json","x-jingyu":"1",cookie},body:JSON.stringify(body)})
 const token=r=>r.headers.get("set-cookie").split(";")[0]
 function fixture(){
  const auth=createAuth({origin,hash:"x.x",publicAccess:true})
- let t=1
+ let t=1,code=""
  const claims=[]
- const gateway={send:async()=>true,check:async(p,c)=>c===code}
- const handle=phoneAuth({gateway,vault,issue:auth.issue,claim:async(...args)=>claims.push(args),now:()=>t})
- const send=(p=phone)=>handle(post({phone:p}),"send","test",visitor)
- const check=(cookie,opts={})=>handle(post({phone,code,...opts},cookie),"verify","test",visitor)
- return {auth,gateway,send,check,claims,tick:ms=>{t+=ms}}
+ const gateway={send:async(p,c)=>{code=c;return true}}
+ const handle=emailAuth({gateway,vault,issue:auth.issue,claim:async(...args)=>claims.push(args),now:()=>t})
+ const send=(p=email)=>handle(post({email:p}),"send","test",visitor)
+ const check=(cookie,opts={})=>handle(post({email,code,...opts},cookie),"verify","test",visitor)
+ return {auth,gateway,send,check,claims,wrong:()=>code==="123456"?"654321":"123456",tick:ms=>{t+=ms}}
 }
 
-test("Aliyun requires PASS from CheckSmsVerifyCode and delegates SMS generation",async()=>{
- assert.equal(aliyunSms({}),null)
- assert.throws(()=>aliyunSms({DEEPOCEAN_SMS:"1"}))
- assert.equal(typeof aliyunSms({DEEPOCEAN_SMS:"1",DEEPOCEAN_SMS_ROLE:"test",DEEPOCEAN_SMS_SIGN:"test"}).send,"function")
- let result="UNKNOWN"
- const api=smsGateway({
-  async sendSmsVerifyCode(req){
-   assert.equal(req.codeLength,6)
-   assert.equal(JSON.parse(req.templateParam).code,"##code##")
-   assert.equal(req.returnVerifyCode,false)
-   return {body:{success:true,code:"OK"}}
-  },
-  async checkSmsVerifyCode(req){
-   return {body:{success:true,code:"OK",model:{outId:"bind",verifyResult:result}}}
-  }
- },"fixture","100001")
- assert(await api.send(phone,"bind"))
- assert(!await api.check(phone,code,"bind"))
- result="PASS"
- assert(!await api.check(phone,code,"different"))
- assert(await api.check(phone,code,"bind"))
+test("DirectMail sends only to the requested address and rejects malformed inputs",async()=>{
+ assert.equal(directMail({}),null)
+ assert.throws(()=>directMail({DEEPOCEAN_MAIL:"1"}))
+ for(const bad of ["",null,"one..two@example.com","a@b","a@b.com,b@c.com","a@b.com\\r\\nBcc:c@d.com","fish@x..org","a@-test.org"])
+   assert.equal(normalizeEmail(bad),"")
+ assert.equal(normalizeEmail("  FiSh@Example.Org "),email)
+ const api=mailGateway({sendMail:async msg=>{
+  assert.equal(msg.to.address,email)
+  assert.match(msg.text,/012345/)
+  assert.match(msg.subject,/鲸语/)
+  return {accepted:[email]}
+ }},"sender@example.org")
+ assert(await api.send(email,"012345"))
 })
 
-test("same verified phone binds to the same account on a fresh device, claim is explicit",async()=>{
+test("same verified email binds to the same account on a fresh device, claim is explicit",async()=>{
  const ids=[]
- for(const p of [phone,"+86"+phone,"13800000000"]){
+ for(const p of [email,email.toUpperCase(),"other@example.org"]){
   const f=fixture()
-  const session=token(await f.check(token(await f.send(p)),{phone:p,claim:ids.length===0}))
+  const session=token(await f.check(token(await f.send(p)),{email:p,claim:ids.length===0}))
   const id=f.auth.userId(post({},session))
-  assert.match(id,/^phone:[a-f0-9]{64}$/)
-  assert(!id.includes(phone))
+  assert.match(id,/^email:[a-f0-9]{64}$/)
+  assert(!id.includes(email))
   assert.deepEqual(f.claims,ids.length===0?[[visitor.userId,id]]:[])
   ids.push(id)
   f.auth.signOut(post({},session))
@@ -61,14 +53,14 @@ test("same verified phone binds to the same account on a fresh device, claim is 
  assert.equal(ids[0],ids[1])
  assert.notEqual(ids[1],ids[2])
 })
-test("no SMS bypass, resend limits, expiry, replay and concurrent submissions",async()=>{
+test("no email bypass, resend limits, expiry, replay and concurrent submissions",async()=>{
  const f=fixture()
  assert.equal((await f.send("abc")).status,400)
  assert.equal((await f.check("")).status,400)
  const cookie=token(await f.send())
  assert.equal((await f.send()).status,429)
- assert.equal((await f.check(cookie,{phone:"13800000000"})).status,400)
- assert.equal((await f.check(cookie,{code:"123456"})).status,400)
+ assert.equal((await f.check(cookie,{email:"other@example.org"})).status,400)
+ assert.equal((await f.check(cookie,{code:f.wrong()})).status,400)
  const attempts=await Promise.all([f.check(cookie),f.check(cookie)])
  assert.deepEqual(attempts.map(x=>x.status).sort(),[200,400])
  assert.equal((await f.check(cookie)).status,400)
@@ -77,20 +69,20 @@ test("no SMS bypass, resend limits, expiry, replay and concurrent submissions",a
  f.tick(300000)
  assert.equal((await f.check(next)).status,400)
  const last=token(await f.send())
- for(let i=0;i<5;i++)assert.equal((await f.check(last,{code:"222222"})).status,400)
+ for(let i=0;i<5;i++)assert.equal((await f.check(last,{code:f.wrong()})).status,400)
  assert.equal((await f.check(last)).status,400)
  f.tick(60001)
- f.gateway.send=async()=>{throw Error(phone)}
+ f.gateway.send=async()=>{throw Error(email)}
  const error=await f.send()
  assert.equal(error.status,503)
- assert(!JSON.stringify(await error.json()).includes(phone))
+ assert(!JSON.stringify(await error.json()).includes(email))
  assert(!error.headers.has("set-cookie"))
 })
 
 test("only guest whales transfer, and saved posts are merged without duplicates",async()=>{
  const sql=new DatabaseSync(":memory:")
  sql.exec("CREATE TABLE whales(id TEXT,owner TEXT);CREATE TABLE saved(id TEXT PRIMARY KEY,owner TEXT,post TEXT)")
- const guest=visitor.userId, user="phone:"+"b".repeat(64)
+ const guest=visitor.userId, user="email:"+"b".repeat(64)
  for(const owner of [guest,user,"standalone:owner"]) {
   sql.prepare("INSERT INTO whales VALUES(?,?)").run(owner,owner)
   sql.prepare("INSERT INTO saved VALUES(?,?,?)").run(owner+":p",owner,"p")

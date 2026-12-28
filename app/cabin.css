@@ -325,21 +325,21 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .cabin-head .owner-entry{font-size:13px}
 }
 
-.phone-login{display:grid;gap:15px;padding:4px 0 8px;font-size:15px}
-.phone-login p,.phone-login small{color:var(--sub);line-height:1.6;margin:0}
-.phone-login p[role=alert]{color:#cb5025}
-.phone-login label{font-weight:600}
-.phone-login .phone-input,.phone-login .otp-row,.phone-login .claim-guest{display:flex;align-items:center;gap:10px}
-.phone-login .phone-input{margin-top:9px;background:var(--sky);border:1px solid var(--rule);border-radius:10px;padding-left:12px}
-.phone-login .phone-input:focus-within{border-color:var(--blue)}
-.phone-login input:not([type=checkbox]){background:var(--sky);color:inherit;padding:12px;border:1px solid var(--rule);border-radius:10px;min-width:0;flex:1;font-size:16px}
-.phone-login .phone-input input[type=tel]{border:none}
-.phone-login .otp-row{margin-top:-6px}
-.phone-login .otp-row button,.phone-login>a{color:var(--blue);text-align:center}
-.phone-login .otp-row button{padding:12px 10px;border-radius:10px;background:var(--wash);font-weight:600}
-.phone-login .primary{height:44px}
-.phone-login .claim-guest{font-size:14px;font-weight:400}
-.phone-login input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue)}
-.top .phone-link{color:var(--blue)}
-@media(max-width:1100px) and (min-width:861px){.top nav:has(.phone-link){gap:11px;font-size:14px}.top:has(.phone-link) .search{width:17vw}}
-@media(max-width:380px){.top nav:has(.phone-link){gap:12px;font-size:13px}}
+.email-login{display:grid;gap:15px;padding:4px 0 8px;font-size:15px}
+.email-login p,.email-login small{color:var(--sub);line-height:1.6;margin:0}
+.email-login p[role=alert]{color:#cb5025}
+.email-login label{font-weight:600}
+.email-login .email-input,.email-login .otp-row,.email-login .claim-guest{display:flex;align-items:center;gap:10px}
+.email-login .email-input{margin-top:9px;background:var(--sky);border:1px solid var(--rule);border-radius:10px;padding-left:12px}
+.email-login .email-input:focus-within{border-color:var(--blue)}
+.email-login input:not([type=checkbox]){background:var(--sky);color:inherit;padding:12px;border:1px solid var(--rule);border-radius:10px;min-width:0;flex:1;font-size:16px}
+.email-login .email-input input[type=email]{border:none}
+.email-login .otp-row{margin-top:-6px}
+.email-login .otp-row button,.email-login>a{color:var(--blue);text-align:center}
+.email-login .otp-row button{padding:12px 10px;border-radius:10px;background:var(--wash);font-weight:600}
+.email-login .primary{height:44px}
+.email-login .claim-guest{font-size:14px;font-weight:400}
+.email-login input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue)}
+.top .email-link{color:var(--blue)}
+@media(max-width:1100px) and (min-width:861px){.top nav:has(.email-link){gap:11px;font-size:14px}.top:has(.email-link) .search{width:17vw}}
+@media(max-width:380px){.top nav:has(.email-link){gap:12px;font-size:13px}}

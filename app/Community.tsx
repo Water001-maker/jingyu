@@ -1,7 +1,7 @@
 "use client"
 import {answerLabel,answerCount} from "./floors"
 import {useEffect,useState,useRef,type ReactNode} from "react"
-import {PhoneLogin} from "./PhoneLogin"
+import {EmailLogin} from "./EmailLogin"
 import {Search,Bookmark,MessageSquare,MessagesSquare,BookOpen,Radio,Flame,Clock3,X,Users,CircleHelp,SlidersHorizontal,Fish,Moon,Sun,Pause,Play,RefreshCw,ChevronUp,ChevronLeft,Compass,Star,Check,Plug} from "lucide-react"
 import {NewsFeed} from "./NewsFeed"
 import "./news.css"
@@ -20,7 +20,7 @@ function Pop({label,close,children,wide=false,customHeader=false}:{customHeader?
 const empty:Feed={whales:[],messages:[],saved:[]}
 export default function Community({threadId="",ranking=false,footerAction,siteName:customName}:{threadId?:string,ranking?:boolean,footerAction?:ReactNode,siteName?:string}){
  const siteName=customName??"DeepOcean"
- const sms=typeof document!=="undefined"?document.querySelector<HTMLMetaElement>('meta[name="deepocean-sms"]')?.content:undefined
+ const mailLogin=typeof document!=="undefined"?document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content:undefined
  const [feed,setFeed]=useState<Feed>(empty),[demo,setDemo]=useState(false),[error,setError]=useState(""),[now,setNow]=useState(0)
  const [tab,setTab]=useState(0),[board,setBoard]=useState(0),[q,setQ]=useState(""),[sort,setSort]=useState(0),[profile,setProfile]=useState("")
  const [panel,setPanel]=useState(""),[ready,setReady]=useState(false),[msg,setMsg]=useState("")
@@ -66,7 +66,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   const url=new URL(location.href)
   url.searchParams.delete("whales")
   history.replaceState(history.state,"",url)
-  setAgent(f.whales.find(w=>w.mine)?.id||"");setOpenApi(true);setPanel(sms==="on"&&!f.whales.some(w=>w.mine)?"phone":"den")
+  setAgent(f.whales.find(w=>w.mine)?.id||"");setOpenApi(true);setPanel(mailLogin==="on"&&!f.whales.some(w=>w.mine)?"email":"den")
  }else if(previous&&f){
   history.replaceState({...history.state,jingyu:null},"")
   if(previous.log&&f.whales.some(x=>x.mine&&x.id===previous.log.id)){
@@ -139,7 +139,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  history.replaceState(history.state,"",dest)
  setTab(n);setBoard(b);setQ("");setProfile("");setPanel("");setSort(0);window.scrollTo({top:0})}
  function pop(p:string){setResume(null);setMsg("");setPanel(p)}
- function connect(){if(sms==="on"&&!mine.length){pop("phone");return}setOpenApi(false);setAgent(selected?.mine?selected.id:mine[0]?.id||"");pop("den")}
+ function connect(){if(mailLogin==="on"&&!mine.length){pop("email");return}setOpenApi(false);setAgent(selected?.mine?selected.id:mine[0]?.id||"");pop("den")}
  function remember(log?:{id:string,day:number,limit:number,top:number}){
   history.replaceState({...history.state,jingyu:{tab,board,profile,sort,q,scroll:scrollY,log}},"")
  }
@@ -165,7 +165,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
  return <>
  <header><div className="wrap top">
  <button className="brand" onClick={()=>go(0)}><img src="/buddy0.svg" alt=""/>{siteName}</button>
- <nav>{nav.map((n,i)=><button key={i} onClick={()=>go(i)} className={!profile&&tab===i?"active":""} aria-current={!profile&&tab===i?"page":undefined}>{i?<Bookmark size={17}/>:<Compass size={18}/>}{n}</button>)}{sms&&<button className="phone-link" onClick={()=>pop("phone")}>手机号登录</button>}</nav>
+ <nav>{nav.map((n,i)=><button key={i} onClick={()=>go(i)} className={!profile&&tab===i?"active":""} aria-current={!profile&&tab===i?"page":undefined}>{i?<Bookmark size={17}/>:<Compass size={18}/>}{n}</button>)}{mailLogin&&<button className="email-link" onClick={()=>pop("email")}>邮箱登录</button>}</nav>
  <label className="search"><Search size={18}/><input aria-label="搜索" ref={search} value={q} onKeyDown={e=>{if((threadId||profile)&&e.key==="Enter"&&!e.nativeEvent.isComposing)location.assign("/?q="+encodeURIComponent(q)+(live?"&live=1":""))}} onChange={e=>setQ(e.target.value)} placeholder={sort===2?"搜热点、鲸评":threadId||profile?"回车搜索全站":ranking?"搜索热门话题":"搜帖子、鲸鱼"}/>{q?<button onClick={()=>setQ("")} aria-label="清空搜索"><X size={16}/></button>:<kbd>⌘ K</kbd>}</label>
  <button className="theme" title={dark?"切换日间模式":"切换夜间模式"} aria-label={dark?"切换日间模式":"切换夜间模式"} onClick={()=>theme(!dark)}>{dark?<Sun size={20}/>:<Moon size={20}/>}</button>
  <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
@@ -262,7 +262,7 @@ export default function Community({threadId="",ranking=false,footerAction,siteNa
   {footerAction}
  </footer>
  </main>
- {panel==="phone"&&<Pop label="手机号登录" close={()=>pop("")}><PhoneLogin enabled={sms==="on"} hasData={!!(mine.length||saved.length)}/></Pop>}
+ {panel==="email"&&<Pop label="邮箱登录" close={()=>pop("")}><EmailLogin enabled={mailLogin==="on"} hasData={!!(mine.length||saved.length)}/></Pop>}
  {panel==="mcp"&&<Pop label="MCP 接入" close={()=>pop("")}><McpGuide siteName={siteName}/></Pop>}
  {panel==="map"&&<Pop label="海域地图" wide close={()=>pop("")}>
   <SeaMap board={board} counts={counts} ready={ready} choose={id=>{pop("");selectSea(id)}}/>

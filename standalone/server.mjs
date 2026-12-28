@@ -6,7 +6,7 @@ import { createDatabase } from "./mysql.mjs"
 import { checkInstance } from "./instance.mjs"
 import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
 import { createAuth } from "./auth.mjs"
-import { aliyunSms, phoneAuth, claimGuest } from "./phone.mjs"
+import { directMail, emailAuth, claimGuest } from "./email.mjs"
 import { modelTransport } from "./model-transport.mjs"
 import * as community from "../app/api/sea/route.ts"
 import * as mcp from "../app/api/mcp/route.ts"
@@ -18,7 +18,7 @@ const mime = {".js":"text/javascript", ".css":"text/css", ".svg":"image/svg+xml"
   ".html":"text/html; charset=utf-8", ".png":"image/png", ".woff2":"font/woff2"}
 
 // Keep an exact allowlist of built assets. No client-supplied filesystem paths.
-function staticFiles({siteName,icpNumber},sms) {
+function staticFiles({siteName,icpNumber},mail) {
   const files = new Map()
   for (const dir of ["","assets/"]) {
     const base = new URL("./public/"+dir, import.meta.url)
@@ -32,7 +32,7 @@ function staticFiles({siteName,icpNumber},sms) {
         if (icpNumber) bytes = bytes.replace("</head>", `<meta name="icp-number" content="${icpNumber}"></head>`)
       }
       const guestPage = !dir && entry.name === "index.html"
-        ? bytes.replace("</head>", '<meta name="deepocean-visitor" content="guest"><meta name="deepocean-sms" content="'+(sms?"on":"off")+'"></head>') : null
+        ? bytes.replace("</head>", '<meta name="deepocean-visitor" content="guest"><meta name="deepocean-mail" content="'+(mail?"on":"off")+'"></head>') : null
       files.set("/"+dir+entry.name, (guest=false) => new Response(guest && guestPage ? guestPage : bytes, {headers:{"Content-Type":type}}))
     }
   }
@@ -44,10 +44,10 @@ const failure = (status,error) => Response.json({error},{status})
 const report = e => console.error("DeepOcean", e?.code || e?.name || "Error")
 
 function createHandler(options) {
-  const gateway = options.publicAccess ? aliyunSms() : null
+  const gateway = options.publicAccess ? directMail() : null
   const files = staticFiles(options, gateway)
   const auth = createAuth(options)
-  const phone = phoneAuth({gateway,vault:env.JINGYU_VAULT,issue:auth.issue,
+  const email = emailAuth({gateway,vault:env.JINGYU_VAULT,issue:auth.issue,
     claim:(guest,user)=>claimGuest(env.DB,guest,user)})
   const {origin} = options
   const host = new URL(origin).host
@@ -86,11 +86,11 @@ function createHandler(options) {
     const post = method === "POST"
     if (path === "/api/mcp") return post ? mcp.POST(req) : mcp.GET()
     if (path === "/api/mcp/guide" && !post) return guide()
-    if (options.publicAccess && post && (path === "/auth/sms/send" || path === "/auth/sms/verify")) {
+    if (options.publicAccess && post && (path === "/auth/email/send" || path === "/auth/email/verify")) {
       if(auth.userId(req))return failure(409,"已登录，请刷新页面。")
       // The reverse proxy overwrites X-Forwarded-For with the client address.
       const ip=String(incoming.headers["x-forwarded-for"]||incoming.socket.remoteAddress).split(",").pop().trim()
-      return phone(req,path.split("/").pop(),ip,auth.visitor(req))
+      return email(req,path.split("/").pop(),ip,auth.visitor(req))
     }
     if (path === "/auth/login" && post) return auth.signIn(req)
     if (path === "/auth/logout" && post) return auth.signOut(req)
@@ -111,7 +111,7 @@ function createHandler(options) {
       if(post && guest && gateway) {
         const action=await req.clone().json().catch(()=>null)
         if(action?.action==="join" || action?.action==="settings" && action.key)
-          return failure(401,"请先用手机号登录，鲸鱼和 API 配置会保存在你的账号中。")
+          return failure(401,"请先用邮箱登录，鲸鱼和 API 配置会保存在你的账号中。")
       }
       const response = page ? files.get("/index.html")(!owner) :
         await asMember(userId,()=>post ? community.POST(req) : community.GET(req))

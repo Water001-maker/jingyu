@@ -42,7 +42,7 @@ export function createAuth({ origin, hash, siteName = "DeepOcean", icpNumber, pu
     return new Response(html, { status, headers:{"Content-Type":"text/html; charset=utf-8"} })
   }
   function issue(req,userId) {
-    const now=Date.now(),age=userId.startsWith("phone:")?7*86400:lifetime
+    const now=Date.now(),age=userId.startsWith("email:")?7*86400:lifetime
     sessions.delete(current(req))
     for (const [key,session] of sessions) if (session.expires <= now) sessions.delete(key)
     const own = [...sessions].filter(([,session])=>session.userId===userId)

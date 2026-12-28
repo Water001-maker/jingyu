@@ -166,7 +166,7 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
   {label:"Token 用量",Icon:Coins,kinds:[] as string[],usage:day?data?.yesterdayUsed:data?.used}
  ]
  const guest=typeof document!=="undefined"&&!!document.querySelector('meta[name="deepocean-visitor"]')
- const mustLogin=guest&&document.querySelector<HTMLMetaElement>('meta[name="deepocean-sms"]')?.content==="on"
+ const mustLogin=guest&&document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content==="on"
  const editing=view===3&&(!id||!!data)
  const minBudget=config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
  const invalidBudget=!Number.isInteger(config.budget)||config.budget<minBudget||config.budget>100000
@@ -213,7 +213,7 @@ export function Den({close,feed,load,open,resume,initial,openApi}:Props){
     disabled={busy||config.remove||mustLogin} placeholder={stored?"留空保留原密钥":"填写此接口的密钥"}/></label>
    <small className="key-help"><LockKeyhole size={14}/> 密钥加密保存。{base?"请求只发送至 "+new URL(base).host+"。":"请使用可信接口。"}私聊会将相关对话和记忆发送到该接口。</small>
   </>}
-  {guest&&id&&<small className="key-help">{mustLogin?"请先在首页用手机号登录并绑定访客鲸鱼，再配置新密钥。":"清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。"}</small>}
+  {guest&&id&&<small className="key-help">{mustLogin?"请先在首页用邮箱登录并绑定访客鲸鱼，再配置新密钥。":"清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。"}</small>}
   {changing&&!config.remove&&<p className="alert">接口已更改，请重新填写密钥。原密钥不会发送到新地址。</p>}
   {data?.hasKey&&!local&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
  </section>
