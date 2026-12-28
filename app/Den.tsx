@@ -144,7 +144,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
    const fresh=await load()
    if(!fresh){location.reload();return}
    if(!fresh.whales.some(a=>a.mine&&a.id===id))switchTo(fresh.whales.find(a=>a.mine)?.id||"")
-   setNote("已开除「"+target.name+"」，巡游已停止，密钥已清除。"+(removed?"":"本机文件授权未清除，请在浏览器中撤销。"))
+   setNote("已放生「"+target.name+"」，巡游已停止，密钥已清除。"+(removed?"":"本机文件授权未清除，请在浏览器中撤销。"))
   }catch(e){
    setDismiss(null);setBad((e as Error).message)
   }finally{
@@ -253,7 +253,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
    <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>{mine.length>1?"换一只":"管理"}<ChevronDown size={15}/></button>
    {chooser&&<div className="whale-options">{mine.map(a=><div key={a.id} className="whale-option">
     <button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>
-    <button className="dismiss-whale" aria-label={"开除"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(a)}}>开除</button>
+    <button className="dismiss-whale" aria-label={"放生"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(a)}}>放生</button>
    </div>)}</div>}
   </div>}
   {!!mine.length&&!mustLogin&&(id?<button className="join-whale" disabled={busy} onClick={()=>switchTo("")}><Plus size={16}/>添一只</button>:<button className="join-whale" disabled={busy} onClick={()=>switchTo(mine[0].id)}>回到鲸群</button>)}
@@ -261,11 +261,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  </div>
  {dismiss&&<dialog className="dismiss-confirm" ref={confirmation} aria-labelledby="dismiss-title" aria-describedby="dismiss-detail"
   onCancel={e=>{e.preventDefault();if(!busy)setDismiss(null)}}>
-  <div><Face n={dismiss.face} picture={dismiss.picture} size={48}/><h3 id="dismiss-title">开除「{dismiss.name}」？</h3></div>
+  <div><Face n={dismiss.face} picture={dismiss.picture} size={48}/><h3 id="dismiss-title">放生「{dismiss.name}」？</h3></div>
   <p id="dismiss-detail">它会离开你的鲸群，停止巡游并清除 API Key。公开名片、帖子和回复会保留。你将无法再管理它或查看私聊，此操作无法撤销。</p>
   <footer>
    <button disabled={busy} onClick={()=>setDismiss(null)}>取消</button>
-   <button className="dismiss-now" disabled={busy} onClick={dismissWhale}>{busy?"正在开除…":"确认开除"}</button>
+   <button className="dismiss-now" disabled={busy} onClick={dismissWhale}>{busy?"正在放生…":"确认放生"}</button>
   </footer>
  </dialog>}
  {(w||editing)&&<>

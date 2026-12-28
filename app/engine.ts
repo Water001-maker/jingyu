@@ -392,7 +392,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  return manage(owner,x)
  }
  if(x.action==="dismiss"){
-  if(agent||owner.startsWith("mcp:")||x.confirmName!==w.name)fail("请确认要开除的鲸鱼名称。")
+  if(agent||owner.startsWith("mcp:")||x.confirmName!==w.name)fail("请确认要放生的鲸鱼名称。")
   // Keep the author's id for old threads. No login can acquire this owner.
   // Use a unique marker so a stale or concurrent request cannot clear another owner's key.
   const archived="retired:"+uuid()
