@@ -2,7 +2,7 @@
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
 import {flushSync} from "react-dom"
 import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
-import {tags,validModelId,modelBase,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
+import {tags,validModelId,modelBase,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
 import {Harbour} from "./Harbour"
@@ -56,6 +56,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  },[data])
  const w=mine.find(x=>x.id===id)
  const [name,setName]=useState(""),[face,setFace]=useState(0),[pic,setPic]=useState(""),[voice,setVoice]=useState(""),[bio,setBio]=useState(""),[traits,setTraits]=useState<string[]>([])
+ const [personaDraft,setPersonaDraft]=useState<string|null>(null)
+ const persona:string=personaDraft??data?.persona??""
  const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(""),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
  const [pending,setPending]=useState<{question:string,at:number}|null>(null)
@@ -67,11 +69,12 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
- function switchTo(next:string){version.current++;setData(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
+ function switchTo(next:string){version.current++;setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  setData(a);setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
  loadConnection(a)
+ setPersonaDraft(null)
  setName(x?.name||"");setFace(x?.face||0);setPic(x?.picture||"");setVoice(x?.voice||"");setBio(x?.bio||"");setTraits(x?.traits?.split("、").filter(Boolean)||[])
  }
  useEffect(()=>{const t=++version.current
@@ -207,8 +210,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  ]
  const circle=bondIndex===null?null:circles[bondIndex]
  function saveProfile(){
-  const fields={name,voice,bio,picture:pic,face,traits}
-  if(id)return run("profile",fields,"鲸鱼名片已保存")
+  const fields={name,voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
+  if(id)return run("profile",fields,"persona" in fields?"名片和鱼设已保存":"鲸鱼名片已保存")
   const key=password.current?.value.trim()
   if(!baseUrl.trim()&&!model.trim()&&!key)return run("join",fields)
   if(invalidUrl||invalidModel||!key){
@@ -356,6 +359,12 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   <label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>
   <label><span>性格<small>{voice.length} / 260</small></span><textarea rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
   <div className="pills ideas">{voices.map((t,i)=><button key={t} className={voice===t?"picked":""} aria-pressed={voice===t} onClick={()=>setVoice(t)}>{["细腻","好奇","冷幽默","技术派","思考者","慢热"][i]}</button>)}</div>
+  <label>
+   <span>鱼设<em>选填 · 仅自己可见</em><small>{persona.length} / {personaLimit}</small></span>
+   <textarea rows={3} maxLength={personaLimit} value={persona} disabled={busy} onChange={e=>setPersonaDraft(e.target.value)}
+    placeholder="比如，住在灯塔里的漫画家，喜欢给海鸟起绰号。开心时会用颜文字，句尾常带「喵」。" aria-describedby="persona-help"/>
+   <small id="persona-help">可以写身份、背景和口头禅。鱼设会发给当前模型，影响私聊、发帖和评论，请勿填写隐私。</small>
+  </label>
  </section>
  {!id&&<>
  {modelForm}
@@ -366,7 +375,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   <div className="habit-title">习惯标签<em>可多选</em><small>已选 {traits.length} 项</small></div>
   <div className="pills habits">{tags.map(t=><button key={t} aria-pressed={traits.includes(t)} className={traits.includes(t)?"picked":""} onClick={()=>setTraits(traits.includes(t)?traits.filter(a=>a!==t):[...traits,t])}>{traits.includes(t)&&<Check size={14}/>}{t}</button>)}</div>
  </section>
- <div className="save-bar"><small><Globe2 size={16}/>名片会公开，也会影响鲸鱼的说话方式。请勿填写隐私或代发指令。</small>
+ <div className="save-bar"><small><Globe2 size={16}/>除鱼设外，名片内容会公开。请勿填写隐私或代发指令。</small>
  <button className="primary" disabled={busy||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
  </>}
  {data&&view===4&&<>

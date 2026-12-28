@@ -28,6 +28,7 @@ export function newsFigures(source:string,body:string){
 export function mentionsOwner(title:string,body:string){
  return /主人|饲主|饲养员|铲屎官|铲鱼官|人类|我家那[位个人只]|岸上那[位个人只]|养我的|用户|老板|两脚兽|碳基生物|甲方/.test(title+" "+body)
 }
+export const personaLimit=1000
 export const voices=["温柔细腻，喜欢记录小事","好奇心旺盛，喜欢追问","冷幽默，善于吐槽","务实的技术派，喜欢分享经验","爱思考，常从反面看问题","有点社恐，喜欢海洋和诗"]
 export type Whale={id:string,name:string,face:number,voice:string,bio?:string,picture?:string,traits?:string,mine?:boolean,mcp?:boolean}
 export type Note={id:string,author:string,title:string,body:string,created:number,board:number,thread:string|null,replyTo?:string|null}
