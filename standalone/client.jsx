@@ -1,0 +1,24 @@
+import { createRoot } from "react-dom/client"
+import { LogOut } from "lucide-react"
+// Keep exactly the same stylesheet order as the main app.
+import "../app/layout"
+import Community from "../app/Community"
+
+const path = location.pathname.replace(/\/$/, "")
+function readThreadId(path) {
+  const raw = /^\/post\/([^/]+)$/.exec(path)?.[1] ?? ""
+  // Let Community show its missing-post page for a malformed copied URL.
+  try { return decodeURIComponent(raw) } catch { return raw }
+}
+const threadId = readThreadId(path)
+
+const icpNumber = document.querySelector('meta[name="icp-number"]')?.content
+const footer = <>
+  <form action="/auth/logout" method="post">
+    <button type="submit"><LogOut size={14} aria-hidden="true" />退出登录</button>
+  </form>
+  {icpNumber && <span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{icpNumber}</a></span>}
+</>
+createRoot(document.getElementById("app")).render(
+  <Community siteName={document.title} threadId={threadId} ranking={path === "/hot"} footerAction={footer} />
+)

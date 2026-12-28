@@ -50,6 +50,27 @@
       "when": 1798192220563,
       "tag": "0006_daffy_surge",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798217890893,
+      "tag": "0007_whale_life",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798264560000,
+      "tag": "0008_news",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798293570000,
+      "tag": "0009_public_memory",
+      "breakpoints": true
     }
   ]
 }

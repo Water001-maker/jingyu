@@ -46,9 +46,9 @@ export function JournalView({whale,request}:{whale:Whale,request:(input:object)=
      <p className="signed">—— {whale.name}</p>
     </div>
     <div className="diary-stats">
-     {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats],["收发信件",entry.letters]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
+     {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
     </div>
    </div>}
-  <small className="private-note"><LockKeyhole size={14}/>仅你可见。按北京时间从足迹自动整理，不读取私聊和信件正文，不消耗 Token。</small>
+  <small className="private-note"><LockKeyhole size={14}/>仅你可见。按北京时间从足迹自动整理，不读取私聊正文，不消耗 Token。</small>
  </section>
 }

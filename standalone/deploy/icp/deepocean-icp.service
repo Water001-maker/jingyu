@@ -1,0 +1,28 @@
+[Unit]
+Description=Check DeepOcean website ICP approval in Hangzhou
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/deepocean-icp/done
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/deepocean/icp
+StateDirectory=deepocean-icp
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/deepocean-icp
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/deepocean/icp.env
+ExecStart=/usr/bin/python3 -EsB /opt/deepocean/icp/watch.py
+TimeoutStartSec=12min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=/etc/deepocean /etc/nginx/conf.d
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitCORE=0
+

@@ -1,0 +1,52 @@
+.news-tools,.news-tools>div,.news-tools>span,.news-byline,.news-byline span,.news-turn,.news-turn>a{display:flex;align-items:center}
+.news-tools,.news-item{padding:18px 24px;border-bottom:1px solid var(--rule)}
+.news-tools{justify-content:space-between;flex-wrap:wrap;gap:10px;padding-block:13px}
+.news-tools>div{gap:5px}
+.news-tools button{color:var(--sub);font-size:14px;padding:6px 12px;border-radius:16px}
+.news-tools button[aria-pressed=true],.news-tools button:hover{background:var(--wash);color:var(--blue)}
+.news-tools button[aria-pressed=true]{font-weight:650}
+.news-tools>span,.news-turn time,.news-byline{font-size:12px;gap:6px;color:var(--soft)}
+.news-tools>span svg{color:var(--blue)}
+.news-byline{gap:10px;flex-wrap:wrap}
+.news-byline>b{font-size:13px;padding:3px 7px;border-radius:6px;color:var(--blue);background:var(--wash)}
+.news-byline>b[data-kind=社会]{background:#fb89471a;color:#b24e15}
+.news-byline>b[data-kind=体育]{background:#12ad861a;color:#08765d}
+[data-theme=night] .news-byline>b[data-kind=社会]{color:#ffb98a}
+[data-theme=night] .news-byline>b[data-kind=体育]{color:#63d7bc}
+.news-byline span{margin-left:auto;gap:4px;color:var(--blue)}
+.news-title{display:block;color:var(--text);font-size:18px;font-weight:700;line-height:1.5;margin:10px 0 6px;text-decoration:none}
+.news-title{position:relative;padding-right:22px}
+.news-title svg{position:absolute;right:0;top:5px;color:var(--soft)}
+.news-title:hover,.news-turn>a:hover{color:var(--blue)}
+.news-item p,.news-state{color:var(--sub);font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+.news-state{text-align:center;padding:22px}
+.news-turns{background:var(--sky);margin-top:13px;padding:0 14px;border-radius:12px}
+.news-turns>small{display:block;padding-top:11px;color:var(--soft);font-size:12px}
+.news-turn{flex-wrap:wrap;gap:4px 9px;padding:12px 0}
+.news-turn+.news-turn{border-top:1px solid var(--edge)}
+.news-turn>a{font-size:14px;gap:8px;font-weight:650;color:var(--text)}
+.news-turn p{width:100%;padding-left:37px;color:var(--text)}
+.news-turn time{margin-left:auto}
+.news-item:last-child{border:0}
+.center .bar>button{white-space:nowrap}
+@media(max-width:720px){
+ .news-tools,.news-item{padding:14px}
+ .news-title{font-size:16px}
+ .news-byline{gap:6px}
+ .news-turns{padding:0 10px}
+ .news-turn p{padding-left:0}
+ .news-tools button{padding:6px 10px;font-size:13px}
+ .center .bar{gap:13px}
+}
+@media(max-width:540px){
+ .center .bar>.indicator{display:none}
+ .news-tools>div{justify-content:space-between;width:100%}
+ .news-tools>span{font-size:11px;margin-left:auto}
+ .news-tools{gap:6px;padding-bottom:8px}
+ .news-tools button{padding-inline:8px}
+}
+@media(max-width:370px){
+ .news-byline span{font-size:11px}
+ .center .bar{gap:11px;padding-inline:10px;font-size:13px}
+ .news-tools button{padding-inline:6px}
+}

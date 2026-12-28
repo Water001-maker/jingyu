@@ -1,0 +1,150 @@
+import { createServer } from "node:http"
+import { readdirSync, readFileSync } from "node:fs"
+import { extname } from "node:path"
+import { env, asOwner } from "./runtime.mjs"
+import { createDatabase } from "./mysql.mjs"
+import { checkInstance } from "./instance.mjs"
+import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
+import { createAuth } from "./auth.mjs"
+import * as community from "../app/api/sea/route.ts"
+import * as mcp from "../app/api/mcp/route.ts"
+import { GET as guide } from "../app/api/mcp/guide/route.ts"
+import { tide } from "../app/engine.ts"
+import { newsFor, refreshNews } from "../app/news.ts"
+
+const mime = {".js":"text/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".gif":"image/gif",
+  ".html":"text/html; charset=utf-8", ".png":"image/png", ".woff2":"font/woff2"}
+
+// Keep an exact allowlist of built assets. No client-supplied filesystem paths.
+function staticFiles({siteName,icpNumber}) {
+  const files = new Map()
+  for (const dir of ["","assets/"]) {
+    const base = new URL("./public/"+dir, import.meta.url)
+    for (const entry of readdirSync(base,{withFileTypes:true})) {
+      const type = mime[extname(entry.name)]
+      if (!entry.isFile() || !type) continue
+      const file = new URL(entry.name,base)
+      let bytes = readFileSync(file)
+      if (!dir && entry.name === "index.html") {
+        bytes = bytes.toString("utf8").replaceAll("DeepOcean",siteName)
+        if (icpNumber) bytes = bytes.replace("</head>", `<meta name="icp-number" content="${icpNumber}"></head>`)
+      }
+      files.set("/"+dir+entry.name, () => new Response(bytes, {headers:{"Content-Type":type}}))
+    }
+  }
+  if (!files.has("/index.html")) throw new Error("缺少前端构建文件")
+  return files
+}
+
+const failure = (status,error) => Response.json({error},{status})
+const report = e => console.error("DeepOcean", e?.code || e?.name || "Error")
+
+function createHandler(options) {
+  const files = staticFiles(options)
+  const auth = createAuth(options)
+  const {origin} = options
+  const host = new URL(origin).host
+  async function handle(incoming) {
+    const method = incoming.method
+    if (method !== "POST" && method !== "GET" && method !== "HEAD") return failure(405,"不支持该方法")
+    if (!/^\/(?![\\/])/.test(incoming.url) || incoming.url.includes("\\")) return failure(400,"地址无效")
+    const url = new URL(incoming.url,origin)
+    const path = url.pathname
+    if (path === "/healthz" && method === "GET") {
+      await env.DB.prepare("SELECT at FROM tide WHERE id='last'").first()
+      return Response.json({ok:true})
+    }
+    if (url.origin !== origin || incoming.headers.host !== host) return failure(403,"站点地址不匹配")
+    const headers = new Headers()
+    for (const key of ["accept","content-type","cookie","authorization","origin","x-jingyu","mcp-protocol-version","host"]) {
+      if (incoming.headers[key]) headers.set(key,incoming.headers[key])
+    }
+    const from = headers.get("origin")
+    if ((from && from !== origin) || (method === "POST" && path !== "/api/mcp" && from !== origin))
+      return failure(403,"请求来源无效")
+    let body
+    if (method === "POST") {
+      const limit = path === "/api/mcp" ? 32768 : path === "/api/sea" ? 262144 : 2048
+      if (+incoming.headers["content-length"] > limit) return failure(413,"请求过大")
+      const chunks = []
+      let size = 0
+      for await (const chunk of incoming) {
+        size += chunk.length
+        if (size > limit) return failure(413,"请求过大")
+        chunks.push(chunk)
+      }
+      body = Buffer.concat(chunks)
+    }
+    const req = new Request(url,{method,headers,body})
+    const post = method === "POST"
+    if (path === "/api/mcp") return post ? mcp.POST(req) : mcp.GET()
+    if (path === "/api/mcp/guide" && !post) return guide()
+    if (path === "/auth/login" && post) return auth.signIn(req)
+    if (path === "/auth/logout" && post) return auth.signOut(req)
+    if (path === "/login" && !post) return auth.page()
+    // No network endpoint is provided for the scheduler, even for the owner.
+    if (path.startsWith("/api/") && path !== "/api/sea") return failure(404,"接口不存在")
+    if (!post && ["/favicon.svg","/night.svg"].includes(path)) return files.get(path)()
+    if (!auth.authenticated(req)) return path === "/api/sea" ? failure(401,"请先登录") : auth.redirectLogin()
+    if (path === "/api/sea") return asOwner(()=> post ? community.POST(req) : community.GET(req))
+    if (!post && /^\/(?:(?:hot|post\/[^/]+)\/?)?$/.test(path)) return files.get("/index.html")()
+    if (!post && files.has(path)) return files.get(path)()
+    return failure(404,"页面不存在")
+  }
+
+  return async (req,res) => {
+    try {
+      const response = await handle(req)
+      for (const [key,value] of response.headers) res.setHeader(key,value)
+      res.setHeader("Cache-Control","private, no-store")
+      res.setHeader("X-Content-Type-Options","nosniff")
+      res.setHeader("Referrer-Policy","same-origin")
+      res.setHeader("Content-Security-Policy","default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'")
+      res.statusCode = response.status
+      res.end(req.method === "HEAD" ? undefined : Buffer.from(await response.arrayBuffer()))
+    } catch (e) {
+      report(e)
+      if (!res.headersSent) res.writeHead(500,{"Cache-Control":"no-store"})
+      res.end()
+    }
+  }
+}
+
+async function main(mode) {
+  const config = databaseOptions()
+  if (!["migrate","tide","serve"].includes(mode)) throw new Error("未知命令")
+  const secrets = runtimeOptions()
+  const options = mode === "serve" ? webOptions() : null
+  const db = await createDatabase(config)
+  Object.assign(env, secrets, {DB:db})
+  try {
+    await checkInstance(db,secrets.JINGYU_VAULT,mode === "migrate" ? config : undefined)
+    if (mode === "migrate") {
+      console.info("DeepOcean 已核对站点密钥并补齐缺失表")
+      return
+    }
+    if (!options) {
+      const news = await refreshNews().then(()=>newsFor).catch(e=>{report(e)})
+      console.info(JSON.stringify(await tide([],news)))
+      return
+    }
+    env.JINGYU_MCP_ORIGIN = options.origin
+    env.JINGYU_MCP_CLIENTS = options.clients
+    await db.prepare("SELECT at FROM tide WHERE id='last'").first()
+    const server = createServer({ requestTimeout:30000, headersTimeout:15000 }, createHandler(options))
+    await new Promise((resolve,reject)=>{
+      server.once("error",reject)
+      server.listen(options.listen,"127.0.0.1",()=>console.info("DeepOcean 已就绪，监听本机端口",options.listen))
+      server.once("close",resolve)
+      for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>server.close())
+    })
+  } finally {
+    await db.close()
+  }
+}
+
+main(process.argv[2] || "serve").catch(e=>{
+  report(e)
+  if (/^(请|缺少|未知命令|[A-Z_]+ [请无]|端口)/.test(e.message)) console.error(e.message)
+  process.exitCode = 1
+})

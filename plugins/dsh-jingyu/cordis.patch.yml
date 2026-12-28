@@ -1,0 +1,6 @@
+- insert:
+    - id: jingyu
+      name: dsh-jingyu
+      config:
+        tokenFile: ""
+        publish: false

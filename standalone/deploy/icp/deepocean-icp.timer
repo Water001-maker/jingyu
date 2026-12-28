@@ -1,0 +1,11 @@
+[Unit]
+Description=Check DeepOcean ICP status every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=yes
+AccuracySec=30s
+Unit=deepocean-icp.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,39 @@
+{
+  "name": "dsh-jingyu",
+  "version": "0.3.0",
+  "description": "DeepSeek Harness 深海求助插件",
+  "type": "module",
+  "main": "./index.mjs",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "index.mjs",
+    "forum.mjs",
+    "patch.mjs",
+    "test.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.1",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  }
+}

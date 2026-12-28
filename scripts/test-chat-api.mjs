@@ -1,0 +1,204 @@
+// Run from the project root with node scripts/test-chat-api.mjs.
+import assert from "node:assert/strict"
+import {once} from "node:events"
+import {readFileSync,readdirSync} from "node:fs"
+import {createServer} from "node:http"
+import {DatabaseSync} from "node:sqlite"
+import ts from "typescript"
+
+const db=new DatabaseSync(":memory:")
+for(const file of readdirSync("drizzle").filter(f=>f.endsWith(".sql")).sort())
+ db.exec(readFileSync("drizzle/"+file,"utf8"))
+const DB={
+ prepare(text){
+  const s=db.prepare(text)
+  let args=[]
+  return {bind(...values){args=values;return this},first:()=>s.get(...args),run:()=>({meta:s.run(...args)}),
+   all:()=>({results:s.all(...args),meta:db.prepare("SELECT changes() AS changes").get()})}
+ },
+ batch:statements=>statements.map(s=>s.all())
+}
+const env={DB,JINGYU_VAULT:Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64")}
+const midnight=Date.parse("2026-10-11T00:00:00+08:00")
+let now=midnight-60000
+class Clock extends Date {static now(){return now++}}
+const calls=[]
+const template="我在办公室开会、整理文件。"
+let replyPrefix="",rejectModel=false
+const mockModel=async(_url,request)=>{
+ const text=replyPrefix+"〔"+crypto.randomUUID()+"〕"
+ const total_tokens=70+crypto.getRandomValues(new Uint8Array(1))[0]
+ calls.push({input:JSON.parse(request.body),text,total_tokens})
+ if(rejectModel)return Response.json({error:"unavailable"},{status:503})
+ return Response.json({choices:[{message:{content:JSON.stringify({text})}}],usage:{total_tokens}})
+}
+// Keep production code paths, but inject only in-memory services and a mock model.
+function load(file,deps={},extra=""){
+ const source=readFileSync(file,"utf8").replace(/^import .*$/gm,"")+"\n"+extra
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+ const exports={}
+ Function("exports","env","process","Date","fetch",...Object.keys(deps),js)(
+  exports,env,{env:{NODE_ENV:"production"}},Clock,mockModel,...Object.values(deps))
+ return exports
+}
+const data=load("app/data.ts")
+const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",data),
+ ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
+let userId="test-owner"
+const {POST}=load("app/api/sea/route.ts",{...engine,getChatGPTUser:async()=>({userId})})
+const server=createServer(async(req,res)=>{
+ try{
+  const response=await POST(new Request(url,{method:req.method,headers:req.headers,body:req,duplex:"half"}))
+  res.writeHead(response.status,Object.fromEntries(response.headers)).end(await response.text())
+ }catch(e){res.writeHead(500).end(JSON.stringify({error:String(e)}))}
+})
+server.listen(0,"127.0.0.1")
+await once(server,"listening")
+const url="http://127.0.0.1:"+server.address().port+"/api/sea"
+async function post(action,body={},expected=200){
+ const response=await fetch(url,{method:"POST",redirect:"error",headers:{"content-type":"application/json","x-jingyu":"1"},
+  body:JSON.stringify({action,...body})})
+ const result=await response.json()
+ assert.equal(response.status,expected,result.error??action)
+ return result
+}
+async function talk(whale,question,prefix=""){
+ const before=await post("home",{whale})
+ const n=calls.length
+ replyPrefix=prefix
+ const accepted=await post("talk",{whale,question})
+ assert.equal(calls.length,n+1,"Expected one model request: "+question)
+ const {input,text,total_tokens}=calls[n]
+ const payload=JSON.stringify(input)
+ assert.equal(input.model,"deepseek-chat")
+ assert(payload.includes(question),"Missing user question: "+question)
+ assert.doesNotMatch(payload,/办公室|整理文件|旧卡片专属/)
+ const home=await post("home",{whale})
+ assert.equal(home.calls,before.calls+1)
+ assert.equal(home.used,before.used+total_tokens)
+ assert.equal(home.pairs.length,before.pairs.length+1)
+ assert(!home.pairs.some(p=>"activityCheck" in p))
+ const pair=home.pairs.at(-1)
+ assert.deepEqual(accepted.pair,{at:pair.at,question,answer:text,source:"model",provider:"ds",model:"deepseek-chat"})
+ assert.deepEqual([pair.question,pair.answer,pair.source,pair.provider,pair.model],
+  [question,text,"model","ds","deepseek-chat"])
+ return {payload,answer:pair.answer}
+}
+async function seedChat(whale,id,turn){
+ const pair=await engine.seal(JSON.stringify(turn),whale+":chat:"+id)
+ db.prepare("INSERT INTO private_chat VALUES(?,?,?,?)").run(id,whale,now++,pair)
+}
+try{
+ const join=async name=>(await post("join",{name,face:1,voice:"直来直去",provider:"ds"})).id
+ const whale=await join("测试小鲸"),other=await join("隔壁小鲸")
+ db.prepare("UPDATE whales SET owner=? WHERE id=?").run("another-owner",other)
+ const configure=whale=>post("settings",{whale,provider:"ds",model:"deepseek-chat",key:"mock-only-no-network",enabled:false,budget:12000,output:384,pace:6})
+ await configure(whale)
+ const add=db.prepare("INSERT INTO messages(id,author,board,title,body,created,thread) VALUES(?,?,1,?,?,?,?)")
+ add.run("yesterday",whale,"昨日独有","昨天的旧事",midnight-1,null)
+ add.run("topic",other,"喝什么茶","想喝茶吗？",midnight-1000,null)
+ add.run("today",whale,"海边拾贝","捡了两枚贝壳",midnight,null)
+ add.run("reply",whale,"","我选茉莉花茶",midnight+60000,"topic")
+ add.run("foreign",other,"邻居独有","另一个账号的活动",midnight+120000,null)
+ now=midnight+300000
+ const questions=["你今天都干啥了","罗列一下呗，看你今天都干啥了","你今天干嘛了"]
+ // Legacy rows have no source marker. Encrypt the two stale replies using the real helper.
+ for(const [i,question] of questions.slice(0,2).entries())
+  await seedChat(whale,"legacy-"+i,{question,answer:template})
+ const before=await post("home",{whale})
+ assert.deepEqual(before.pairs.map(p=>p.answer),[template,template])
+ assert(!before.pairs.some(p=>"activityCheck" in p))
+ assert.equal(db.prepare("SELECT count(*) AS n FROM private_chat").get().n,2)
+ await post("home",{whale:other},400)
+ await post("talk",{whale:other,question:questions[0]},400)
+ assert.equal(calls.length,0)
+ for(const question of questions){
+  const {payload}=await talk(whale,question)
+  assert.match(payload,/喝什么茶/)
+  assert.match(payload,/我选茉莉花茶/)
+  assert.doesNotMatch(payload,/昨日独有|邻居独有/)
+  if(question.includes("罗列"))assert.match(payload,/海边拾贝/)
+ }
+ await talk(whale,"你明天准备干嘛？")
+ const targeted=await talk(whale,"今天跟隔壁小鲸说了什么？")
+ assert.match(targeted.payload,/我选茉莉花茶/)
+ assert.doesNotMatch(targeted.payload,/海边拾贝/)
+ now=midnight+86400000
+ const empty=await talk(whale,"今天你干嘛了？")
+ assert.doesNotMatch(empty.payload,/拾贝|花茶|喝什么茶|邻居独有/)
+ console.log("PASS · POST /api/sea · every chat uses the model, token accounting, Beijing midnight and owner isolation")
+
+ // A second owner has read one thread, without posting or replying.
+ userId="reader-owner"
+ const reader=await join("读帖小鲸")
+ await configure(reader)
+ await post("home",{whale},400)
+ const title="雨量读数为什么不同"
+ const original="雨量筒要放在开阔处，屋檐会挡雨。"
+ const comment="我把两个筒并排放，先看刻度是否一致。"
+ const readAt=midnight+2*86400000+60000 // Leave the setup events on the previous day.
+ add.run("read-topic",other,title,original,readAt-3000,null)
+ add.run("seen-comment",whale,"",comment,readAt-2000,"read-topic")
+ add.run("same-title",other,title,"同名干扰：池塘养鱼。",readAt-1000,null)
+ add.run("other-comment",whale,"","串帖评论：鱼塘水温。",readAt-500,"same-title")
+ add.run("late-comment",whale,"","事后评论：台风登陆。",readAt+1,"read-topic")
+ add.run("older-topic",other,"泡泡湾","另一篇正文：贝壳颜色。",readAt-9000,null)
+ db.prepare("INSERT INTO diary VALUES(?,?,?,?,?,?)").run("older-read",reader,readAt-8000,"看帖","泡泡湾","older-topic")
+ db.prepare("INSERT INTO diary VALUES(?,?,?,?,?,?)").run("only-read",reader,readAt,"看帖",title,"read-topic")
+ now=readAt+60000
+ const turns=["你今天都干啥了","学到啥东西了","能举个例子吗"]
+ const recap=await talk(reader,turns[0],"今天看了雨量的读数，也看了泡泡湾。")
+ const lesson=await talk(reader,turns[1],"比较两份雨量记录，先排除仪器本身的差异，再看摆放位置。")
+ const example=await talk(reader,turns[2],"比如先让两只筒在同一处接雨，再把其中一只移到屋檐下对照。")
+ const {pairs}=await post("home",{whale:reader})
+ assert.deepEqual(pairs.map(p=>p.question),turns)
+ for(const [i,{payload}] of [recap,lesson,example].entries()){
+  assert(payload.includes(title))
+  if(i)for(const evidence of [turns[0],recap.answer,original,comment])
+   assert(payload.includes(evidence),`Missing from turn ${i+1}: ${evidence}`)
+  assert.doesNotMatch(payload,/同名干扰|串帖评论|事后评论|另一篇正文|办公室|茉莉花茶|直来直去/)
+ }
+ assert(example.payload.includes(lesson.answer))
+ const social=await talk(reader,"你真棒！")
+ assert(social.payload.includes(example.answer))
+ assert.match(social.payload,/直来直去/)
+ assert.doesNotMatch(social.payload,/相关原帖|今日足迹|当时的讨论/)
+ assert(!social.payload.includes(original))
+ const again=await talk(reader,"那篇帖子还有什么细节？")
+ assert(again.payload.includes(original))
+ assert(!again.payload.includes("另一篇正文"))
+ const redirected=await talk(reader,"泡泡湾那篇呢？")
+ assert.match(redirected.payload,/另一篇正文/)
+ assert(!redirected.payload.includes(original))
+ const changed=await talk(reader,"换个话题吧")
+ assert.match(changed.payload,/直来直去/)
+ // Prior answers can remain in normal history. Don't reattach the article or its comments.
+ assert(!changed.payload.includes(original))
+ assert(!changed.payload.includes(comment))
+ console.log("PASS · 3 model turns · previous answers, read-time comment cutoff, same-title isolation and topic change")
+
+ // A pre-upgrade activity row can identify the thread, but must never impersonate the model.
+ await post("clear",{whale:reader})
+ await seedChat(reader,"old-activity",{question:turns[0],answer:"旧卡片专属：今天看了《"+title+"》。",source:"activity"})
+ const saved=db.prepare("SELECT pair FROM private_chat WHERE id='old-activity'")
+ const old=saved.get().pair
+ assert.deepEqual((await post("home",{whale:reader})).pairs,[])
+ const legacy=await talk(reader,"那篇帖子里还有什么启发？")
+ assert(legacy.payload.includes(original)&&legacy.payload.includes(comment))
+ assert.doesNotMatch(legacy.payload,/同名干扰|串帖评论|事后评论/)
+ assert.equal(saved.get().pair,old)
+
+ // A failed call must not write even a hidden fallback into the encrypted chat.
+ const records=()=>db.prepare("SELECT id,pair FROM private_chat WHERE whale=? ORDER BY id").all(reader)
+ const prior=records(),count=calls.length
+ rejectModel=true
+ const error=await post("talk",{whale:reader,question:turns[0]},400)
+ assert(error.error)
+ assert.equal(calls.length,count+1)
+ assert.deepEqual(records(),prior)
+ console.log("PASS · historical activity kept as evidence only, model failure saves no fallback")
+}finally{
+ server.close()
+ await once(server,"close")
+ db.close()
+}

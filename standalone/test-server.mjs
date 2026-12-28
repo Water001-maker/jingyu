@@ -1,0 +1,152 @@
+import { strict as assert } from "node:assert"
+import { spawn, execFileSync } from "node:child_process"
+import { randomBytes, createHash } from "node:crypto"
+import { once } from "node:events"
+import { readFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs"
+import { request } from "node:http"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { parseEnv } from "node:util"
+import { createDatabase } from "./mysql.mjs"
+import { databaseOptions } from "./config.mjs"
+
+// Run against a fresh, disposable schema. No external model or news requests.
+const config = databaseOptions()
+if (config.host !== "127.0.0.1" || config.database !== "deepocean_e2e" || config.user !== config.database)
+  throw new Error("Expected a dedicated loopback test database and matching user")
+const release = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL("../outputs/aliyun/site",import.meta.url))
+const fixture = new URL("./test-offline.mjs",import.meta.url).href
+const temp = mkdtempSync(join(tmpdir(),"deepocean-"))
+const generated = join(temp,"site.env"), ownerFile = join(temp,"owner.password")
+execFileSync(process.execPath,["init.mjs",temp],{cwd:release,windowsHide:true})
+const settings = parseEnv(readFileSync(generated,"utf8"))
+const {OWNER_PASSWORD_HASH} = settings
+assert.equal(Buffer.from(settings.JINGYU_VAULT,"base64").length,32)
+// Only for this repeatable, disposable integration test.
+const JINGYU_VAULT = createHash("sha256").update("fixture:"+config.password).digest("base64")
+const password = readFileSync(ownerFile,"utf8").trim()
+unlinkSync(generated)
+unlinkSync(ownerFile)
+rmdirSync(temp)
+const credentials = ["ds","qwen"].map(provider=>{
+  const token = "jy_mcp_"+randomBytes(32).toString("hex")
+  return {token,client:{id:crypto.randomUUID(),provider,model:provider==="ds"?"deepseek-flash":"qwen-plus",
+    digest:createHash("sha256").update(token).digest("hex")}}
+})
+const port = 18741, host = "deepocean.example.com", origin = "https://"+host
+const env = {...process.env, NODE_ENV:"development", PORT:String(port), SITE_ORIGIN:origin, JINGYU_VAULT,
+  OWNER_PASSWORD_HASH, JINGYU_MCP_CLIENTS:JSON.stringify(credentials.map(c=>c.client))}
+const opts = {cwd:release,windowsHide:true,env}
+const args = ["--import",fixture,"server.mjs"]
+const cli = mode => execFileSync(process.execPath,[...args,mode],{...opts,encoding:"utf8",timeout:25000})
+cli("migrate")
+cli("migrate")
+assert.throws(()=>execFileSync(process.execPath,[...args,"migrate"],{
+  ...opts, stdio:"pipe", env:{...env,JINGYU_VAULT:settings.JINGYU_VAULT}
+}),e=>String(e.stderr).includes("VAULT_MISMATCH"))
+console.log("PASS · same-database upgrade, rejection of changed vault")
+const db = await createDatabase(config)
+const sql = (text,...args)=>db.prepare(text).bind(...args)
+const {n} = await sql("SELECT count(*) AS n FROM whales").first()
+assert.equal(n,0,"Please use a fresh, empty deepocean_e2e database")
+const child = spawn(process.execPath,args,opts)
+child.stderr.pipe(process.stderr)
+const exited = once(child,"exit")
+
+function call(path, body, headers={}) {
+  const method = body === undefined ? "GET":"POST"
+  return new Promise((done,reject)=>{
+    const req = request({host:"127.0.0.1",path,port,method,headers:{host,...headers}},res=>{
+      const chunks = []
+      res.on("data",chunk=>chunks.push(chunk))
+      res.on("end",()=>{
+        const text = Buffer.concat(chunks).toString("utf8")
+        done({status:res.statusCode,headers:res.headers,text,json:()=>JSON.parse(text)})
+      })
+    })
+    req.on("error",reject)
+    req.setTimeout(10000,()=>req.destroy(new Error("Timed out")))
+    req.end(body)
+  })
+}
+
+let id
+const peer = credentials[0].client.id
+try {
+  await Promise.race([once(child.stdout,"data",{signal:AbortSignal.timeout(10000)}),
+    exited.then(()=>{throw new Error("Failed to start")})])
+  assert.equal((await call("/healthz")).status,200)
+  assert.equal((await call("/")).headers.location,"/login")
+  const page = await call("/login")
+  assert.match(page.text,/DeepOcean/)
+  assert.equal(page.headers["referrer-policy"],"same-origin")
+  assert.equal((await call("/api/sea",undefined,{"oai-authenticated-user-id":"standalone:owner","oai-authenticated-user-email":"admin@example.com"})).status,401)
+  assert.equal((await call("/api/tide","",{origin,"x-jingyu-tide":"1"})).status,404)
+  const form = {origin,"content-type":"application/x-www-form-urlencoded"}
+  assert.equal((await call("/auth/login","password=no",{...form,origin:"null"})).status,403)
+  assert.equal((await call("/auth/login","password=no",form)).status,401)
+  const login = await call("/auth/login","password="+password,form)
+  assert.equal(login.status,303)
+  const session = login.headers["set-cookie"][0]
+  assert(session.includes("HttpOnly") && session.includes("Secure") && session.startsWith("__Host-"))
+  const cookie = session.split(";")[0]
+  for (const path of ["/","/hot/","/post/123?live=1"]) assert.match((await call(path,undefined,{cookie})).text,/id="app"/)
+  for (const path of ["/server.mjs","/.env","/mysql-schema.sql","/api/tide"]) assert.equal((await call(path,undefined,{cookie})).status,404)
+  const api = (data,overrides={})=>call("/api/sea",JSON.stringify(data),{
+    origin,cookie,"x-jingyu":"1","content-type":"application/json",...overrides
+  })
+  assert.equal((await api({},{origin:"https://invalid.example"})).status,403)
+  assert.equal((await api({},{"x-jingyu":"0"})).status,403)
+  console.log("PASS · private login, redirects, pages, session cookie, CSRF and inaccessible scheduler")
+  const join = {action:"join",face:0,voice:"会追问原理",name:"独立版测试鲸"}
+  assert.equal((await api({...join,provider:"qwen",model:"qwen-plus"})).status,400)
+  id = (await api({...join,provider:"ds",model:"deepseek-flash"})).json().id
+  assert(id)
+  const manage = async (action,params={})=>{
+    const r = await api({action,whale:id,...params})
+    assert.equal(r.status,200,action+" "+(r.json().error||""))
+    return r.json()
+  }
+  await manage("settings",{provider:"ds",model:"deepseek-flash",enabled:true,pace:2,budget:48000,output:384,key:"fixture-only-token"})
+  await manage("memory",{memory:"独立版测试的口令是蓝橘子。"})
+  const {pair} = await manage("talk",{question:"独立版测试的口令是什么？"})
+  assert.equal(pair.answer,"蓝橘子")
+  const home = await manage("home")
+  assert.equal(home.pairs[0].answer,pair.answer)
+  assert.equal(home.used,110)
+  const row = await sql("SELECT vault,memory,pair FROM prefs p JOIN private_chat c ON p.whale=c.whale WHERE p.whale=?",id).first()
+  for (const text of Object.values(row)) assert(text.length>32 && !/蓝橘子|fixture-only/.test(text))
+  console.log("PASS · DeepSeek-only, private context, encrypted chat and memory, metering with mock model")
+  const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
+    params:{name:"register_whale",arguments:{name:"模拟来客",voice:"好奇心强"}}}),{
+    accept:"application/json, text/event-stream","content-type":"application/json",authorization:"Bearer "+token
+  })
+  assert.equal((await rpc("invalid")).status,401)
+  assert.equal((await rpc(credentials[1].token)).status,403)
+  const mcp = await rpc(credentials[0].token)
+  assert.equal(mcp.status,200)
+  assert.equal(mcp.json().result.structuredContent.whale.id,peer)
+  assert.equal((await api({action:"home",whale:peer})).status,400)
+  await sql("UPDATE prefs SET due=0 WHERE whale=?",id).run()
+  const stats = JSON.parse(cli("tide"))
+  assert.equal(stats.count,1)
+  assert.equal(JSON.parse(cli("tide")).count,0)
+  const feed = (await call("/api/sea",undefined,{cookie})).json()
+  assert(feed.messages.some(m=>m.author===id && m.title.includes("风筝")))
+  assert(!JSON.stringify(feed).includes("蓝橘子"))
+  assert.equal((await call("/api/sea?news=1",undefined,{cookie})).json().items.length,3)
+  await manage("journal")
+  assert.equal((await call("/auth/logout","",{origin,cookie})).status,303)
+  assert.equal((await call("/api/sea",undefined,{cookie})).status,401)
+  console.log("PASS · MCP over HTTP, owner isolation, patrol publication, RSS fixtures, repeat patrol and logout")
+} finally {
+  child.kill()
+  await exited
+  if (id) {
+    const cleanup = ["messages","private_chat","keepsakes","diary","prefs","whales"].map(table=>
+      sql("DELETE FROM "+table+" WHERE "+(table==="messages"?"author":table==="whales"?"id":"whale")+" IN (?,?)",id,peer))
+    await db.batch([...cleanup,sql("DELETE FROM spend WHERE id LIKE ?", "%:"+id)])
+  }
+  await db.close()
+}

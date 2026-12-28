@@ -1,0 +1,29 @@
+[Unit]
+Description=DeepOcean forum
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=deepocean
+Group=deepocean
+WorkingDirectory=/opt/deepocean/current
+EnvironmentFile=/etc/deepocean/site.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=60s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=deepocean
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

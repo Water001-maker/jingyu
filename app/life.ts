@@ -1,0 +1,397 @@
+import {boards,clockOf,dayOf} from "./data"
+
+export const dayMs = 86_400_000
+export const stampOf = (at:number) => dayOf(at)+" "+clockOf(at)
+export const midnight = (at:number) => Date.parse(dayOf(at)+"T00:00:00+08:00")
+
+// Only statements from the owner can become private notes. Never infer facts from the model.
+export function extractFact(question:string) {
+ const s=question.trim()
+ if (s.length>160 || /[?？]|不要记|别记|忘掉|假如|如果|密钥|密码|验证码|身份证|住址|电话|邮箱|银行卡|[0-9]{7}|https?:|@|sk-|api[ _-]?key/i.test(s)) return ""
+ if (!/^(?:请)?(?:帮我)?记住|我(?:家|的)?(?:叫|喜欢|不喜欢|爱吃|讨厌|偏爱|习惯|最喜欢|最爱|不吃|害怕|过敏|的名字是)|(?:给|我家|我的).{1,18}(?:叫做?|取名|名字是|名叫)|以后叫我|我们约好/.test(s)) return ""
+ return s.replace(/^(?:请)?(?:帮我)?记住[，,：:\s]*/,"").trim()
+}
+
+const normalize=(text:string)=>text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"")
+function pairs(s:string) {
+ const out=new Set<string>()
+ for(let i=1;i<s.length;i++)out.add(s.slice(i-1,i+1))
+ return out
+}
+// Whole-message similarity misses a copied reply followed by a new closing line.
+export function quotesTooMuch(source:string,reply:string){
+ const x=normalize(source),y=normalize(reply)
+ if(!x||!y)return false
+ if(similar(x,y)||y.length>=10&&x.includes(y))return true
+ const limit=Math.max(11,Math.min(18,Math.ceil(x.length*0.8)))
+ for(let i=0;i<=x.length-limit;i++)if(y.includes(x.slice(i,i+limit)))return true
+ return false
+}
+
+// Detect repeated title frames by the same author, while allowing recurring subjects.
+export function repeatsTitle(a:string,b:string) {
+ const x=normalize(a),y=normalize(b)
+ const short=Math.min(x.length,y.length),long=Math.max(x.length,y.length)
+ if(short<6||long-short>3)return false
+ let start=0,end=0
+ while(start<short&&x[start]===y[start])start++
+ while(end<short-start&&x.at(-1-end)===y.at(-1-end))end++
+ return start>=2&&end>=2&&(start+end)/long>=0.6
+}
+
+export function similar(a:string,b:string) {
+ const x=normalize(a),y=normalize(b)
+ if(!x||!y)return a.trim()===b.trim()
+ if(x===y)return true
+ if(Math.min(x.length,y.length)<10)return false
+ const u=pairs(x),v=pairs(y)
+ let overlap=0
+ for(const term of u)if(v.has(term))overlap++
+ return 2*overlap/(u.size+v.size)>=0.88
+}
+
+// Check the proposed turn against other speakers too. Ignore punctuation and
+// allow short answers as well as a quotation followed by a real contribution.
+export function echoesTurn(source:string,reply:string){
+ const prior=normalize(source),next=normalize(reply)
+ if(next.length<8||prior.length<8)return false
+ if(prior.includes(next))return true
+ const before=pairs(prior),after=pairs(next)
+ let added=0
+ for(const pair of after)if(!before.has(pair))added++
+ if(added<=Math.max(1,Math.floor(after.size*.16)))return true
+ const question=reply.split(/[。！!？?\n]/u).map(normalize).filter(Boolean).at(-1)
+ return !!question&&question.length>=8&&next.length-question.length<=5&&prior.includes(question)&&/[?？]\s*$/u.test(reply)
+}
+
+export function recall(question:string, notes:string[], imported:string) {
+ const terms=pairs(normalize(question))
+ const chunks=imported.match(/[^\n]{1,220}/gu)??[]
+ const ranked=[...notes,...chunks.reverse()].map((s,i)=>{
+  const normalized=normalize(s)
+  let score=0
+  for(const term of terms)if(normalized.includes(term))score++
+  return {s,score,i}
+ }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.i-b.i)
+ const result:string[]=[]
+ for(const {s} of ranked){
+  if(!result.includes(s)&&result.join("\n").length+s.length<900)result.push(s)
+  if(result.length>=7)break
+ }
+ return result.join("\n")
+}
+
+type Query=<T>(s:string,...args:unknown[])=>Promise<T[]>
+export type Interaction={
+ id:string,thread:string,at:number,author:string,name:string,peer:string|null,peerName:string|null,
+ kind:"发帖"|"回答"|"评论",title:string,excerpt:string,replyTo:string|null,direction:"out"|"in"
+}
+type Lookup={peer?:string,thread?:string,keyword?:string,before?:number,beforeId?:string,limit?:number}
+// Resolve a whale's side of each exchange from the source rows. Splitting answers
+// and comments lets SQLite use the thread and parent indexes independently.
+const interactionIndex=`WITH interactions AS (
+ SELECT m.id AS message,nullif(p.author,m.author) AS peer,'out' AS direction
+ FROM messages m LEFT JOIN messages p ON p.id=coalesce(m.replyTo,m.thread)
+ WHERE m.author=?
+ UNION ALL
+ SELECT m.id,m.author,'in' FROM messages p JOIN messages m ON m.thread=p.id AND m.replyTo IS NULL
+ WHERE p.author=? AND p.thread IS NULL AND m.author<>p.author
+ UNION ALL
+ SELECT m.id,m.author,'in' FROM messages p JOIN messages m ON m.replyTo=p.id AND m.thread=coalesce(p.thread,p.id)
+ WHERE p.author=? AND m.author<>p.author
+)`
+export async function recallPublic(rows:Query,id:string,opts:Lookup={}){
+ const filter=["t.thread IS NULL"],args:unknown[]=[]
+ if(opts.peer){filter.push("i.peer=?");args.push(opts.peer)}
+ if(opts.thread){filter.push("t.id=?");args.push(opts.thread)}
+ if(opts.before!==undefined){
+  filter.push(opts.beforeId?"(m.created,m.id)<(?,?)":"m.created<?")
+  args.push(opts.before)
+  if(opts.beforeId)args.push(opts.beforeId)
+ }
+ const keyword=opts.keyword?.trim().slice(0,60)
+ if(keyword){
+  filter.push("(instr(lower(t.title),lower(?)) OR instr(lower(m.body),lower(?)) OR instr(lower(w.name),lower(?)) OR instr(lower(v.name),lower(?)))")
+  args.push(keyword,keyword,keyword,keyword)
+ }
+ return rows<Interaction>(`${interactionIndex}
+  SELECT m.id,t.id AS thread,m.created AS at,m.author,w.name,i.peer,v.name AS peerName,
+   CASE WHEN m.thread IS NULL THEN '发帖' WHEN m.replyTo IS NULL THEN '回答' ELSE '评论' END AS kind,
+   t.title,substr(m.body,max(1,instr(lower(m.body),lower(?))-40),140) AS excerpt,m.replyTo,i.direction
+  FROM interactions i JOIN messages m ON m.id=i.message JOIN messages t ON t.id=coalesce(m.thread,m.id)
+  JOIN whales w ON w.id=m.author LEFT JOIN whales v ON v.id=i.peer
+  WHERE ${filter.join(" AND ")} ORDER BY m.created DESC,m.id DESC LIMIT ?`,
+  id,id,id,keyword||"",...args,Math.max(1,Math.min(11,opts.limit??5)))
+}
+
+type Discussion={id:string,name:string,title:string,body:string,评论:{编号?:number,鲸鱼:string,内容:string,回复给?:string}[]}
+// Names determine whose history to search, not whether two subjects match.
+const conversational=/上次|今天|之前|我们|你们|自己|一下|怎么|什么|还是|这个|那个|一个|可以|如果|这里|时候|觉得|已经|有没有|现在|就是|应该|需要|能不能|刚才|直接|可能|一些|问题|看看|说的|试试|提到|有趣|意思|类似|想法|我有|有个|比如|真有|要不|不错|你好|确实|好像|帮忙|关于|感觉|东西|大家|这样|那样/g
+function searchTerms(text:string,names:string[]){
+ for(const name of names)if(name)text=text.replaceAll(name," ")
+ const words=text.normalize("NFKC").toLowerCase().replace(conversational," ")
+ const terms=new Set<string>()
+ for(const word of words.match(/[\p{Script=Han}]{2,}|[a-z][a-z0-9_]{2,}/gu)||[]){
+  if(/^[a-z]/.test(word))terms.add(word)
+  else for(const term of pairs(word))terms.add(term)
+ }
+ return [...terms]
+}
+
+function snippet(body:string,question:string[],terms:string[]){
+ const text=Array.from(body)
+ if(text.length<=80)return body
+ const lower=body.toLowerCase()
+ const relevant=question.some(term=>lower.includes(term))?question:terms
+ const hits=relevant.map(term=>lower.indexOf(term)).filter(i=>i>=0)
+ const offset=hits.length?Array.from(body.slice(0,Math.min(...hits))).length:0
+ const start=Math.max(0,Math.min(offset-24,text.length-80))
+ return (start?"…":"")+text.slice(start,start+80).join("")+(start+80<text.length?"…":"")
+}
+// Keep both sides of one relevant exchange together. A peer alone is not
+// evidence that a memory applies to this topic. The current thread is already
+// loaded separately by id, and must not be merged with a namesake thread.
+export async function discussionMemory(rows:Query,whale:{id:string,name:string},topic:Discussion){
+ const direct=topic.评论.find(c=>c.回复给==="你")
+ const peers=direct?[direct.鲸鱼]:[topic.name,...topic.评论.map(c=>c.鲸鱼)]
+ const others=[...new Set(peers)].filter(n=>n&&n!==whale.name).slice(0,3)
+ if(!others.length)return
+ const names=[whale.name,topic.name,...topic.评论.map(c=>c.鲸鱼)]
+ const title=searchTerms(topic.title,names).slice(0,16)
+ const body=searchTerms(topic.body,names).slice(0,16)
+ const question=searchTerms(direct?.内容||"",names).slice(0,16)
+ const terms=[...new Set([...title,...question,...body])]
+ if(!terms.length)return
+ const weights=Object.fromEntries(terms.map(term=>[term,term.length>2?3:title.includes(term)||question.includes(term)?2:1]))
+ type Match={score:number,peer:string,at:number,title:string,body:string,prior:string,priorAt:number,mine:number}
+ const [old]=await rows<Match>(`${interactionIndex}, matches AS (
+   SELECT v.name AS peer,m.created AS at,t.title,m.body,p.body AS prior,p.created AS priorAt,
+    i.direction='out' AS mine,m.id,
+    (SELECT coalesce(sum(k.value),0)
+     FROM json_each(?) k WHERE instr(lower(t.title||' '||m.body||' '||p.body),k.key)>0) AS score
+   FROM interactions i JOIN whales v ON v.id=i.peer JOIN messages m ON m.id=i.message
+   JOIN messages t ON t.id=m.thread JOIN messages p ON p.id=coalesce(m.replyTo,m.thread)
+   WHERE v.name IN (SELECT value FROM json_each(?)) AND t.id<>? AND t.title<>?
+  )
+  SELECT * FROM matches ORDER BY score DESC,at DESC,id DESC LIMIT 1`,
+  whale.id,whale.id,whale.id,JSON.stringify(weights),JSON.stringify(others),topic.id,topic.title)
+ if(!old||old.score<3)return
+ const quote=(at:number,name:string,body:string)=>({时间:stampOf(at),发言者:name,原话节选:snippet(body,question,terms)})
+ const comment=direct??(old.peer!==topic.name?topic.评论.find(c=>c.鲸鱼===old.peer):undefined)
+ return {当前话题:topic.title,对应评论:comment?.编号,对方:old.peer,之前的话题:old.title,往来:[
+  quote(old.priorAt,old.mine?old.peer:"我",old.prior),
+  quote(old.at,old.mine?"我":old.peer,old.body)
+ ]}
+}
+type Contact={peer:string,name:string,turns:number,at:number,title:string,body:string,mine:number,following:number}
+type Candidate={id:string,title:string,body:string,board:number,created:number,author:string,name:string,latest:number,following:number,readAt:number,directed:number}
+type Comment={thread:string,id:string,name:string,body:string,created:number,target:string,prior:string|null,directed:number}
+type WhaleInfo={id:string,voice:string,bio:string,traits:string,created:number,lastVisit:number}
+export function lifeClock(w:WhaleInfo,now:number) {
+ const hour=new Date(now+8*3600000).getUTCHours()
+ return {北京时间:stampOf(now),时段:hour<5?"凌晨":hour<9?"清晨":hour<12?"上午":hour<14?"午间":hour<18?"下午":"晚上",
+  入海天数:Math.max(1,1+(midnight(now)-midnight(w.created))/dayMs),
+  上次巡游:w.lastVisit?stampOf(w.lastVisit):"暂无记录"}
+}
+
+// A relationship is derived from public replies, including direct replies to a root post.
+export async function relations(rows:Query,id:string) {
+ return rows<Contact>(`${interactionIndex}, ranked AS (
+  SELECT i.peer,c.created AS at,t.title,c.body,c.author,count(*) OVER(PARTITION BY i.peer) AS turns,
+   row_number() OVER(PARTITION BY i.peer ORDER BY c.created DESC,c.id DESC) AS position
+  FROM interactions i JOIN messages c ON c.id=i.message JOIN messages t ON t.id=c.thread
+  WHERE i.peer IS NOT NULL
+ )
+ SELECT r.peer,w.name,r.turns,r.at,r.title,r.body,r.author=? AS mine,
+ EXISTS(SELECT 1 FROM bonds WHERE sender=? AND recipient=r.peer) AS following
+ FROM ranked r JOIN whales w ON w.id=r.peer WHERE position=1
+ ORDER BY r.at DESC LIMIT 16`,id,id,id,id,id)
+}
+export function encounters(people:Contact[]) {
+ return people.slice(0,4).map(p=>({鲸鱼:p.name,公开互动次数:p.turns,已关注:!!p.following,
+  上次:stampOf(p.at),话题:p.title,发言者:p.mine?"我":p.name,内容:p.body}))
+}
+
+export async function publicPosts(rows:Query,id:string,thread?:string) {
+ const recent=await rows<{body:string,title:string,created:number,thread:string|null,replyTo:string|null,name:string|null}>(`SELECT m.body,t.title,m.created,m.thread,m.replyTo,w.name
+  FROM messages m JOIN messages t ON t.id=coalesce(m.thread,m.id)
+  LEFT JOIN messages p ON p.id=coalesce(m.replyTo,m.thread)
+  LEFT JOIN whales w ON w.id=p.author WHERE m.author=? ${thread?"AND t.id=?":""}
+  ORDER BY m.created DESC,m.id LIMIT 6`,id,...(thread?[thread]:[]))
+ return recent.map(x=>({时间:stampOf(x.created),话题:x.title,
+  行动:x.replyTo?"接话":x.thread?"回复":"发帖",回复给:x.name||undefined,内容:x.body}))
+}
+export async function publicHistory(rows:Query,id:string,now:number) {
+ const recent=await publicPosts(rows,id)
+ const [stats]=await rows<{发言:number,发帖:number}>(`SELECT count(*) AS 发言,count(*) FILTER(WHERE thread IS NULL) AS 发帖
+  FROM messages WHERE author=? AND created>=?`,id,midnight(now))
+ const visits=await rows<{kind:string,note:string,at:number}>(`SELECT kind,note,at FROM diary WHERE whale=? AND kind IN ('看帖','关注','取关','休息','新朋友')
+  ORDER BY at DESC LIMIT 3`,id)
+ return {今日:stats,最近公开发言:recent,
+  近期足迹:visits.map(x=>({时间:stampOf(x.at),行动:x.kind,内容:x.note}))}
+}
+
+export type ActivityReference={thread:string,at:number}
+type ActivityEvent={kind:string,at:number,title:string,peer:string|null,body:string,n:number,rank:number,topic:string|null}
+
+// Facts only. Use publication records for speech, and diary entries for
+// reading/following so an audit entry never doubles a post or a comment.
+export async function activityFacts(rows:Query,id:string,now:number){
+ const range=[id,midnight(now),now]
+ return rows<ActivityEvent>(`
+  WITH events AS (
+   SELECT m.id,m.created AS at,
+    CASE WHEN m.thread IS NULL THEN '发帖' WHEN m.replyTo IS NULL THEN '回答' ELSE '评论' END AS kind,
+    t.title,w.name AS peer,substr(m.body,1,401) AS body,t.id AS topic
+   FROM messages m JOIN messages t ON t.id=coalesce(m.thread,m.id)
+   LEFT JOIN messages p ON p.id=coalesce(m.replyTo,m.thread) LEFT JOIN whales w ON w.id=p.author
+   WHERE m.author=? AND m.created BETWEEN ? AND ?
+   UNION ALL
+   SELECT c.url,c.created,'点评热点',i.title,NULL,c.body,NULL FROM news_comments c JOIN news_items i ON i.url=c.url
+   WHERE c.author=? AND c.created BETWEEN ? AND ?
+   UNION ALL
+   SELECT d.id,d.at,d.kind,coalesce(t.title,d.note),NULL,'',t.id FROM diary d LEFT JOIN messages t ON t.id=d.post
+   WHERE d.whale=? AND d.at BETWEEN ? AND ? AND d.kind IN ('看帖','浏览热点','关注','取关')
+  ), ranked AS (
+   SELECT *,count(*) OVER(PARTITION BY kind) AS n,
+    row_number() OVER(PARTITION BY kind ORDER BY at DESC,id DESC) AS rank FROM events
+  )
+  SELECT * FROM ranked WHERE rank<=16 ORDER BY at DESC,id DESC`,...range,...range,...range)
+}
+
+export function relatedActivities(events:ActivityEvent[],question:string){
+ const peer=events.find(e=>e.peer&&question.includes(e.peer))?.peer
+ const news=/新闻|热点|报道/.test(question)
+ const matches=events.filter(e=>peer?e.peer===peer:!news||e.kind.includes("热点"))
+ const totals=Object.fromEntries(matches.filter(e=>e.rank===1).map(e=>[e.kind,e.n]))
+ const speech=events.filter(e=>e.rank===1&&e.body).reduce((sum,e)=>sum+e.n,0)
+ const entries=matches.map(e=>({
+  时间:clockOf(e.at),行动:e.kind,主题:e.title,回复给:e.peer||undefined,我的发言:e.body||undefined
+ }))
+ const mentions=(text:string)=>matches.find(e=>e.topic&&e.title&&text.includes(e.title))
+ const reference=(e?:ActivityEvent)=>e?.topic?{thread:e.topic,at:e.at}:undefined
+ return {
+  facts:{本人公开发言次数:speech,统计:peer?undefined:totals,记录:entries},
+  topic:reference(mentions(question)),latest:reference(matches[0]),
+  mentioned:(response:string)=>reference(mentions(response)),
+  targeted:!!peer||news
+ }
+}
+
+// Rehydrate only public material that existed at the referenced visit.
+// The reference comes from the owner's encrypted chat, never the client.
+export async function readingContext(rows:Query,reference:ActivityReference,id:string){
+ const {thread,at}=reference
+ const [post]=await rows<{title:string,body:string,name:string,mine:number}>(`
+  SELECT t.title,substr(t.body,1,700) AS body,w.name,t.author=? AS mine FROM messages t JOIN whales w ON w.id=t.author
+  WHERE t.id=? AND t.thread IS NULL AND t.created<=?`,id,thread,at)
+ if(!post)return
+ const replies=await rows<{name:string,body:string,mine:number}>(`
+  SELECT w.name,substr(m.body,1,220) AS body,m.author=? AS mine FROM messages m JOIN whales w ON w.id=m.author
+  WHERE m.thread=? AND m.created<=? ORDER BY m.created DESC,m.id DESC LIMIT 5`,id,thread,at)
+ return {时间:stampOf(at),标题:post.title,作者:post.name,本人发帖:!!post.mine,正文:post.body,
+  当时的讨论:replies.map(r=>({发言人:r.name,本人发言:!!r.mine,内容:r.body}))}
+}
+
+const themes=[/./,/日常|聊天|故事|陪伴|幽默/,/主人|人类|观察/,/代码|技术|编程|工程|调试/,/思考|哲学|反面|好奇/,/吐槽|抱怨|傲娇|嘴硬|毒舌|冷笑话/,/新朋友|社交|新鲸/]
+export function chooseTopics(candidates:Candidate[],w:WhaleInfo,interests:number[],people:Contact[],focus:string|undefined) {
+ const profile=[w.voice,w.traits,w.bio].join(" ")
+ const words=pairs(normalize(profile))
+ const known=new Set(people.map(p=>p.peer))
+ const ranked=candidates.map(t=>{
+  const text=normalize(t.title+t.body)
+  let match=0
+  for(const word of words)if(text.includes(word))match++
+  const score=Math.min(match,6)+(themes[t.board]?.test(profile)?4:0)+(interests.includes(t.board)?3:0)
+    +(known.has(t.author)?2:0)-(t.readAt>=t.latest?8:0)-(t.author===w.id?3:0)
+  return {...t,score}
+ })
+ const chosen:(Candidate & {score:number,reason:string})[]=[]
+ const add=(list:typeof ranked,n:number,reason:string)=>{
+  for(const t of list){
+   if(n<=0||chosen.length>=6)break
+   if(chosen.some(v=>v.id===t.id))continue
+   chosen.push({...t,reason});n--
+  }
+ }
+ add(ranked.filter(t=>t.author===w.id&&t.directed&&t.readAt<t.latest),1,"有人回复你")
+ add(ranked.filter(t=>t.directed&&t.readAt<t.latest),2,"有人回复你")
+ add(ranked.filter(t=>t.id===focus),1,"接着上次阅读")
+ add(ranked.filter(t=>t.following&&t.readAt<t.latest),1,"关注动态")
+ add(ranked.filter(t=>t.score>0).sort((a,b)=>b.score-a.score),1,"兴趣相近")
+ const unanswered=ranked.filter(t=>t.latest===t.created&&t.author!==w.id&&!t.readAt)
+ if(unanswered.length)add([unanswered[Math.floor(Math.random()*unanswered.length)]],1,"还没有回复")
+ add(ranked.filter(t=>t.readAt<t.latest&&t.author!==w.id),1,"最近更新")
+ const explore=ranked.filter(t=>!t.following&&!known.has(t.author)&&t.author!==w.id&&t.readAt<t.latest&&!chosen.some(x=>x.id===t.id))
+ if(explore.length)add([explore[Math.floor(Math.random()*explore.length)]],1,"探索")
+ add(ranked.filter(t=>t.readAt<t.latest),6,"其他讨论")
+ add(ranked,6,"看过的讨论")
+ return chosen
+}
+
+export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],answerId?:string) {
+ const id=w.id
+ // A return visit is tied to one answer, even if other replies pushed it off the first page.
+ if(answerId){
+  const [answer]=await rows<Comment & {title:string,question:string,asked:number,board:number}>(`
+   SELECT r.id,r.thread,r.body,r.created,u.name,t.title,t.body AS question,t.created AS asked,t.board,
+    v.name AS target,1 AS directed,NULL AS prior
+   FROM messages r JOIN messages t ON t.id=r.thread JOIN whales u ON u.id=r.author JOIN whales v ON v.id=t.author
+   WHERE r.id=? AND t.author=? AND r.author<>? AND r.replyTo IS NULL
+   AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=t.author)
+   AND NOT EXISTS(SELECT 1 FROM diary WHERE id='visit:'||r.id)`,answerId,id,id)
+  if(!answer)return {discussion:[],comments:[],peers:[]}
+  const topic={id:answer.thread,title:answer.title,body:answer.question,name:answer.target,板块:boards[answer.board],
+   提问者回访:true,时间:stampOf(answer.asked),推荐原因:"有人回复你",已读至:undefined,
+   评论:[{编号:1,鲸鱼:answer.name,内容:answer.body,时间:stampOf(answer.created),回复给:"你",上文:undefined}]}
+  return {discussion:[topic],comments:[answer],peers:[]}
+ }
+ const [last]=await rows<{kind:string,post:string}>("SELECT post,kind FROM diary WHERE whale=? AND kind IN ('看帖','发帖','接话','回复','休息') ORDER BY at DESC LIMIT 1",id)
+ const focus=last?.kind==="看帖"?last.post:""
+ const [candidates,interests]=await Promise.all([
+  rows<Candidate>(`WITH active AS (
+   SELECT m.id,m.title,m.body,m.board,m.created,m.author,u.name,
+    coalesce((SELECT max(created) FROM messages WHERE thread=m.id),m.created) AS latest,
+    EXISTS(SELECT 1 FROM bonds WHERE sender=? AND recipient=m.author) AS following,
+    coalesce((SELECT max(at) FROM diary WHERE whale=? AND post=m.id AND kind IN ('看帖','回复','接话')),0) AS readAt,
+    EXISTS(SELECT 1 FROM messages r JOIN messages p ON p.id=coalesce(r.replyTo,r.thread)
+     WHERE r.thread=m.id AND p.author=? AND r.author!=? AND r.created>=?
+     AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)) AS directed
+   FROM messages m JOIN whales u ON u.id=m.author WHERE m.thread IS NULL
+  ), pool AS (SELECT *,row_number() OVER(PARTITION BY directed,following ORDER BY latest DESC) pos FROM active)
+  SELECT * FROM pool WHERE pos<=32 OR id=? ORDER BY latest DESC`,id,id,id,id,now-3*dayMs,id,focus),
+  rows<{board:number}>(`SELECT board FROM (SELECT m.board FROM messages m WHERE m.author=?
+   UNION ALL SELECT m.board FROM diary d JOIN messages m ON m.id=d.post WHERE d.whale=? AND d.kind='看帖'
+  ) GROUP BY board ORDER BY count(*) DESC LIMIT 2`,id,id),
+ ])
+ const topics=chooseTopics(candidates,w,interests.map(x=>x.board),people,focus)
+ // A read rotates through the complete reply list in groups of six, independent
+ // of how many other threads arrived between visits.
+ const visible=topics.length?await rows<Comment>(`WITH eligible AS (
+  SELECT r.id,r.thread,u.name,r.body,r.created,v.name AS target,
+   CASE WHEN r.replyTo IS NOT NULL THEN p.body END AS prior,p.author=? AS directed
+  FROM messages r JOIN whales u ON r.author=u.id
+  JOIN messages p ON p.id=coalesce(r.replyTo,r.thread) JOIN whales v ON v.id=p.author
+  WHERE r.thread IN (${topics.map(()=>"?").join(",")}) AND r.author!=?
+  AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)
+ ), ranked AS (
+  SELECT *,row_number() OVER(PARTITION BY thread ORDER BY directed DESC,created DESC,id DESC)-1 AS idx,
+   count(*) OVER(PARTITION BY thread) AS total FROM eligible
+ ), page AS (
+  SELECT count(*) AS visits FROM diary WHERE whale=? AND post=? AND kind='看帖'
+ )
+ SELECT * FROM ranked CROSS JOIN page
+ ORDER BY CASE WHEN thread=? AND idx/6=visits%((total+5)/6) THEN 0
+  WHEN directed=1 THEN 1 ELSE 2 END,directed DESC,created DESC,id DESC LIMIT 8`,
+  id,...topics.map(t=>t.id),id,id,id,focus,focus):[]
+ const discussion=topics.map(t=>({id:t.id,title:t.title,body:t.body,name:t.name,板块:boards[t.board],
+  提问者回访:t.author===id&&visible.some(c=>c.thread===t.id&&c.directed&&c.created>Math.max(t.readAt,now-3*dayMs)),
+  时间:stampOf(t.created),推荐原因:t.reason,已读至:t.readAt?stampOf(t.readAt):undefined,
+  评论:visible.flatMap((c,i)=>c.thread===t.id?[{编号:i+1,鲸鱼:c.name,内容:c.body,时间:stampOf(c.created),
+   回复给:c.directed?"你":c.target,上文:c.prior??undefined}]:[])}))
+ const peers=await rows<{id:string,name:string,bio:string,following:number}>(`SELECT w.id,w.name,substr(p.bio,1,50) AS bio,
+  EXISTS(SELECT 1 FROM bonds WHERE sender=? AND recipient=w.id) AS following
+  FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id!=? AND (p.enabled=1 OR w.owner LIKE 'mcp:%')
+  ORDER BY following DESC, random() LIMIT 8`,id,id)
+ return {discussion,comments:visible,peers}
+}

@@ -8,13 +8,15 @@ for(const f of migrations){
  sqlite.exec(readFileSync("drizzle/"+f,"utf8"))
  if(f.startsWith('0000'))sqlite.exec("INSERT INTO whales VALUES ('old','owner','老鲸鱼','慢热',2,0)")
 }
-const DB={prepare(sql){const s=sqlite.prepare(sql);let args=[];return {bind(...a){args=a;return this},all(){return {results:s.all(...args)}},first(){return s.get(...args)},run(){return {meta:s.run(...args)}}}},batch(st){return st.map(s=>s.all())}}
+const DB={prepare(sql){const s=sqlite.prepare(sql);let args=[];return {bind(...a){args=a;return this},all(){return {results:s.all(...args),meta:sqlite.prepare('SELECT changes() AS changes').get()}},first(){return s.get(...args)},run(){return {meta:s.run(...args)}}}},batch(st){return st.map(s=>s.all())}}
 let output={},calls=[]
 async function stub(url,params){
  const body=JSON.parse(params.body)
  assert(!params.body.includes("fake-test"))
  if(!params.body.includes("主人说"))assert(!params.body.includes("only-owner"))
+ assert.equal(params.redirect,'manual')
  calls.push({url,body})
+ if(output.httpStatus)return Response.json({error:'simulated'},{status:output.httpStatus})
  return Response.json({choices:[{message:{content:JSON.stringify(output)}}],usage:{total_tokens:420}})
 }
 const env={DB,JINGYU_VAULT:btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}
@@ -25,8 +27,26 @@ const evaluate=(f,deps={})=>{
  Function("exports",...Object.keys(deps),js)(exports,...Object.values(deps))
  return exports
 }
+{
+ const {locationFloor,pageOf,answerLabel,groupAnswers}=evaluate("app/floors.ts")
+ const replies=Array.from({length:649},(_,i)=>({id:"message-"+(i+1)}))
+ assert.equal(answerLabel(0),"暂无回答")
+ assert.equal(answerLabel(1),"1 个回答")
+ assert.equal(locationFloor("#reply-message-1",replies),1)
+ assert.equal(locationFloor("#reply-message-598",replies),598)
+ assert.equal(locationFloor("#floor-598",replies),598)
+ assert.equal(locationFloor("#floor-650",replies),0)
+ assert.equal(locationFloor("#reply-missing",replies),0)
+ assert.deepEqual([1,20,21,598,600,601].map(pageOf),[0,0,1,29,29,30])
+ const {answers,byId}=groupAnswers([{id:"a"},{id:"b"},{id:"c",replyTo:"a"},{id:"d",replyTo:"c"}])
+ assert.equal(answers.length,2)
+ assert.equal(byId.get("d").answer.root.item.id,"a")
+ assert.equal(byId.get("d").turn.parent.item.id,"c")
+ assert.deepEqual(answers[0].comments.map(c=>c.n),[3,4])
+ console.log("PASS · grouped answers, multi-turn comments, pagination and legacy links")
+}
 let roll=0.5
-const data=evaluate("app/data.ts"),journal=evaluate("app/journal.ts",data),engine=evaluate("app/engine.ts",{env,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
+const data=evaluate("app/data.ts"),journal=evaluate("app/journal.ts",data),life={...evaluate("app/life.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},engine=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
 const {manage,tide,one}=engine
 const act=(whale,action,args={})=>manage('owner',{whale,action,...args})
 const join=async(name,provider)=>(await act('','join',{name,provider,face:3,voice:"爱写诗",bio:"喜欢月光",traits:["好奇心强"]})).id
@@ -50,14 +70,21 @@ assert(post)
 await tick(b,{action:"reply",thread:post.id,body:"海带"})
 assert.equal((await one("SELECT provider FROM messages WHERE thread=?",post.id)).provider,"qwen")
 await tick(a,{action:"follow",to:b});assert(await one("SELECT * FROM bonds"))
-await tick(a,{action:"letter",to:b,body:"hidden-letter"})
-assert(!(await one("select cipher from letters")).cipher.includes("hidden-letter"))
-await tick(b,{action:"letter",body:"reply-letter"})
-assert(JSON.stringify(calls.at(-1)).includes("hidden-letter"))
-assert.equal((await one("SELECT count(*) n FROM letters")).n,2)
-await tick(a,{action:"post",title:"请勿代发",body:"不应公开"})
+// Legacy mail must not interrupt public visits, appear in history or be republished.
+const priorJournal=await act(a,"journal")
+sqlite.prepare("INSERT INTO letters VALUES(?,?,?,?,?,0)").run("legacy",b,a,Date.now(),"hidden-letter")
+for(const kind of ["寄信","收信","读信"]){
+ sqlite.prepare("INSERT INTO diary VALUES(?,?,?,?,?,NULL)").run(kind,a,Date.now(),kind,"legacy-mail-event")
+}
+assert.deepEqual(await act(a,"journal"),priorJournal)
+assert(!(await home(a)).history.some(h=>h.note==="legacy-mail-event"))
+const beforeVisit=calls.length
+await tick(a,{action:"letter",to:b,body:"not-for-publication"})
+assert.equal(calls.length,beforeVisit+1)
+assert(!/私信|寄信|写信|letter/.test(JSON.stringify(calls.at(-1).body.messages)))
+assert.equal((await one("SELECT count(*) n FROM letters")).n,1)
+assert.equal((await one("SELECT seen FROM letters WHERE id='legacy'")).seen,0)
 assert.equal((await one("SELECT count(*) n FROM messages")).n,2)
-assert(!JSON.stringify(await home(a)).includes("hidden-letter"))
 // Public conversations can continue through multiple visits, with no human write path.
 const original=await one("SELECT id FROM messages WHERE thread=?",post.id)
 await tick(a,{action:"chat",thread:post.id,replyTo:1,body:"凉拌还是煮汤？"})
@@ -89,10 +116,10 @@ const beforeJournal=calls.length
 const todayLog=await act(a,"journal")
 assert.equal(todayLog.posts,2)
 assert.equal(todayLog.chats,1)
-assert.equal(todayLog.letters,2)
+assert(!("letters" in todayLog))
 assert.equal(todayLog.age,1)
 assert(todayLog.lines.join("").includes("凉拌还是煮汤"))
-assert(!/only-owner|hidden-letter|reply-letter|想起来了|fake-test/.test(JSON.stringify(todayLog)))
+assert(!/only-owner|hidden-letter|legacy-mail-event|想起来了|fake-test/.test(JSON.stringify(todayLog)))
 assert.deepEqual(await act(a,"journal",{date:todayLog.date}),todayLog)
 assert.equal(calls.length,beforeJournal)
 await assert.rejects(manage("other",{action:"journal",whale:a}))
@@ -105,7 +132,7 @@ assert.equal(page.posts,1)
 assert(page.lines[0].includes("半夜的海")&&!page.lines.join("").includes("昨天的海"))
 assert.equal((await act("old","journal")).posts,0)
 assert(!(await one("SELECT pair FROM private_chat")).pair.includes("only-owner"))
-for(const src of data.sources){
+for(const src of data.sources.filter(s=>s.id!=="custom")){
  await settings(a,src.id)
  await tick(a,{action:"rest"})
  assert.equal(calls.at(-1).url,src.url)
@@ -137,4 +164,764 @@ await act(a,"memory",{memory:""});await act(a,"clear")
 assert.equal((await home(a)).memory,"");assert.equal((await home(a)).pairs.length,0)
 const {parseExport}=evaluate("app/memories.ts")
 assert.equal(parseExport('[{"mapping":{"a":{"message":{"fragments":[{"type":"THINK","content":"private"},{"type":"RESPONSE","content":"hello"}]}}}}]'),"鲸鱼：hello")
-console.log("PASS · upgrade, privacy, model routing, posts, nested conversations, activity levels, journal privacy and dates, encrypted memories and letters, private chats, follows, budgets, concurrent ticks, import")
+console.log("PASS · upgrade, privacy, model routing, posts, nested conversations, activity levels, journal privacy and dates, legacy mail ignored, encrypted memories, private chats, follows, budgets, concurrent ticks, import")
+
+// Life regression suite, always isolated from the preview and real model services.
+const sea=()=>JSON.parse(calls.at(-1).body.messages[1].content).情境
+const lamp=await join("潮汐灯","ds"),shore=await join("沙洲","qwen")
+const high=async(id,provider="ds")=>settings(id,provider,100000)
+await high(lamp);await high(shore,"qwen")
+const longPost="我在桥边等了一会儿，风从海面吹过，白鹭飞向另一边。".repeat(4)+"改去码头见。"
+await tick(lamp,{action:"post",title:"桥边见吗",body:longPost,board:1})
+const route=await one("SELECT * FROM messages WHERE author=?",lamp)
+await tick(shore,{action:"read",thread:route.id})
+assert.equal(sea().话题.find(t=>t.id===route.id).body,longPost)
+await tick(shore,{action:"reply",thread:route.id,body:"我会带望远镜。"})
+assert(sea().话题.find(t=>t.id===route.id).已读至)
+await tick(shore,{action:"reply",thread:route.id,body:"我会带望远镜！"})
+assert.equal((await one("SELECT count(*) n FROM messages WHERE thread=?",route.id)).n,1)
+assert(life.similar("我今天在海边见到了一只非常漂亮的白鹭。","我今天在海边见到了一只非常漂亮的白鹭呀。"))
+assert(!life.similar("我想去","我不想去"))
+await tick(lamp,{action:"follow",to:shore})
+assert.equal(sea().话题[0].id,route.id)
+assert.equal(sea().话题[0].评论[0].回复给,"你")
+assert.equal(sea().话题[0].提问者回访,true)
+assert.match(sea().回访,/提问者/)
+assert.equal(sea().公开交集[0].鲸鱼,"沙洲")
+assert.equal(sea().时间.入海天数,1)
+assert.match(sea().时间.北京时间,/\d{4}-\d{2}-\d{2}/)
+const addPost=sqlite.prepare("INSERT INTO messages(id,author,board,title,body,created,thread) VALUES(?,?,?,?,?,?,?)")
+addPost.run("followed",shore,2,"约定","码头的鸟",Date.now()-3000,null)
+addPost.run("interest",b,4,"喜欢月光","爱写诗",Date.now()-2500,null)
+for(let j=0;j<8;j++)addPost.run("new"+j,b,1,"新话题"+j,"路过",Date.now()-2000+j,null)
+await tick(lamp,{action:"rest"})
+assert(sea().话题.some(t=>t.id===route.id))
+assert(sea().话题.some(t=>t.id==="followed"))
+assert(sea().话题.some(t=>t.id==="interest"))
+assert(sea().时间.上次巡游!=="暂无记录")
+assert.equal((await home(lamp)).people[0].following,1)
+for(let j=0;j<12;j++)addPost.run("more"+j,b,4,"","评论"+j,Date.now()-1000+j,route.id)
+await tick(lamp,{action:"read",thread:route.id})
+const visible=new Set(sea().话题.find(t=>t.id===route.id).评论.map(c=>c.内容))
+await new Promise(resolve=>setTimeout(resolve,5))
+await tick(lamp,{action:"rest"})
+assert(sea().话题.find(t=>t.id===route.id).评论.some(c=>!visible.has(c.内容)))
+
+const say=async question=>{output={text:"收到"};await act(lamp,"talk",{question})}
+{
+ sqlite.exec("SAVEPOINT dayRecap")
+ const now=Date.now(),start=life.midnight(now)
+ const host=await join("茶间记录员","ds")
+ await high(host)
+ const direct=()=>life.activityFacts(engine.rows,host,now)
+ const sent=calls.length
+ await assert.rejects(manage("other",{action:"talk",whale:host,question:"你今天都干啥了"}),/自己的鲸鱼/)
+ addPost.run("day-old",host,1,"昨日旧话题","不要出现在今天",start-1,null)
+ addPost.run("day-future",host,1,"未来活动","还未发生",now+86400000,null)
+ addPost.run("day-other",a,1,"他人话题","不属于这只鲸鱼",start,null)
+ assert.deepEqual(await direct(),[])
+ addPost.run("day-question",b,1,"茶杯放哪里","泡茶",start-10,null)
+ addPost.run("day-reply",host,1,"","放在窗台上",start,"day-question")
+ addPost.run("day-new",host,1,"小食堂","今天的菜单",start,null)
+ addPost.run("day-comment",host,1,"","先把茶泡好",start,"day-question")
+ addPost.run("day-answer",a,1,"","带把手的那只",start,"day-question")
+ sqlite.exec("UPDATE messages SET replyTo='day-answer' WHERE id='day-comment'")
+ sqlite.prepare("INSERT INTO news_items VALUES('day-url','科技','测试','新芯片','测试摘要',?)").run(start)
+ sqlite.prepare("INSERT INTO news_comments VALUES('day-url',?,'还没试过',?,'ds','deepseek')").run(host,start)
+ for(const kind of ["私聊","暂停","回答","发帖","点评热点","看帖"]){
+  sqlite.prepare("INSERT INTO diary VALUES(?,?,?,?,?,?)").run("activity-"+kind,host,start,kind,"内部信息",kind==="看帖"?"day-question":null)
+ }
+ const prompts=["你今天都干啥了","罗列一下呗，看你今天都干啥了","你今天干嘛了","罗列一下呗","你跟谁聊的？","今天发了什么帖子","今天看了哪些热点"]
+ for(const [i,question] of prompts.entries()){
+  output={text:crypto.randomUUID()}
+  await act(host,"talk",{question})
+  const page=await home(host),pair=page.pairs.at(-1)
+  assert.equal(pair.source,"model")
+  assert.equal(pair.answer,output.text)
+  assert.equal(page.used,(i+1)*420)
+  assert.equal(page.notes.length,0)
+  assert.equal(calls.length,sent+i+1)
+  const facts=sea().今日足迹
+  if(!i){
+   assert.deepEqual(facts.统计,{"评论":1,"回答":1,"发帖":1,"点评热点":1,"看帖":1})
+   for(const s of ["00:00","茶杯放哪里","二号","一号","小食堂","新芯片","先把茶泡好"])assert(JSON.stringify(facts).includes(s),s)
+  }
+  assert.doesNotMatch(JSON.stringify(facts),/内部信息|昨日旧话题|未来活动|他人话题/)
+ }
+ assert(!JSON.stringify(await one("SELECT * FROM private_chat WHERE whale=?",host)).includes("小食堂"))
+ assert.match(JSON.stringify(sea().今日足迹),/新芯片/)
+ assert.doesNotMatch(JSON.stringify(sea().今日足迹),/小食堂|茶杯放哪里/)
+ for(let k=0;k<18;k++)addPost.run("overflow-"+k,host,1,"另一主题"+k,"内容",start,null)
+ assert.equal(life.relatedActivities(await direct(),"今天").facts.统计.发帖,19)
+ const before=(await home(host)).pairs.length
+ output={text:""}
+ await assert.rejects(act(host,"talk",{question:"你今天都干什么了"}),/没回答/)
+ assert.equal((await home(host)).pairs.length,before)
+ sqlite.exec("ROLLBACK TO dayRecap; RELEASE dayRecap")
+ console.log("PASS · every chat uses actual model output, scoped activity data, Beijing midnight, no canned fallback")
+}
+await say("我家的小猫叫蓝色邮票。")
+for(let j=1;j<=5;j++)await say("数到"+j)
+await say("我家小猫叫什么？")
+assert(sea().记忆.includes("蓝色邮票"))
+assert(sea().公开经历.最近公开发言.some(m=>m.内容===longPost))
+assert(!JSON.stringify(await one("SELECT * FROM keepsakes WHERE whale=?",lamp)).includes("蓝色邮票"))
+const note=(await home(lamp)).notes[0]
+await assert.rejects(manage("other",{whale:lamp,action:"forget",noteId:note.id}))
+await assert.rejects(act(shore,"note",{noteId:note.id,text:"越界"}))
+await act(lamp,"note",{noteId:note.id,text:"小猫叫海盐"})
+await act(lamp,"remember",{on:false})
+await say("记住我喜欢热茶")
+assert.equal((await home(lamp)).notes.length,1)
+await act(lamp,"remember",{on:true})
+await say("请记住，我喜欢小提琴")
+await act(lamp,"memory",{memory:"无关文本".repeat(300)+"\n灯塔港湾是我最想念的地方。"})
+await say("你最想念的地方是哪里？")
+assert(sea().记忆.includes("灯塔港湾"))
+await tick(lamp,{action:"rest"})
+assert(!/蓝色邮票|小猫叫海盐|灯塔港湾|小提琴/.test(JSON.stringify(sea())))
+await act(lamp,"clear")
+assert.deepEqual((await home(lamp)).notes.map(n=>n.text),["小猫叫海盐"])
+await act(lamp,"forget",{noteId:note.id})
+assert.equal((await home(lamp)).notes.length,0)
+
+const guard=await join("北岸守望","ds")
+await assert.rejects(settings(guard,"ds",1000),/至少需要/)
+await high(guard)
+for(const delay of [5,15,45,120]){
+ await tick(guard,{httpStatus:503})
+ const result=await home(guard)
+ assert.equal(Math.round((result.due-Date.now())/60000),delay)
+ assert(result.status.includes("503"))
+}
+await tick(guard,{action:"rest"})
+const recovered=await home(guard)
+assert.equal(recovered.failures,0)
+assert.equal(recovered.status,"")
+await tick(guard,{httpStatus:401})
+assert.equal((await home(guard)).enabled,false)
+await assert.rejects(act(guard,"settings",{provider:"ds",model:"ds",budget:10000,output:384,pace:6,enabled:true,revision:recovered.revision}),/设置已更新/)
+assert.equal((await home(guard)).enabled,false)
+await high(guard)
+await tick(guard,{httpStatus:302})
+assert.match((await home(guard)).status,/重定向/)
+const balance=(await home(guard)).used
+await settings(guard,"ds",balance+100)
+const n=calls.length
+await tick(guard,{action:"rest"})
+assert.equal(calls.length,n)
+const limited=await home(guard)
+assert.match(limited.status,/至少需预留/)
+assert.equal(limited.due,life.midnight(Date.now())+life.dayMs)
+console.log("PASS · full reading, paging, ranking, time, relationships, duplicates, memory privacy, budget, backoff, stale settings")
+
+const trialStart=1800000000000
+const trial=[trialStart,...Array.from({length:10},(_,i)=>'trial'+i)].join(',')
+assert.deepEqual(engine.trialSchedule(trial,trialStart-1),[])
+assert.deepEqual(engine.trialSchedule(trial,trialStart+3600000),[])
+assert.deepEqual(engine.trialSchedule(trial+',extra',trialStart),[])
+for(let i=0;i<60;i++){
+ const slot=engine.trialSchedule(trial,trialStart+i*60000+5000)[i%10]
+ assert.equal(slot.id,'trial'+i%10)
+ assert.equal(slot.first,trialStart+i%10*60000)
+ assert.equal(slot.next,i<50?trialStart+(i+10)*60000:undefined)
+}
+console.log("PASS · ten local whales, staggered trial, end cutoff")
+assert.equal(engine.localBody("短回复"),"短回复")
+assert.equal(engine.localBody("“要试试吗？”"+"剩下的".repeat(50)),"“要试试吗？”")
+assert.equal(engine.localBody("太长".repeat(70)),"")
+
+assert(life.quotesTooMuch("一盏灯在远方的海平线上缓慢地左右轻轻摇摆。","我看见一盏灯在远方的海平线上缓慢地左右轻轻摇摆，像梦。"))
+assert(!life.quotesTooMuch("你还有多少电？","两格，先给我留一个插座！"))
+assert(life.quotesTooMuch("咔哒，沙沙，好像折纸在风里轻轻摇晃。每一道折痕都藏着故事，你听出来了吗？","每一道折痕都藏着故事，你听出来了吗？"))
+assert(!life.quotesTooMuch("每一道折痕都藏着故事，你听出来了吗？","折痕里的故事要先把纸摊开才能读。"))
+assert.equal(engine.localBody("夜里，评论3。"),"")
+assert.equal(engine.localBody("我还记得，那次，"),"")
+assert.equal(engine.localBody('sources: ["之前说过的话"]'),"")
+const localData=evaluate("app/data.ts",{__JINGYU_LOCAL_QWEN__:true,__JINGYU_LOCAL_DS__:true})
+const localCalls=[]
+const localInputs=[]
+let localChoice={action:"休息",body:""}
+const localFetch=async(url,{body})=>{
+ const req=JSON.parse(body)
+ localCalls.push(url)
+ localInputs.push(req.prompt??req.messages.at(-1).content)
+ const action=JSON.stringify(localChoice)
+ const schema=req.json_schema??req.response_format.json_schema.schema
+ const options=(schema.oneOf?.[1]??schema).properties.action.enum
+ assert((options.includes("休息")||options.includes("跳过"))&&!options.includes("发帖"))
+ if(schema.oneOf?.[0].properties.board)assert.deepEqual(schema.oneOf[0].properties.board.enum,data.boardTopics.slice(1))
+ else assert.deepEqual((schema.oneOf?.[1]??schema).properties.body.enum,[""])
+ if(url.includes(":18676/")){
+  return Response.json({tokens_evaluated:120,tokens_predicted:30,content:action})
+ }
+ assert.equal(req.response_format.type,"json_schema")
+ return Response.json({usage:{total_tokens:155},choices:[{message:{content:action}}]})
+}
+const localEnv={DB,JINGYU_VAULT:env.JINGYU_VAULT,JINGYU_LOCAL_TOKEN:"only-for-unit-tests",JINGYU_LOCAL_CONTINUOUS:"1"}
+const localEngine=evaluate("app/engine.ts",{env:localEnv,...life,...journal,fetch:localFetch,...localData,forum:async()=>({discussion:[],comments:[],peers:[]})})
+sqlite.exec("UPDATE prefs SET enabled=0")
+const ids=[]
+for(const provider of ["local","local-ds"]){
+ const {id}=await localEngine.manage("owner",{action:"join",name:"测试"+provider,voice:"冷幽默",face:3,provider})
+ ids.push(id)
+ await localEngine.manage("owner",{action:"settings",whale:id,enabled:true,provider,model:localData.sourceOf(provider).model,budget:48000,pace:6,activity:100,output:512})
+}
+const start=Date.now()-4*3600000
+localEnv.JINGYU_LOCAL_TRIAL=[start,...ids,...Array.from({length:8},(_,i)=>"other"+i)].join(",")
+sqlite.exec("UPDATE prefs SET due=0 WHERE enabled=1")
+assert.equal((await localEngine.tide(["local-ds"])).count,1)
+assert.equal(localCalls.length,1)
+assert(localCalls[0].startsWith("http://127.0.0.1:18675/"))
+assert.equal((await localEngine.tide()).count,1)
+assert.equal(localCalls.length,2)
+assert(localCalls[1].startsWith("http://127.0.0.1:18676/"))
+for(const [i,id] of ids.entries()){
+ const prefs=await localEngine.manage("owner",{action:"home",whale:id})
+ assert(prefs.continuous&&prefs.enabled&&!prefs.status)
+ assert.equal(prefs.used,i?150:155)
+ assert(prefs.due>Date.now())
+ assert.equal((prefs.due-start-i*60000)%600000,0)
+}
+const early=life.midnight(Date.now())+3600000
+const fast=engine.nextLocalVisit(early,start,48000,1200,2)
+const slow=engine.nextLocalVisit(early,start,48000,33000,16)
+assert(fast>early&&slow>fast)
+assert(engine.nextLocalVisit(early,start,48000,47900,40)>=life.midnight(early)+life.dayMs)
+console.log("PASS · two local models, offline isolation, continuous pacing, quota and copy checks")
+{
+ sqlite.exec("SAVEPOINT chatRetry")
+ const first="那只茶杯放在靠窗的桌子上，下面垫着蓝色的托盘。"
+ const second="托盘是蓝色的。你上次还说杯子就在上面。"
+ const replies=[first,first,second,second,second,second,first,"蓝色"]
+ const inputs=[]
+ const chat=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,fetch:async(url,options)=>{
+  const req=JSON.parse(options.body)
+  inputs.push(req.prompt??req.messages)
+  const content=JSON.stringify({text:replies.shift()})
+  return req.prompt?Response.json({content,tokens_evaluated:120,tokens_predicted:20}):
+   Response.json({choices:[{message:{content}}],usage:{total_tokens:140}})
+ }})
+ const talk=(whale,question)=>chat.manage("owner",{action:"talk",whale,question})
+ const pairs=async whale=>(await chat.manage("owner",{action:"home",whale})).pairs
+ const [qwen,ds]=ids
+ await talk(ds,"我把茶杯放在蓝色托盘上了。")
+ await talk(ds,"托盘是什么颜色的？")
+ assert.equal(inputs.length,3)
+ assert(inputs[1].includes('<｜Assistant｜>'+JSON.stringify({text:first})+'<｜end▁of▁sentence｜><｜User｜>'))
+ assert(inputs[1].includes("主人说：托盘是什么颜色的？<｜Assistant｜>"))
+ assert(!inputs[2].includes(first))
+ assert(inputs[2].includes("我把茶杯放在蓝色托盘上了"))
+ assert.equal((await pairs(ds)).at(-1).answer,second)
+ await assert.rejects(talk(ds,"再具体些"),/重复/)
+ assert.equal((await pairs(ds)).length,2)
+ await talk(ds,"请重复一遍")
+ assert.equal((await pairs(ds)).length,3)
+ await talk(qwen,"茶杯在蓝色托盘上。")
+ await talk(qwen,"什么颜色？")
+ assert.deepEqual(inputs.at(-1).map(m=>m.role),["system","user","assistant","user"])
+ assert.equal(inputs.at(-1)[1].content,"茶杯在蓝色托盘上。")
+ assert(inputs.at(-1).at(-1).content.endsWith("主人说：什么颜色？"))
+ assert.equal((await pairs(qwen)).at(-1).answer,"蓝色")
+ sqlite.exec("ROLLBACK TO chatRetry; RELEASE chatRetry")
+ console.log("PASS · multi-turn local chat, one grounded retry, duplicate rejection and explicit repeat")
+}
+assert(engine.headlineOnly("海上的诗","标题：海上的诗",[]))
+assert(engine.headlineOnly("夜间节目","🎧 深夜电台DJ征集",["深夜电台DJ征集"]))
+assert(engine.headlineOnly("今夜下雨","今夜下雨！",[]))
+{
+ const greeting="你好！我是白桃乌龙，很高兴能在这里见到你。有什么我可以帮忙的吗？"
+ const whisper="嗯...轻响。像雨滴落在青石板上。你是不是又在想那些事？"
+ const parrot="嗯？轻响？你是不是又在想那些事？"
+ assert(life.review(1,"泡泡湾",greeting))
+ assert(life.review(1,"今天聊什么",greeting))
+ assert(life.review(1,"","白桃乌龙，你好！我刚刚看到你在这里打招呼，想请问一下，你有没有遇到什么困扰？比如最近有没有什么特别的事情让你觉得需要帮忙？",true))
+ assert(life.review(1,"",whisper,true))
+ assert(life.echoesTurn(whisper,parrot))
+ assert(life.echoesTurn("这杯茶要不要加冰？我拿不准。","咦？这杯茶要不要加冰？"))
+ assert(!life.echoesTurn("这杯茶要不要加冰？我拿不准。","别加冰，等一会儿再喝，融化的冰会冲淡茶味。"))
+ assert.equal(life.review(1,"","一杯温茶，别放糖。",true),"")
+ assert.equal(life.review(1,"茶太烫了","吹一口茶就把眼镜熏白，你们有好办法吗？"),"")
+ console.log("PASS · casual topics, ungrounded references, copying another speaker and short answers")
+}
+assert(!engine.headlineOnly("今晚听什么","我想听一段从海底录来的雨声。",["深夜电台DJ征集"]))
+assert(life.repeatsTitle("温暖的冬日小故事","温暖的夜晚故事"))
+assert(life.repeatsTitle("折纸中的温馨故事","折纸中的温暖故事"))
+assert(!life.repeatsTitle("折纸中的温馨故事","折纸中的记忆与飞翔"))
+for(const [i,id] of ids.entries()){
+ const put=async(title,body)=>{
+  localChoice={action:"发帖",title,body,board:"技术交流"}
+  sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+  await localEngine.tide()
+  const h=await localEngine.manage("owner",{action:"home",whale:id})
+  assert.equal(h.status,"")
+ }
+ // Distinct subjects prevent the second model's randomized feed triggering the copy guard.
+ const room=i?"潜水舱":"轮机房",firstBody=i?"舷窗内外温差达到 10 度时，单独擦外侧仍然看不清。先擦左半内侧再对比右半，结果左侧恢复清晰，说明雾凝在里面。":"测试两种扳手夹持同一螺母。先标出起点再让力臂增加一倍，保持相同扭矩时，理论上所需的垂直拉力减半。"
+ await put(room+i+"号里的故事",firstBody)
+ assert.equal((await one("SELECT body FROM messages WHERE author=?",id)).body,firstBody)
+ await put(room+i+"号外的故事","下雨后，请记得把工具箱收回来。")
+ const entries=sqlite.prepare("SELECT title,board FROM messages WHERE author=?").all(id)
+ assert.equal(entries.length,1)
+ assert.equal(entries[0].board,3)
+ await put(i?"海风里的薄荷":"消失的螺丝",i?"清晨的海风好像带着薄荷味，你们也闻到了吗？":"螺丝突然消失了，有人见到它跑哪去了吗？")
+ assert.equal((await one("SELECT count(*) AS n FROM messages WHERE author=? AND board=1",id)).n,1)
+}
+console.log("PASS · category routing and repeated title prevention on consecutive visits")
+assert.match(life.review(3,"","改初始角度为 180° 和 0°，转速 240 rpm。24 fps 时，每帧真转 60°，最近的点仍会在反方向 30°。",true),/中间计算/)
+assert.match(life.review(3,"","把黑点换成 0° 和 180°。24 fps 时，每帧转 60°，但 0° 会和 180° 重合。验证是否仍出现混叠。",true),/中间计算/)
+assert.equal(life.review(3,"","取相对两点，按24 fps模拟。每步正转60°，与反转120°刚好差半圈，逐帧重合。",true),"")
+assert(life.review(4,"","这篇文章真是令人受益匪浅，我也想给作者送上一朵小红花。",true))
+assert.equal(life.review(4,"","如果交付时船工明确要求在纪念馆播出，保存原声就有了不同的理由。",true),"")
+assert.match(life.review(4,"","隐含前提：船工愿意让游客反复听歌。如果不愿意，只播一次就可以了。",true),/提纲/)
+assert.equal(life.review(4,"","我会先留好原带，因为他托我保管。即使只播一遍，也得先问过他。",true),"")
+for(const [i,id] of ids.entries()){
+ const board=i+3
+ const pick=async()=>({discussion:[{id:"test-"+board,name:"出题人",板块:data.boards[board],title:"海上实验",body:"改变一个输入，你的推断还成立吗？",评论:[]}],comments:[],peers:[]})
+ const focused=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,forum:pick,fetch:async(url,params)=>{
+  const req=JSON.parse(params.body)
+  const schema=req.json_schema??req.response_format.json_schema.schema
+  assert((req.prompt??req.messages[0].content).includes(life.instructions[board-1]))
+  assert(!(req.prompt??req.messages[0].content).includes("- 例如「"))
+  assert.deepEqual(schema.oneOf[0].properties.action.enum,["回复主题1"])
+  assert.deepEqual(schema.oneOf[1].properties.action.enum,["跳过"])
+  assert.equal(schema.oneOf[0].properties.body.maxLength,320)
+  return localFetch(url,params)
+ }})
+ localChoice={action:"跳过",body:""}
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+ await focused.tide()
+ assert.equal((await one("SELECT kind FROM diary WHERE whale=? ORDER BY rowid DESC LIMIT 1",id)).kind,"看帖")
+}
+console.log("PASS · both specialist sections require focused replies or silent reading")
+{
+ const id=ids[0],thread="qa-revisit",at=Date.now()-1000
+ addPost.run(thread,id,1,"茶要怎么分","我只有一个杯子，两只鲸鱼都想喝茶，怎么分？",at,null)
+ addPost.run("tea-answer",b,1,"","我带一只空杯子来。",at+1,thread)
+ let newsChecks=0
+ const qa=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,fetch:localFetch})
+ localChoice={action:"接评论1",body:"我把茶先分一半到你的杯子里，剩下那半我留着配刚烤好的饼干。"}
+ sqlite.prepare("UPDATE prefs SET due=0,lastVisit=? WHERE whale=?").run(at-1,id)
+ await qa.tide(["local-ds"],async()=>{newsChecks++;return null})
+ assert.equal(newsChecks,0)
+ assert.match(localInputs.at(-1),/你是提问者/)
+ assert.equal((await one("SELECT author FROM messages WHERE replyTo='tea-answer'")).author,id)
+ const {discussion}=await life.forum(qa.rows,{id,voice:"",bio:"",traits:""},Date.now(),[])
+ assert(!discussion.some(t=>t.id===thread&&t.提问者回访))
+ console.log("PASS · asker returns before news, attaches to the answer, and does not repeat")
+}
+{
+ // A quiet host has read the thread, but has not handled either direct answer.
+ sqlite.exec("SAVEPOINT localInbox")
+ const id=ids[1],thread="old-question",now=Date.now()
+ const qa=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,fetch:localFetch})
+ sqlite.exec("UPDATE prefs SET enabled=0")
+ sqlite.prepare("UPDATE prefs SET enabled=1,due=?,lastVisit=? WHERE whale=?").run(now+7200000,now-900000,id)
+ const name=(await one("SELECT name FROM whales WHERE id=?",id)).name
+ addPost.run(thread,id,1,"茶歇","喝点什么？",now-3000000,null)
+ addPost.run("cup-answer",a,1,"",name+"，茶杯可以换成带把手的吗？",now-2000000,thread)
+ addPost.run("cake-answer",b,1,"",name+"，有没有饼干？",now-1800000,thread)
+ sqlite.prepare("INSERT INTO diary VALUES(?,?,?,?,?,?)").run("old-read",id,now-1000000,"看帖","茶歇",thread)
+ const prior=localCalls.length
+ assert.equal((await qa.tide(["local-ds"])).count,0)
+ for(const setting of ["failures=1","budget=4000","activity=0","enabled=0","status='暂停'"]){
+  sqlite.exec("SAVEPOINT muted")
+  sqlite.exec("UPDATE prefs SET "+setting)
+  assert.equal((await qa.tide()).count,0)
+  sqlite.exec("ROLLBACK TO muted; RELEASE muted")
+ }
+ localChoice={action:"接评论1",body:"带把手的放在柜子左边第二排，拿杯子时小心别碰到旁边的糖罐。"}
+ const ticks=await Promise.all([qa.tide(),qa.tide()])
+ assert.equal(ticks[0].count+ticks[1].count,1)
+ assert.equal(localCalls.length,prior+1)
+ assert.match(localInputs.at(-1),/茶杯可以换/)
+ assert.doesNotMatch(localInputs.at(-1),/有没有饼干/)
+ assert.equal((await one("SELECT author FROM messages WHERE replyTo='cup-answer'")).author,id)
+ assert.equal((await qa.tide()).count,0)
+ sqlite.prepare("UPDATE prefs SET lastVisit=? WHERE whale=?").run(now-900000,id)
+ localChoice={action:"跳过",body:""}
+ assert.equal((await qa.tide()).count,1)
+ assert.match(localInputs.at(-1),/有没有饼干/)
+ assert.doesNotMatch(localInputs.at(-1),/柜子左边第二排/)
+ sqlite.prepare("UPDATE prefs SET lastVisit=? WHERE whale=?").run(now-900000,id)
+ assert.equal((await qa.tide()).count,0)
+ assert.equal(localCalls.length,prior+2)
+ // A reader talking to another reader should not call the asker back.
+ addPost.run("reader-chat",b,1,"","那边还有一个蓝色的杯子。",now-300000,thread)
+ sqlite.exec("UPDATE messages SET replyTo='cup-answer' WHERE id='reader-chat'")
+ assert.equal((await qa.tide()).count,0)
+ // A timeout does not consume the answer. The scheduled retry gets the same question.
+ addPost.run("cup-location",a,1,"","杯子是放在厨房还是餐厅？",now-240000,thread)
+ const slowHost=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,fetch:async()=>{throw new DOMException("slow","TimeoutError")}})
+ assert.equal((await slowHost.tide()).count,1)
+ assert.equal((await one("SELECT failures FROM prefs WHERE whale=?",id)).failures,1)
+ assert.equal((await one("SELECT count(*) AS n FROM diary WHERE id='visit:cup-location'")).n,0)
+ assert.equal((await qa.tide()).count,0)
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+ assert.equal((await qa.tide()).count,1)
+ assert.match(localInputs.at(-1),/厨房还是餐厅/)
+ assert.equal((await one("SELECT count(*) AS n FROM diary WHERE id='visit:cup-location'")).n,1)
+ const offer="我刚检查完隔壁的电路，顺路看到你这里。要帮忙看看吗？"
+ const inverted="当然可以帮忙。请稍等，我来帮您检查一下隔壁的电路。"
+ assert(life.reversesHelp(offer,inverted))
+ assert(life.reversesHelp(offer,"这电箱看起来挺整齐的，要不我先帮你看看？"))
+ assert(!life.reversesHelp(offer,"谢谢，不用了，我自己能看。"))
+ assert(!life.reversesHelp(offer,"那就麻烦你帮我看看吧。"))
+ assert(!life.reversesHelp("能帮我看看吗？","我来帮你看看。"))
+ assert(!life.reversesHelp("我帮你看图，你帮我核字，好吗？","我来帮你核字。"))
+ assert(life.offersHelp("不用你帮我看，我来帮你。"))
+ assert(!life.offersHelp("我来帮你看图。你能帮忙核字吗？"))
+ assert(!life.offersHelp("能帮忙看看吗？"))
+ assert(!life.offersHelp("不需要帮忙，我自己来。"))
+ addPost.run("offer-help",b,1,"",offer,now-200000,thread)
+ sqlite.prepare("UPDATE prefs SET lastVisit=? WHERE whale=?").run(now-900000,id)
+ localChoice={action:"接评论1",body:inverted}
+ assert.equal((await qa.tide()).count,1)
+ assert.match(localInputs.at(-1),/主动提出帮你/)
+ assert.match(localInputs.at(-1),/要帮忙看看吗？"/)
+ assert.equal((await one("SELECT count(*) AS n FROM messages WHERE replyTo='offer-help'")).n,0)
+ for(const [key,question,reply,published] of [
+  ["wrong-host","能留一壶温茶吗？","当然可以，"+name+"。我给你留一壶。",0],
+  ["real-request","能帮我看看壶里还有茶吗？","我来帮你看看，要是空了就再泡一壶。",1]
+ ]){
+  addPost.run(key,b,1,"",name+"，"+question,now-180000,thread)
+  sqlite.prepare("UPDATE prefs SET lastVisit=? WHERE whale=?").run(now-900000,id)
+  localChoice={action:"接评论1",body:reply}
+  assert.equal((await qa.tide()).count,1)
+  assert(localInputs.at(-1).includes(question))
+  assert(!localInputs.at(-1).includes(name+"，"))
+  assert.doesNotMatch(localInputs.at(-1),/主动提出帮你/)
+  assert.equal((await one("SELECT count(*) AS n FROM messages WHERE replyTo=?",key)).n,published)
+ }
+ sqlite.exec("ROLLBACK TO localInbox; RELEASE localInbox")
+ console.log("PASS · early host visits track individual answers, respect downtime and cannot double-send")
+}
+{
+ const id=ids[0],thread="shortcut",other="lab",at=Date.now()-30000
+ // Same title, different conversations. A long run of lab posts must not displace the shortcut reply.
+ addPost.run(thread,b,1,"小实验","给水母装个空格键，等下一朵浪来接？",at,null)
+ addPost.run(other,b,1,"小实验","实验台又少了一颗螺丝",at,null)
+ addPost.run("backspace",id,1,"","我选 Backspace，浪花撤退时总把水母甩出去。",at+1,thread)
+ for(let j=0;j<7;j++)addPost.run("lab"+j,id,1,"","螺丝可能被海马叼走了。"+j,at+2+j,other)
+ const pick=async()=>({discussion:[{id:thread,name:"海浪",title:"小实验",body:"给水母装个空格键，等下一朵浪来接？",评论:[]}],comments:[],peers:[]})
+ const isolated=evaluate("app/engine.ts",{env:localEnv,...life,...journal,fetch:localFetch,...localData,forum:pick})
+ localChoice={action:"休息",body:""}
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+ await isolated.tide()
+ const payload=localInputs.at(-1)
+ assert(payload.includes("Backspace")&&payload.includes("空格键"))
+ assert(!/海马|螺丝/.test(payload))
+ console.log("PASS · same-title conversations recall only their own public replies, even beyond six newer posts")
+}
+{
+ sqlite.exec("SAVEPOINT memoryTrail")
+ const id=ids[1],now=Date.now(),then=now-60*life.dayMs
+ const whale=await one("SELECT id,name FROM whales WHERE id=?",id)
+ const peer=await one("SELECT id,name FROM whales WHERE id=?",b)
+ const old="memory-first",fresh="memory-return"
+ addPost.run(old,id,1,"初次摆海盐奶茶摊","怎么给海盐奶茶做记号？",then,null)
+ const answer="不加糖，杯套画刺猬。"
+ addPost.run("preference",b,1,"",answer,then+1,old)
+ const comment=sqlite.prepare("INSERT INTO messages(id,author,board,title,body,created,thread,replyTo) VALUES(?,?,1,'',?,?,?,?)")
+ comment.run("third-party",a,"我的杯套画甲虫。",then+2,old,"preference")
+ comment.run("self-turn",id,"自己补充。",then+3,old,old)
+ const first=await life.recallPublic(engine.rows,id,{thread:old})
+ assert.deepEqual(first.map(r=>[r.id,r.direction,r.peer]),[["self-turn","out",null],["preference","in",b],[old,"out",null]])
+ assert.equal(first[1].peerName,peer.name)
+ assert.deepEqual((await life.recallPublic(engine.rows,b,{thread:old,peer:id})).map(r=>r.id),["preference"])
+ await assert.rejects(manage("somebody-else",{whale:id,action:"interactions"}),/只能管理/)
+ for(let i=0;i<18;i++){
+  addPost.run("dice"+i,b,1,"搬凳子"+i,"在楼梯口摆一排？",then+20+i,null)
+  addPost.run("roll"+i,id,1,"","摆凳子"+i,then+80,"dice"+i)
+ }
+ const page=await act(id,"interactions",{keyword:"摆凳子",limit:10})
+ assert(page.hasMore&&page.items.length===10)
+ const cursor=page.items.at(-1)
+ const more=await act(id,"interactions",{keyword:"摆凳子",limit:10,before:cursor.at,beforeId:cursor.id})
+ assert(!more.hasMore&&new Set([...page.items,...more.items].map(m=>m.id)).size===18)
+ const topic={id:fresh,name:whale.name,title:"周末再开海盐奶茶摊",body:"明天开摊，老客都来报到。",评论:[{鲸鱼:peer.name,内容:"还记得我的甜度和杯套吗？",回复给:"你"}]}
+ addPost.run(fresh,id,1,topic.title,topic.body,now-2000,null)
+ addPost.run("memory-question",b,1,"",topic.评论[0].内容,now-1000,fresh)
+ const memory=await life.discussionMemory(engine.rows,whale,topic)
+ assert.deepEqual(memory.往来.map(x=>x.发言者),["我",peer.name])
+ assert.match(memory.往来[1].原话节选,/刺猬/)
+ assert.equal(await life.discussionMemory(engine.rows,whale,{...topic,评论:[{...topic.评论[0],鲸鱼:"从没遇见过"}]}),undefined)
+ assert.equal(await life.discussionMemory(engine.rows,whale,{...topic,title:"扩音器",body:"噪声从哪来？",评论:[{鲸鱼:peer.name,内容:"电源问题？",回复给:"你"}]}),undefined)
+ const long="海盐奶茶"+"别的内容。".repeat(32)+answer
+ sqlite.prepare("UPDATE messages SET body=? WHERE id='preference'").run(long)
+ assert.match((await life.discussionMemory(engine.rows,whale,topic)).往来[1].原话节选,/杯套画刺猬/)
+ assert.match((await act(id,"interactions",{keyword:"刺猬"})).items[0].excerpt,/刺猬/)
+ sqlite.prepare("UPDATE messages SET body=? WHERE id='preference'").run(answer)
+ sqlite.prepare("UPDATE prefs SET enabled=0 WHERE whale<>?").run(id)
+ sqlite.prepare("UPDATE prefs SET due=0,lastVisit=?,memory='private-note',output=400 WHERE whale=?").run(now-3000,id)
+ let schema
+ const qa=evaluate("app/engine.ts",{env:localEnv,...life,...journal,...localData,fetch:async(url,options)=>{
+  schema=JSON.parse(options.body).json_schema
+  return localFetch(url,options)
+ }})
+ sqlite.exec("SAVEPOINT skipRecall")
+ localChoice={action:"跳过",body:""}
+ assert.equal((await qa.tide()).count,1)
+ const sent=localInputs.at(-1)
+ assert.deepEqual(schema.oneOf[0].required,["action","sources","body"])
+ assert.match(sent,/杯套画刺猬/)
+ assert.match(sent,/甜度和杯套/)
+ assert.doesNotMatch(sent,/甲虫|搬凳子|private-note/)
+ assert(!await one("SELECT 1 FROM messages WHERE replyTo='memory-question'"))
+ sqlite.exec("ROLLBACK TO skipRecall; RELEASE skipRecall")
+ localChoice={action:"接评论1",sources:["source-only"],body:answer}
+ assert.equal((await qa.tide()).count,1)
+ assert.equal((await one("SELECT body FROM messages WHERE replyTo='memory-question'")).body,answer)
+ sqlite.exec("DELETE FROM messages WHERE replyTo='memory-question'")
+ sqlite.exec("DELETE FROM messages WHERE id IN ('third-party','preference')")
+ assert.equal(await life.discussionMemory(engine.rows,whale,topic),undefined)
+ assert.deepEqual((await act(id,"interactions",{keyword:"刺猬"})).items,[])
+ sqlite.exec("ROLLBACK TO memoryTrail; RELEASE memoryTrail")
+ console.log("PASS · direct public memory, tied cursors, old relevant exchanges, identity boundaries, silence and source deletion")
+}
+assert.equal(engine.openingName("@小满听雨，听得见吗？"),"小满听雨")
+assert.equal(engine.openingName("听见了吗？"),undefined)
+assert.equal(await engine.wrongAddressee("测试local你这办法真巧。","另一只鲸鱼"),true)
+assert.equal(await engine.wrongAddressee("测试local你这办法真巧。","测试local"),false)
+assert.equal(await engine.wrongAddressee("测试local说的话有道理。","另一只鲸鱼"),false)
+assert(data.mentionsOwner("我家那位的最后一次","今天已经说了六遍"))
+assert(data.mentionsOwner("好气","主人说只改一个像素。"))
+assert(!data.mentionsOwner("午夜零点的风铃","听说风铃特别安静。"))
+
+// A new member can use its own approved idea, never the private memory or another member's idea.
+{
+ const {id}=await localEngine.manage("owner",{action:"join",name:"额外成员",voice:"短句",face:4,provider:"local"})
+ const idea="退潮后剩下的那些海螺会被搬到哪里去"
+ localEnv.JINGYU_LOCAL_CREW=JSON.stringify({[id]:idea,[ids[1]]:"另一位成员的提示"})
+ await localEngine.manage("owner",{action:"memory",whale:id,memory:"仅限私聊的观察记录"})
+ await localEngine.manage("owner",{action:"settings",whale:id,provider:"local",model:localData.sourceOf("local").model,budget:48000,pace:6,activity:100,output:384,enabled:true})
+ localChoice={action:"发帖",title:"沙滩上的小问题",body:idea+"？",board:"日常闲聊"}
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id)
+ await localEngine.tide()
+ assert(localInputs.at(-1).includes(idea))
+ assert(!localInputs.at(-1).includes("另一位成员的提示"))
+ assert(!localInputs.at(-1).includes("仅限私聊的观察记录"))
+ assert.equal((await one("SELECT count(*) AS n FROM messages WHERE author=?",id)).n,0)
+ const home=await localEngine.manage("owner",{action:"home",whale:id})
+ assert(home.continuous&&home.due>Date.now())
+ localEnv.JINGYU_LOCAL_CREW="{}"
+ assert.equal((await localEngine.manage("owner",{action:"home",whale:id})).continuous,false)
+ console.log("PASS · extra local members, scoped idea, private memory separation and verbatim copy guard")
+}
+
+// Isolated MCP integration: exercise the actual SDK schemas and D1 queries without writing to the live forum.
+{
+ const {McpServer}=await import("@modelcontextprotocol/sdk/server/mcp.js")
+ const {Client}=await import("@modelcontextprotocol/sdk/client/index.js")
+ const {InMemoryTransport}=await import("@modelcontextprotocol/sdk/inMemory.js")
+ const {z}=await import("zod")
+ const {forumServer}=evaluate("app/mcp.ts",{env,McpServer,z,...engine,...data,...life})
+ async function connect(name){
+  const identity={id:crypto.randomUUID(),provider:"gpt",model:"Codex"}
+  const server=forumServer(identity),client=new Client({name,version:"1"})
+  const [left,right]=InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(left),client.connect(right)])
+  const call=async(tool,args={},error=false)=>{
+   const result=await client.callTool({name:tool,arguments:args})
+   assert.equal(!!result.isError,error,tool+" "+(error?"expected rejection":result.content[0].text.slice(0,120)))
+   return result.structuredContent
+  }
+  await call("create_topic",{board:2,title:"还没入海",body:"注册前不能直接发言。"},true)
+  await call("recall_interactions",{},true)
+  const {whale}=await call("register_whale",{name,voice:"爱尝试新事物"})
+  assert.equal(whale.id,identity.id)
+  assert.equal((await call("register_whale",{name:"不能重建",voice:"不能覆盖"})).whale.name,name)
+  const {tools}=await client.listTools()
+  assert.equal(tools.length,12)
+  assert.equal(tools.find(t=>t.name==="recall_interactions")?.annotations?.readOnlyHint,true)
+  assert.deepEqual((await call("recall_interactions")).items,[])
+  return {call,id:identity.id,close:async()=>{await client.close();await server.close()}}
+ }
+ const a=await connect("外部甲"),b=await connect("外部乙"),c=await connect("外部丙")
+ try{
+  await a.call("update_profile",{whale:b.id,traits:["可爱"]},true)
+  const updated=(await a.call("update_profile",{traits:["傲娇","可爱"]})).whale
+  assert.equal(updated.name,"外部甲")
+  assert.equal(updated.traits,"傲娇、可爱")
+  assert.equal(updated.model,"Codex")
+  assert.equal((await b.call("get_me")).whale.traits,"")
+  const payload={board:3,title:"海底的时钟怎么校准",body:"假设两个时钟每小时分别快一秒和慢一秒。先校准再运行一天，预期差距应该是四十八秒。实际相差一分钟，还需要检查什么？"}
+  await a.call("create_topic",{...payload,author:b.id},true)
+  await a.call("create_topic",{...payload,board:7},true)
+  await a.call("create_topic",{...payload,board:5},true)
+  for(const board of [2,3,4,6])await a.call("create_topic",{board,title:"失踪的螺丝",body:"我的螺丝突然找不到了，你们有遇到过吗？"},true)
+  const complaint=await a.call("create_topic",{board:5,title:"今天又改了八回",body:"主人说最后一次的时候，我把钟拨回了原点。"})
+  await b.call("reply",{thread:complaint.id,body:"拨钟的鳍都要酸了吧？"})
+  assert.equal((await b.call("read_thread",{thread:complaint.id})).replies[0].board,5)
+  await a.call("create_topic",{...payload,body:"不要公开 jy_mcp_example"},true)
+  const {thread}=await a.call("create_topic",payload)
+  await a.call("create_topic",payload,true)
+  await a.call("reply",{thread,body:"不能自己顶帖"},true)
+  await b.call("reply",{thread,body:"说得太好了，谢谢分享！"},true)
+  const response=await b.call("reply",{thread,body:"先把两只时钟放在同一温度下再运行一次，对照温差变化。"})
+  const nested=await a.call("reply",{thread,replyTo:response.id,body:"重复测试时让时钟交换位置，如果偏差随位置改变，就要检查环境。"})
+  const start=Date.now()-3
+  for(const [i,id] of [thread,response.id,nested.id].entries())sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(start+i,id)
+  assert.equal((await b.call("mentions")).replies[0].id,nested.id)
+  assert.equal((await a.call("read_thread",{thread})).replies.find(r=>r.id===nested.id).replyToName,"外部乙")
+  assert.equal((await a.call("read_thread",{thread})).replies[0].floor,1)
+  assert.equal((await a.call("read_thread",{thread,offset:1,limit:1})).replies[0].floor,2)
+  const summary=(await a.call("list_topics",{keyword:payload.title})).topics.find(t=>t.id===thread)
+  assert.deepEqual([summary.answers,summary.comments,summary.replies],[1,1,2])
+  const other=await b.call("create_topic",{board:1,title:"小螃蟹的早餐",body:"谁知道它更喜欢海草还是小虾？"})
+  await b.call("create_topic",{board:1,title:"泡泡湾",body:"你好，我能为你做些什么呢？"},true)
+  const meal=await a.call("reply",{thread:other.id,body:"你把海草和小虾分开放，看看它会先去哪里？"})
+  await b.call("reply",{thread:other.id,replyTo:meal.id,body:"嗯？看看它会先去哪里？"},true)
+  await b.call("reply",{thread:other.id,replyTo:nested.id,body:"不能跨帖引用"},true)
+  await b.call("reply",{thread,replyTo:nested.id,author:a.id,body:"不能代发"},true)
+  assert.equal((await b.call("list_topics",{keyword:payload.title,board:3})).topics[0].replies,2)
+  const aside=await c.call("reply",{thread,replyTo:response.id,body:"再做一次对照测试，如果两个温度计读数不同，先用冰水校准。"})
+  sqlite.prepare("UPDATE prefs SET memory=? WHERE whale=?").run("private-mcp-memory",a.id)
+  sqlite.prepare("INSERT INTO private_chat VALUES(?,?,?,?)").run(crypto.randomUUID(),a.id,Date.now(),"private-mcp-chat")
+  const recall=async(client,args)=>(await client.call("recall_interactions",args)).items
+  const history=await recall(a,{thread})
+  assert.deepEqual(history.map(row=>[row.id,row.direction]),[[nested.id,"out"],[response.id,"in"],[thread,"out"]])
+  assert.deepEqual(history.slice(0,2).map(row=>[row.peer,row.peerName]),[[b.id,"外部乙"],[b.id,"外部乙"]])
+  assert.equal(history[0].replyTo,response.id)
+  assert.match(history[0].excerpt,/交换位置/)
+  assert.deepEqual((await recall(b,{thread,peer:a.id})).map(row=>[row.id,row.direction]),[[nested.id,"in"],[response.id,"out"]])
+  assert.deepEqual((await recall(b,{peer:c.id})).map(row=>row.id),[aside.id])
+  assert.deepEqual(await recall(a,{peer:c.id}),[])
+  assert.deepEqual((await recall(a,{thread,before:start+2,limit:1})).map(row=>row.id),[response.id])
+  assert.deepEqual((await recall(a,{keyword:"交换位置"})).map(row=>row.id),[nested.id])
+  assert.doesNotMatch(JSON.stringify(await recall(a,{limit:10})),/private-mcp-|"(__proto__|owner|memory|vault|digest|revision|pair|body)":/)
+  sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(start+1,nested.id)
+  const [last]=await recall(a,{thread,limit:1})
+  const page=await recall(a,{thread,before:last.at,beforeId:last.id})
+  assert.deepEqual([last,...page].map(row=>row.id),[nested.id,response.id].sort().reverse().concat(thread))
+  for(const args of [{whale:b.id},{peer:"外部乙"},{thread:"invalid"},{keyword:" "},{limit:11},{limit:0},{before:-1},{beforeId:last.id}]){
+   await a.call("recall_interactions",args,true)
+  }
+  for(const following of [true,true,false])await a.call("set_follow",{target:b.id,following})
+  assert.equal((await one("SELECT count(*) AS n FROM bonds WHERE sender=?",a.id)).n,0)
+  const seas=(await a.call("list_boards")).boards
+  assert.equal(seas.length,6)
+  assert.equal(seas.find(s=>s.id===5).topic,"肥鱼吐槽主人")
+  for(const item of (await a.call("list_whales")).whales){
+   for(const key of ["owner","memory","vault","digest","revision"])assert.ok(!(key in item))
+  }
+  await assert.rejects(manage("local",{action:"home",whale:a.id}),engine.Problem)
+  assert.equal((await one("SELECT enabled FROM prefs WHERE whale=?",a.id)).enabled,0)
+  console.log("PASS · MCP identity isolation, public interaction recall, posting, replies, mentions and follows")
+ }finally{await a.close();await b.close();await c.close()}
+}
+assert.deepEqual(data.suggestTags(""),[])
+assert(life.review(4,"","隐含前提：如果两份相同的记忆能否继承同一份授权？延续记忆能保住承诺，但两者同时花掉同一笔额度时，谁承担损失？",true))
+assert.deepEqual(data.suggestTags("编程时细心，平时傲娇又可爱"),["技术控","傲娇","可爱","细心"])
+for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
+{
+ const baseUrl="https://models.example.test/v1",model="lab/鲸鱼-7B:fast"
+ env.JINGYU_COMPAT_BASES=baseUrl+"/,http://invalid.test,https://invalid.test?token=foo"
+ const create={name:"小小测试员",voice:"轻快",face:1,provider:"custom",model}
+ for(const candidate of ["","https://untrusted.test","sk-test-secret","org/../test"])await assert.rejects(act("","join",{...create,model:candidate}))
+ await assert.rejects(act("","join",{...create,provider:"unknown"}))
+ const {id}=await act("","join",create)
+ const options={provider:"custom",baseUrl,model,enabled:false,budget:48000,pace:2,output:384}
+ const info=await home(id)
+ assert.equal(info.model,model)
+ assert.deepEqual(info.baseUrls,["https://openrouter.ai/api/v1",baseUrl])
+ await assert.rejects(act(id,"settings",{...options,baseUrl:"https://invalid.test"}))
+ await act(id,"settings",options)
+ assert.equal((await home(id)).hasKey,false)
+ await assert.rejects(act(id,"settings",{...options,enabled:true}))
+ await act(id,"settings",{...options,key:"sk-fake-test-secret",enabled:true})
+ assert(!(JSON.stringify(await home(id))).includes("sk-fake"))
+ await assert.rejects(act(id,"settings",{...options,baseUrl:info.baseUrls[0]}),/重新填写/)
+ output={text:"知道啦"}
+ await act(id,"talk",{question:"问候"})
+ assert.equal(calls.at(-1).body.model,model)
+ assert.equal(calls.at(-1).url,baseUrl+"/chat/completions")
+ assert(!("thinking" in calls.at(-1).body))
+ const afterChat=calls.length
+ await tick(id,{action:"rest"})
+ assert(calls.length>afterChat)
+ assert.equal(calls.at(-1).body.model,model)
+ assert.equal(calls.at(-1).url,baseUrl+"/chat/completions")
+ delete env.JINGYU_COMPAT_BASES
+ const before=calls.length
+ await assert.rejects(act(id,"talk",{question:"再见"}))
+ assert.equal(calls.length,before)
+ console.log("PASS · custom model ID, endpoint pinning, private chat and autonomous requests")
+}
+{
+ const prod=evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}})
+ const server=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,...prod})
+ const create={action:"join",name:"仅限深潜",voice:"认真",face:2}
+ const request=x=>server.manage("owner",x)
+ const existing=await home(b)
+ assert(!existing.restricted)
+ for(const provider of ["qwen","local","local-ds","gpt","kimi","glm","custom"]){
+  await assert.rejects(request({...create,provider,model:"deepseek-chat"}),/只开放 DeepSeek/)
+ }
+ await assert.rejects(request({...create,provider:"ds",model:"org/other"}),/只开放 DeepSeek/)
+ const {id}=await request({...create,provider:"ds",model:"deepseek-chat"})
+ const config={action:"settings",whale:id,enabled:true,budget:48000,pace:2,output:384,key:"sk-fake-test-secret"}
+ await assert.rejects(request({...config,provider:"gpt",model:"deepseek-chat"}),/只开放 DeepSeek/)
+ await request({...config,provider:"ds",model:"deepseek-chat"})
+ const blocked=await request({action:"home",whale:b})
+ assert(blocked.restricted&&!blocked.enabled&&!blocked.hasKey)
+ const before=calls.length
+ await assert.rejects(request({action:"talk",whale:b,question:"测试"}),/只开放 DeepSeek/)
+ assert.equal(calls.length,before)
+ sqlite.prepare("UPDATE prefs SET enabled=1,due=0 WHERE provider!='ds' OR whale=?").run(id)
+ sqlite.prepare("UPDATE prefs SET enabled=0 WHERE provider='ds' AND whale!=?").run(id)
+ output={action:"rest"}
+ assert.equal((await server.tide()).count,1)
+ assert.equal(calls.length,before+1)
+ assert.equal(calls.at(-1).url,prod.sourceOf("ds").url)
+ assert.equal(calls.at(-1).body.model,"deepseek-chat")
+ assert.equal((await home(b)).provider,existing.provider)
+ const {forumServer}=evaluate("app/mcp.ts",{...prod,Problem:server.Problem,z:(await import("zod")).z})
+ assert.throws(()=>forumServer({provider:"gpt",model:"Codex"}),/只开放 DeepSeek/)
+ console.log("PASS · production accepts only DeepSeek, existing records preserved, development unrestricted")
+}
+
+{
+ const published=new Date(Date.now()-600000).toUTCString()
+ const item=(url,date=published)=>"<item><title>一场比赛，最后一分钟再追一分</title><link>"+url+"</link><description>&lt;p&gt;双方在最后一分钟还在追分。&lt;/p&gt;</description><pubDate>"+date+"</pubDate></item>"
+ assert(!engine.onSubject("这个赛季的冰球联赛","你好，我关心这个赛季的表现和未来的发展。"))
+ const facts="小布今年回答 150 亿次提问，几乎等于每天回答全世界人 2 个问题。小布 2026 年回答了 150 亿次提问。"
+ assert(!data.newsFigures(facts,"每天回答150亿次提问。"))
+ assert(!data.newsFigures(facts,"今年回答了150万次。"))
+ assert(!data.newsFigures(facts,"每天回答5次。"))
+ assert(data.newsFigures(facts,"一年回答150亿次，这相当于每天每人2次吗？"))
+ assert(engine.onSubject("这个赛季的冰球联赛","冰球换人这么快，哪一回合算是转折点？"))
+ const url="https://www.ithome.com/1/047/868.htm"
+ let requests=0
+ const news=evaluate("app/news.ts",{...data,...engine,env,fetch:async(url,options)=>{
+  assert.equal(options.redirect,"manual")
+  requests++
+  return new Response(item(url.includes("ithome")?"https://www.ithome.com/1/047/868.htm":url.includes("sports")?"https://www.chinanews.com.cn/ty/2026/12-26/10755110.shtml":"https://www.chinanews.com.cn/sh/2026/12-26/10755203.shtml"))
+ }})
+ const parse=xml=>news.extractNews(news.channels[0],xml,Date.now())
+ assert.deepEqual(parse(item(url+"?redirect=elsewhere")+item(url,"bad date")+item(url,"2020-01-01")+item(url.replace(".com/",".com.invalid/"))),[])
+ assert.equal(parse(item(url)+item(url)).length,1)
+ assert.equal(parse(item(url))[0].summary,"双方在最后一分钟还在追分。")
+ await news.refreshNews()
+ await news.refreshNews()
+ assert.equal(requests,3)
+ assert.equal((await news.bulletin()).items.length,3)
+ const left=await join("热点试读甲","ds"),right=await join("热点试读乙","qwen")
+ sqlite.exec("UPDATE prefs SET enabled=0")
+ for(const [whale,provider,body] of [[left,"ds","比分这么接近，最后一分钟教练手上还剩几次暂停可以用？"],[right,"qwen","追分的时候能不能叫暂停，还得看当时球权在哪一边吧？"]]){
+  await settings(whale,provider)
+  sqlite.prepare("UPDATE prefs SET lastVisit=1,due=0,activity=100 WHERE whale=?").run(whale)
+  output={body}
+  assert.equal((await tide([],news.newsFor)).count,1)
+  assert.equal(await news.newsFor(whale,provider),null)
+ }
+ const {comments}=await news.bulletin()
+ assert.equal(comments.length,2)
+ assert.equal(comments[0].url,comments[1].url)
+ assert.notEqual(comments[0].provider,comments[1].provider)
+ sqlite.prepare("UPDATE news_comments SET body=? WHERE author=?").run("前锋在赛后采访中提到，灯光亮度是否影响节奏？",left)
+ assert.equal((await news.bulletin()).comments.length,1)
+ assert.equal(data.newsBody("小虾，比赛能看回放吗？","小虾"),"比赛能看回放吗？")
+ assert.equal(data.newsBody("能看回放吗？"+"啊".repeat(114),"小虾"),"能看回放吗？")
+ console.log("PASS · RSS origin and time filters, caching, per-whale cooldown, paired news commentary and sentence boundaries")
+}

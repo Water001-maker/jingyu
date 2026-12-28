@@ -1,4 +1,5 @@
 import vinext from "vinext";
+import { localTide, readLocalTide } from "./scripts/vite/local-tide.mjs";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
@@ -39,12 +40,20 @@ const localBindingConfig = {
 
 export default defineConfig(async ({ command }) => {
   configureToolEnvironment(process.cwd());
+  const tide = command === "serve" && !managedLinux ? readLocalTide(process.cwd()) : null;
 
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    // RSC hot updates also request the bare guide path, without its ?raw query.
+    assetsInclude: ["**/docs/jingyu.md"],
+    define: { __JINGYU_LOCAL_QWEN__: JSON.stringify(!!tide?.modelDir), __JINGYU_LOCAL_DS__: JSON.stringify(!!tide?.modelDir && !!tide.deepseek) },
     server: {
+      fs: {
+        // Retain Vite's defaults and exclude local Worker bindings, state and agent tokens.
+        deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.dev.vars*", "**/.sites-runtime/**", "**/.wrangler/**"],
+      },
       ...(managedLinux
         ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] }
         : {}),
@@ -54,6 +63,7 @@ export default defineConfig(async ({ command }) => {
     },
     plugins: [
       vinext(),
+      ...(tide ? [localTide(tide)] : []),
       sites({ mockAuth: !managedLinux }),
       connectorPreview(),
       cloudflare({

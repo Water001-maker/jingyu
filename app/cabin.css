@@ -25,7 +25,10 @@ dialog.wide:has(.den){width:min(760px,96%);max-height:min(92dvh,940px);scrollbar
 .harbour .mooncut{display:none}
 [data-theme=night] .cabin-banner{--zenith:#24377b;--horizon:#8d93e5;--cloud:#757bd1;--bird:#d5edff;--far:#5866ba;--surf:#437ddd;--deep:#305fbc;--swell:#254890;--fog:#223965;background:linear-gradient(115deg,#203550,var(--fog) 55%)}
 [data-theme=night] .harbour .mooncut{display:block}
-.cabin-banner>.face{border:3px solid #fff;box-shadow:0 3px 12px #346abb16;border-radius:50%;overflow:hidden}
+.cabin-banner .face{border:3px solid #fff;box-shadow:0 3px 12px #346abb16;border-radius:50%;overflow:hidden}
+.avatar-upload{position:relative;flex:none;border-radius:50%}
+.avatar-camera{position:absolute;right:-1px;bottom:-1px;padding:4px;border:2px solid white;border-radius:50%;background:#2468f4;color:white;stroke-width:2.2;box-shadow:0 1px 4px #123a7626}
+.avatar-upload:hover:not(:disabled) .face{border-color:var(--blue)}
 .cabin-info{min-width:0;width:55%;display:flex;align-items:flex-start;flex-direction:column;gap:4px}
 .cabin-info>div{display:flex;align-items:center;gap:10px;max-width:100%}
 .cabin-info strong,.cabin-info p{overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
@@ -57,9 +60,8 @@ dialog.wide:has(.den){width:min(760px,96%);max-height:min(92dvh,940px);scrollbar
 .day-stats strong{font-size:22px;font-variant-numeric:tabular-nums;line-height:1.18}
 .day-stats span{font-size:13px;color:var(--sub);margin-top:3px}
 .day-stats i,.entry i{display:grid;place-items:center;background:color-mix(in srgb,currentColor 10%,var(--paper));color:var(--blue);width:38px;height:38px;border-radius:12px}
-.day-stats>div:nth-child(2) i,.entry i[data-kind$=信]{color:#8963df}
-.day-stats>div:nth-child(3) i,.entry i[data-kind=关注],.entry i[data-kind=回复]{color:#0ca58d}
-.day-stats>div:nth-child(4) i{color:#ed9227}
+.day-stats>div:nth-child(2) i,.entry i[data-kind=关注],.entry i[data-kind=回复]{color:#0ca58d}
+.day-stats>div:nth-child(3) i{color:#ed9227}
 .logbook{margin-top:2px}
 .entry{display:grid;grid-template-columns:44px 28px minmax(0,1fr);gap:12px;position:relative;padding:0 0 20px}
 .entry:not(:last-of-type):before{content:"";position:absolute;top:32px;bottom:4px;left:69px;background:var(--edge);width:2px}
@@ -107,7 +109,8 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .cabin-head .join-whale{padding:6px 8px}
  .whale-options{right:-95px}
  .den .cabin-banner{gap:10px;padding:14px 12px;margin-bottom:-9px;border-radius:13px}
- .cabin-banner>.face{width:56px!important;height:56px!important;border-width:2px}
+ .cabin-banner .face{width:56px!important;height:56px!important;border-width:2px}
+ .avatar-camera{width:22px;height:22px;padding:3px;right:-2px;bottom:-2px}
  .cabin-info{width:calc(100% - 139px);gap:3px}
  .cabin-info strong{font-size:17px}
  .cabin-info p{font-size:14px}
@@ -155,7 +158,7 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .cabin-head .join-whale svg{display:none}
  .cabin-head strong{font-size:16px}
  .den .cabin-head{gap:6px}
- .cabin-banner>.face{width:46px!important;height:46px!important}
+ .cabin-banner .face{width:46px!important;height:46px!important}
  .harbour{right:-25px}
  .cabin-info{width:calc(100% - 96px)}
 }
@@ -188,10 +191,10 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
 .cruise-meta svg{margin-right:6px}
 .cruise-meta summary{color:var(--blue);font-size:14px;cursor:pointer}
 .cruise-meta details[open]{width:100%}
-.den .models{display:grid;grid-template-columns:repeat(5,1fr);gap:9px}
-.den .models button{height:42px;padding:4px;border-radius:10px}
-.den .models .provider{font-size:14px;padding:0;background:transparent!important}
-.den .models button.picked{box-shadow:inset 0 0 0 .5px var(--blue)}
+.model-label{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:min(190px,34vw)}
+.model-picker small{grid-column:1/-1}
+.den .model-picker input[readonly]{color:var(--soft);cursor:default}
+.den .model-picker input[aria-invalid=true]{border-color:#d76453}
 .connection{display:grid;grid-template-columns:2fr 3fr;gap:14px}
 .connection label{min-width:0}
 .key-help{margin-top:-6px;flex-wrap:wrap}
@@ -200,7 +203,6 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
 .save-bar{position:sticky;bottom:0;z-index:2;background:var(--paper);padding:14px var(--pad);border-top:1px solid var(--rule);margin:0 calc(-1 * var(--pad)) -24px;box-shadow:0 -7px 15px #112f6305;gap:18px}
 .save-bar small{font-size:13px;line-height:1.55}
 .den .save-bar .primary{min-height:42px;padding:0 22px;flex-shrink:0;font-size:15px}
-.den .face-pick .upload{padding:5px 9px;background:var(--wash);font-size:14px}
 .portrait-grid{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:2px 4px}
 .portrait-grid button{position:relative;border-radius:35%}
 .portrait-grid button:hover{transform:translateY(-2px)}
@@ -214,9 +216,6 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
 .profile-fields .ideas button{font-size:13px}
 .den:has(.editor) .editor :is(input,textarea,select,button){scroll-margin-block:125px 90px}
 @media(max-width:690px){
- .den .models{display:flex;gap:6px}
- .den .models button{padding:4px 9px;height:37px}
- .den .models button .provider{font-size:13px}
  .portrait-grid .face{width:39px!important;height:39px!important}
  .portrait-grid{gap:11px;justify-content:flex-start}
 }
@@ -236,8 +235,6 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .portrait-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 8px;justify-items:center}
  .portrait-grid .face{width:42px!important;height:42px!important}
  .den:has(.editor) .editor :is(input,textarea,select,button){scroll-margin-bottom:135px}
- .den .models{display:grid;grid-template-columns:repeat(3,1fr)}
- .den .models button{padding:3px}
 }
 .activity-control{padding:13px 16px 12px;background:var(--sky);border-radius:13px}
 .activity-control output{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--blue)}
@@ -293,3 +290,36 @@ button .entry-line span{font-weight:550;overflow:hidden;text-overflow:ellipsis;w
  .diary-stats b{font-size:15px}
  .diary-stats span{gap:4px}
 }
+
+/* Private notes, public contacts and last confirmed cruise state */
+.den .life-summary,.den .contacts,.remember-options,.note-form{background:var(--sky);border-radius:13px;padding:13px 16px;min-width:0}
+.life-summary>div,.contacts summary,.contacts>div>div,.note-row,.note-form>div{display:flex;align-items:center;gap:8px}
+.life-summary>div,.contacts>div>div{flex-wrap:wrap}
+.life-summary svg,.contacts summary svg,.keepsakes .note-add,.remember-options button[aria-checked=true]{color:var(--blue)}
+.life-summary[data-alert=true]{background:color-mix(in srgb,#e9a322 11%,var(--paper))}
+.life-summary[data-alert=true] svg,.den .budget-warning{color:color-mix(in srgb,#ed8a13 67%,var(--text))}
+.den .life-summary small,.den .contacts small,.note-row small{font-size:13px;line-height:1.6}
+.life-summary>small,.contacts>div>small,.note-row small,.remember-options small{display:block;margin-top:4px;overflow-wrap:anywhere}
+.contacts summary{cursor:pointer;font-weight:600;font-size:15px}
+.contacts summary::-webkit-details-marker{display:none}
+.contacts summary svg:last-child,.contacts>div>div small,.life-summary strong+small{margin-left:auto}
+.contacts[open] summary svg:last-child{transform:rotate(180deg)}
+.contacts>div{padding-top:11px;margin-top:11px;border-top:1px solid var(--rule);font-size:14px;overflow-wrap:anywhere}
+.contacts>div span{color:var(--blue);font-size:12px}
+.keepsakes .note-add,.note-form button,.remember-options button{font-size:14px;gap:5px;padding:5px 8px;border-radius:8px}
+.keepsakes .note-add{background:var(--wash)}
+.keepsakes .remember-options label{font-weight:600}
+.note-form>div{margin-top:8px}
+.note-form small{margin-right:auto}
+.note-row{padding:10px 0;border-bottom:1px solid var(--rule);gap:4px}
+.note-row>div{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.55;font-size:15px}
+.note-row button{width:34px;height:34px;border-radius:9px;color:var(--sub)}
+.note-row button:hover{background:var(--wash);color:var(--blue)}
+.note-list{max-height:340px;overflow-y:auto;scrollbar-width:thin}
+.den .keepsakes{padding-bottom:17px;border-bottom:1px solid var(--rule)}
+@media(max-width:560px){
+ .den .life-summary,.den .contacts,.remember-options,.note-form{padding:12px}
+ .life-summary strong,.contacts summary{font-size:14px}
+ .note-row>div{font-size:14px}
+}
+.chatlane .model-source{display:block;margin-bottom:6px;color:var(--blue);font-size:13px}

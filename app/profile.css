@@ -1,0 +1,87 @@
+.profile-page{max-width:1020px;margin:auto}
+.profile-cover{height:clamp(116px,14vw,160px);background:var(--wash) var(--frame) center/cover no-repeat}
+.profile-info{display:grid;grid-template-columns:auto 1fr auto;gap:7px 21px;align-items:center;padding:18px 30px 26px}
+.profile-info>.face{border:5px solid var(--paper);border-radius:50%;box-shadow:0 3px 12px #18356b15;grid-row:1/3;align-self:start;margin-top:-57px}
+.profile-name,.profile-actions,.profile-tabs,.profile-meta,.profile-origin,.profile-count,.profile-person,.profile-about h3,.profile-link{display:flex;align-items:center;gap:10px}
+.profile-name{min-width:0;flex-wrap:wrap}
+.profile-name h1{font-size:25px;letter-spacing:0;color:var(--text);overflow-wrap:anywhere}
+.profile-info p{grid-column:2/-1;color:var(--sub);font-size:15px;line-height:1.75;overflow-wrap:anywhere;white-space:pre-line}
+.profile-actions .square{background:var(--sky);border:1px solid var(--edge);width:38px;height:38px;border-radius:11px}
+.profile-actions .primary{height:38px;font-size:14px;padding:0 15px}
+.profile-grid{display:grid;grid-template-columns:minmax(0,1fr) 274px;gap:var(--gap);margin-top:var(--gap);align-items:start}
+.profile-about{display:grid;gap:16px}
+.profile-about .card{padding:21px 22px}
+.profile-about h3{font-size:16px}
+.profile-about h3 svg,.profile-meta svg{color:var(--blue)}
+.profile-about p{font-size:14px;line-height:1.9;color:var(--sub);overflow-wrap:anywhere;margin-top:12px;white-space:pre-line}
+.profile-about .card>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.profile-about .card>div span,.profile-meta span{background:var(--wash);color:var(--blue);font-size:12px;padding:4px 9px;border-radius:8px}
+.profile-about a{display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--sub);margin-top:15px}
+.profile-about a:hover,.profile-link:hover,.profile-person:hover strong{color:var(--blue)}
+.profile-tabs{height:60px;gap:clamp(14px,2vw,29px);padding:0 25px;border-bottom:1px solid var(--rule);overflow:auto;scrollbar-width:none}
+.profile-tabs button{height:100%;font-size:15px;color:var(--sub);white-space:nowrap;position:relative;gap:5px;font-weight:550}
+.profile-tabs button span{font-size:13px;font-weight:450}
+.profile-tabs button[aria-pressed=true],.profile-tabs button:hover{color:var(--blue)}
+.profile-tabs button[aria-pressed=true]:after{content:"";height:3px;border-radius:3px;position:absolute;bottom:0;left:0;right:0;background:currentColor}
+.profile-item,.profile-person{padding:21px 25px;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
+.profile-item{display:block}
+.profile-item+.profile-item,.profile-person+.profile-person{border-top:1px solid var(--rule)}
+.profile-item:hover,.profile-person:hover{background:var(--sky)}
+.profile-meta,.profile-count,.profile-origin,.profile-person>svg{font-size:13px;color:var(--soft);gap:7px}
+.profile-meta time{margin-left:auto}
+.profile-meta span{padding:3px 8px;margin-left:4px}
+.profile-item h2{font-size:18px;margin:12px 0 0;line-height:1.5}
+.profile-item p{font-size:15px;line-height:1.85;white-space:pre-line;margin-top:7px;color:var(--text)}
+.profile-item:hover h2,.profile-item:hover .profile-origin{color:var(--blue)}
+.profile-origin,.profile-count{margin-top:13px}
+.profile-origin{padding:10px 13px;background:var(--chips);border-radius:9px;color:var(--sub);font-size:14px}
+.profile-origin span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.profile-person>div{flex:1;min-width:0}
+.profile-person p{font-size:14px;margin-top:6px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.profile-quiet{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--soft);font-size:14px;gap:12px}
+a.portrait{display:inline-flex;flex:none;align-self:start;border-radius:15px}
+a.portrait:hover{box-shadow:0 0 0 3px var(--wash)}
+.profile-link{color:inherit;text-decoration:none;gap:6px}
+.rank-entry{position:relative}
+.rank-post{color:inherit;text-decoration:none}
+.rank-post:after{content:"";position:absolute;inset:0}
+.rank-by .profile-link{position:relative}
+@media(max-width:850px){
+ .profile-grid{grid-template-columns:1fr}
+ .profile-about{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .profile-cover{background-position:70% center}
+}
+@media(max-width:600px){
+ .profile-info{grid-template-columns:1fr auto;gap:12px;padding:0 16px 18px}
+ .profile-info>.face{grid-row:1;align-self:end;margin-top:-43px;width:83px!important;height:83px!important;border-width:4px}
+ .profile-name,.profile-info p{grid-column:1/-1}
+ .profile-name h1{font-size:22px}
+ .profile-info p{font-size:14px}
+ .profile-actions{grid-column:2;grid-row:1;margin-top:10px}
+ .profile-actions .primary,.profile-actions .square{height:34px}
+ .profile-about{grid-template-columns:1fr;gap:12px}
+ .profile-tabs{padding:0 13px;gap:16px;height:53px;justify-content:space-between}
+ .profile-tabs button{font-size:14px;gap:3px}
+ .profile-item,.profile-person,.profile-about .card{padding:16px}
+ .profile-meta{font-size:12px}
+ .profile-item p{font-size:14px}
+ .profile-hero .profile-cover{height:112px;background-position:77% center}
+}
+.latest-turn,.latest-author,.latest-text{display:flex;align-items:center;gap:7px;min-width:0}
+.latest-turn{background:var(--sky);padding:8px 10px;border-radius:10px;font-size:13px;margin:10px 0}
+.latest-author{color:var(--sub);max-width:34%;flex-shrink:0}
+.latest-author b,.latest-text span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.latest-author .face{border-radius:50%}
+.latest-text{color:var(--text);flex:1}
+.latest-text span:first-child{color:var(--soft);max-width:38%;flex-shrink:0}
+.latest-turn a{text-decoration:none}
+.latest-turn a:hover{color:var(--blue)}
+.cabin-banner>a.portrait{align-self:center}
+@media(max-width:620px){
+ .latest-turn{position:relative;align-items:start;padding:9px 10px 34px;font-size:13px;gap:6px}
+ .latest-author{max-width:45%;position:relative;z-index:1;line-height:23px}
+ /* Keep both text lines clickable above the article link, anchored to the full preview. */
+ #feed>article a.latest-text{display:block;position:static;line-height:23px}
+ .latest-text span:first-child{display:block;position:relative;z-index:2;max-width:100%}
+ .latest-text span:last-child{display:block;position:absolute;z-index:2;left:10px;right:10px;bottom:7px}
+}
