@@ -21,7 +21,7 @@ function fixture(emailStore){
  const claims=[]
  const gateway={send:async(p,c)=>{code=c;return true}}
  const handle=emailAuth({gateway,vault,issue:auth.issue,claim:async(...args)=>claims.push(args),now:()=>t})
- const send=(p=email)=>handle(post({email:p}),"send","test",visitor)
+ const send=(p=email,ip="test")=>handle(post({email:p}),"send",ip,visitor)
  const check=(cookie,opts={})=>handle(post({email,code,...opts},cookie),"verify","test",visitor)
  return {auth,gateway,send,check,claims,wrong:()=>code==="123456"?"654321":"123456",tick:ms=>{t+=ms}}
 }
@@ -162,4 +162,33 @@ test("email sessions rotate, limit devices, and expire without activity",()=>{
   time+=emailLifetime*1000
   assert.equal(store.lookup(others[0],true),null)
  }finally{store.close()}
+})
+
+test("resend cooldown leaves the original challenge usable after reopening the dialog",async()=>{
+ const f=fixture(),cookie=token(await f.send())
+ f.tick(12345)
+ const limited=await f.send(email.toUpperCase())
+ assert.equal(limited.status,429)
+ assert.equal(limited.headers.get("retry-after"),"48")
+ assert(!limited.headers.has("set-cookie"))
+ assert.equal((await f.check(cookie)).status,200)
+ assert.equal((await f.check(cookie)).status,400)
+})
+
+test("resend delay covers overlapping address, network and site quotas",async()=>{
+ const f=fixture()
+ for(let i=0;i<5;i++){
+  assert.equal((await f.send()).status,200)
+  if(i<4)f.tick(60000)
+ }
+ const daily=await f.send()
+ assert.equal(daily.status,429)
+ assert.equal(daily.headers.get("retry-after"),String(86400-240))
+ f.tick(86400000-240000)
+ assert.equal((await f.send()).status,200)
+ const g=fixture()
+ for(let i=0;i<12;i++)assert.equal((await g.send("user"+i+"@example.org")).status,200)
+ assert.equal((await g.send()).headers.get("retry-after"),"3600")
+ for(let i=12;i<100;i++)assert.equal((await g.send("user"+i+"@example.org","network-"+i)).status,200)
+ assert.equal((await g.send()).headers.get("retry-after"),"86400")
 })

@@ -40,7 +40,20 @@ const minute=60000,day=1440*minute
 const name="__Host-deepocean-otp"
 const fail=(status,error)=>Response.json({error},{status})
 const unavailable=()=>fail(503,"暂时无法发送邮件，请稍后再试。")
-const invalid=()=>fail(400,"验证码错误或已过期，请重新输入或获取。")
+const invalid=()=>fail(400,"请在获取验证码的浏览器中，输入该邮箱最新的 6 位验证码。")
+const expired=()=>fail(400,"本浏览器没有有效验证码，请重新获取。")
+
+function retryDelay(sent,id,ip,t){
+  const own=sent.filter(x=>x.id===id)
+  const recent=sent.filter(x=>x.ip===ip&&x.at>t-60*minute)
+  const until=Math.max(
+    own.length ? own.at(-1).at+minute : 0,
+    own.length>=5 ? own[0].at+day : 0,
+    recent.length>=12 ? recent[0].at+60*minute : 0,
+    sent.length>=100 ? sent[0].at+day : 0
+  )
+  return Math.ceil((until-t)/1000)
+}
 
 // Identity is stable across devices and restarts. No email addresses or codes
 // are stored in the forum's database. Challenges are bound to one browser.
@@ -60,10 +73,9 @@ export function emailAuth({gateway,vault,issue,claim,now=Date.now}){
     for(const [k,v] of challenges)if(v.expires<=t)challenges.delete(k)
     while(sent.length && sent[0].at<=t-day)sent.shift()
     if(action==="send"){
-      const own=sent.filter(x=>x.id===id)
-      if(sent.length>=100||own.length>=5||own.some(x=>x.at>t-minute)||
-         sent.filter(x=>x.ip===ip&&x.at>t-60*minute).length>=12)
-        return fail(429,"获取过于频繁，请稍后再试。")
+      const wait=retryDelay(sent,id,ip,t)
+      if(wait>0)return Response.json({error:"暂时无法重发。已收到的有效验证码仍可直接登录。"},
+        {status:429,headers:{"Retry-After":String(wait)}})
       sent.push({ip,id,at:t})
       const code=String(randomInt(1000000)).padStart(6,"0"),nonce=randomBytes(32).toString("base64url")
       try{
@@ -76,9 +88,10 @@ export function emailAuth({gateway,vault,issue,claim,now=Date.now}){
     const nonce=(req.headers.get("cookie")||"").split(";").map(s=>s.trim())
       .find(s=>s.startsWith(name+"="))?.slice(name.length+1)
     const c=challenges.get(nonce)
-    if(action!=="verify"||!c||c.id!==id||typeof input.code!=="string"||!/^\d{6}$/.test(input.code))return invalid()
+    if(!c)return expired()
+    if(action!=="verify"||c.id!==id||typeof input.code!=="string"||!/^\d{6}$/.test(input.code))return invalid()
     if(--c.left===0)challenges.delete(nonce)
-    if(!timingSafeEqual(c.digest,digest(nonce,input.code)))return invalid()
+    if(!timingSafeEqual(c.digest,digest(nonce,input.code)))return c.left ? fail(400,"验证码不正确，请检查最新邮件。") : expired()
     challenges.delete(nonce)
     if(input.claim===true && c.guest && c.guest===guest?.userId)await claim(c.guest,id)
     return Response.json({ok:true},{headers:{"set-cookie":issue(req,id)}})
