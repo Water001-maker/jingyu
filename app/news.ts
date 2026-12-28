@@ -56,7 +56,10 @@ export function extractTrends(html:string,now:number):NewsItem[]{
    const url="https://s.weibo.com/weibo?q="+encodeURIComponent(title)
    if(out.some(item=>item.url===url))continue
    positions.add(row.rank)
-   out.push({url,channel:weibo.channel,source:weibo.source,title,summary:"第 "+row.rank+" 位",published})
+   const heat=Number.isSafeInteger(row.hotindex)&&row.hotindex>0?row.hotindex:0
+   const value=heat>=10000?Number((heat/10000).toFixed(1))+" 万":String(heat)
+   const summary="第 "+row.rank+" 位"+(heat?" · "+value+"热度":"")
+   out.push({url,channel:weibo.channel,source:weibo.source,title,summary,published})
   }
  }catch{return []}
  return out

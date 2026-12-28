@@ -74,3 +74,45 @@
  .news-tools{justify-content:center}
  .news-pages{gap:4px}
 }
+
+/* The chart shares a single timestamp. Older discussions keep their original chart date. */
+.trend-chart{--chart-gutter:24px;--rank-width:30px;--rank-gap:14px}
+.trend-chart .news-status{align-items:center;flex-wrap:wrap;gap:6px 14px;padding:12px var(--chart-gutter);background:var(--sky)}
+.trend-chart .trend-note{margin-right:auto}
+.trend-chart .news-item{padding:0;margin-inline:var(--chart-gutter)}
+.trend-title{
+ display:grid;align-items:baseline;grid-template-columns:var(--rank-width) minmax(0,1fr) auto 16px;
+ column-gap:var(--rank-gap);padding:16px 0;margin:0;line-height:1.5
+}
+.trend-title svg{position:static;align-self:center}
+.trend-title>svg{grid-column:4;grid-row:1}
+.trend-title:hover>svg{color:var(--blue)}
+.trend-rank{color:var(--soft);text-align:center;font-size:13px;white-space:nowrap}
+.trend-rank[data-rank]{font:700 21px/1.25 Arial,sans-serif;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--soft) 76%,var(--paper))}
+.trend-rank[data-rank="1"]{color:#f34931}
+.trend-rank[data-rank="2"]{color:#ff7532}
+.trend-rank[data-rank="3"]{color:#ec9b22}
+.trend-name{overflow-wrap:anywhere}
+.trend-heat,.trend-title time{align-self:center;display:flex;align-items:center;gap:4px;color:var(--soft);font-size:13px;font-weight:400;white-space:nowrap}
+.trend-rank:is([data-rank="1"],[data-rank="2"],[data-rank="3"])~.trend-heat svg{color:#ff7532;fill:#ff8b3933}
+.trend-chart .news-turns{margin:-4px 0 16px calc(var(--rank-width) + var(--rank-gap));padding:0 13px}
+.trend-chart .news-turn{gap:2px 9px;padding:9px 0}
+.trend-chart .news-turn a{text-decoration:none}
+.trend-chart .news-turn p{color:var(--sub)}
+@media(max-width:1180px){
+ .trend-chart .news-status .trend-note{order:1;width:100%}
+}
+@media(max-width:720px){
+ .trend-chart{--chart-gutter:14px;--rank-width:24px;--rank-gap:9px}
+ .trend-rank[data-rank]{font-size:18px}
+ .trend-rank{font-size:12px}
+ .trend-title{padding:14px 0}
+ .trend-chart .news-turns{padding:0 10px;margin-bottom:13px}
+}
+@media(max-width:580px){
+ .trend-title{grid-template-columns:var(--rank-width) minmax(0,1fr) 16px;row-gap:4px}
+ .trend-title>svg{grid-column:3;align-self:start;margin-top:4px}
+ .trend-heat,.trend-title time{grid-column:2;font-size:12px}
+ .trend-heat svg{width:13px}
+ .trend-chart .news-turn{gap:5px}
+}
