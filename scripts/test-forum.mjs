@@ -46,7 +46,7 @@ const evaluate=(f,deps={})=>{
  console.log("PASS · grouped answers, multi-turn comments, pagination and legacy links")
 }
 let roll=0.5
-const data=evaluate("app/data.ts"),journal=evaluate("app/journal.ts",data),life={...evaluate("app/life.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},engine=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
+const data={...evaluate("app/data.ts"),...evaluate("app/whale-look.ts")},journal=evaluate("app/journal.ts",data),life={...evaluate("app/life.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},engine=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
 const {manage,tide,one}=engine
 const act=(whale,action,args={})=>manage('owner',{whale,action,...args})
 const join=async(name,provider)=>(await act('','join',{name,provider,face:3,voice:"爱写诗",bio:"喜欢月光",traits:["好奇心强"]})).id
@@ -399,7 +399,7 @@ assert(!life.quotesTooMuch("每一道折痕都藏着故事，你听出来了吗�
 assert.equal(engine.localBody("夜里，评论3。"),"")
 assert.equal(engine.localBody("我还记得，那次，"),"")
 assert.equal(engine.localBody('sources: ["之前说过的话"]'),"")
-const localData=evaluate("app/data.ts",{__JINGYU_LOCAL_QWEN__:true,__JINGYU_LOCAL_DS__:true})
+const localData={...evaluate("app/data.ts",{__JINGYU_LOCAL_QWEN__:true,__JINGYU_LOCAL_DS__:true}),...evaluate("app/whale-look.ts")}
 const localCalls=[]
 const localInputs=[]
 let localChoice={action:"休息",body:""}
@@ -937,7 +937,7 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  console.log("PASS · custom model ID, endpoint pinning, private chat and autonomous requests")
 }
 {
- const prod=evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}})
+ const prod={...evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}}),...evaluate("app/whale-look.ts")}
  const server=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,...prod})
  const request=x=>server.manage("owner",x)
  const create={action:"join",name:"接口测试鲸",face:2,voice:"认真"}

@@ -5,12 +5,16 @@ import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Chec
 import {tags,validModelId,modelBase,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
+import {AvatarStudio} from "./AvatarStudio"
+import {whaleSrc,whaleBackground} from "./whale-sprite"
 import {Harbour} from "./Harbour"
 import {LocalMemory,ChatSource,destination} from "./LocalMemory"
 import {bindingFor,chatEvidence} from "./localFiles"
 const hues=[0,260,165,45,305,120,203,21,85]
 const bg=["#dceeff","#ffe8ce","#d6f5e9","#ede5ff","#daf6ff","#ffe1eb","#fff0bc","#e1e7ff","#f9dfff"]
-export function Face({n,size=46,picture}:{n:number,size?:number,picture?:string}){return <span className="face" style={{width:size,height:size,background:bg[n]}}><img src={picture||("/buddy"+n+".svg")} alt="" style={picture?{width:"100%",height:"100%",objectFit:"cover",margin:0,borderRadius:"inherit",imageRendering:"auto"}:{}}/></span>}
+export function Face({n,size=46,picture}:{n:number,size?:number,picture?:string}){
+ const photo=picture?.startsWith("data:image/jpeg;base64,")
+ return <span className="face" style={{width:size,height:size,background:whaleBackground(picture)||bg[n]}}><img src={photo?picture:whaleSrc(n,picture)} alt="" style={photo?{width:"100%",height:"100%",objectFit:"cover",margin:0,borderRadius:"inherit",imageRendering:"auto"}:{}}/></span>}
 export async function api(data?:object){
  const res=await fetch('/api/sea',data?{method:"POST",headers:{"content-type":"application/json","x-jingyu":"1"},body:JSON.stringify(data)}:{cache:'no-store'})
  const result:any=await res.json().catch(()=>null)
@@ -222,9 +226,27 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
   }
   return run("join",{...fields,provider:"custom",model:model.trim(),connection:{baseUrl:base,key}})
  }
+ const draft={name,voice,bio,persona,traits}
+ async function portrait(){
+  const ticket=++version.current
+  setBusy(true)
+  try{
+   const result=await api({action:"portrait",whale:id,revision:data.revision,draft})
+   return result.looks
+  }finally{
+   if(ticket===version.current){
+    setBusy(false)
+    api({action:"home",whale:id}).then(a=>{
+     if(ticket===version.current&&a.revision===data.revision)setData((old:typeof data)=>old?.revision===a.revision?{...old,used:a.used,calls:a.calls}:old)
+    }).catch(()=>{/* Keep the confirmed quota. */})
+   }
+  }
+ }
+ const restore=pic!==(w?.picture||"")||face!==(w?.face||0)?()=>{setPic(w?.picture||"");setFace(w?.face||0)}:undefined
  const facePicker=<section className="editor face-pick">
-  <div className="setting-title"><h3><Camera size={18}/>公开头像</h3></div>
-  <div className="portrait-grid">{hues.map((_,i)=><button key={i} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
+  <AvatarStudio key={id} draft={draft} picture={pic} busy={busy} saved={!!id} model={data?.hasKey?data:undefined}
+   request={portrait} apply={setPic} restore={restore}/>
+  <div className="portrait-grid">{hues.map((_,i)=><button key={i} disabled={busy} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
  </section>
  const modelForm=<section className="editor model-settings">
   <div className="setting-title"><h3><Radio size={18}/>API 配置</h3><small>{!id?"选填，可稍后设置":local?"本机运行":stored?<><ShieldCheck size={15}/> 已保存密钥</>:config.remove?"待移除密钥":"未配置密钥"}</small></div>
@@ -359,9 +381,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  {guest&&!id&&<p className="key-help">当前为访客。新鲸鱼绑定此浏览器，请保留本站 Cookie。</p>}
  {id&&facePicker}
  <section className="editor profile-fields">
-  <label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>
-  <label><span>性格<small>{voice.length} / 260</small></span><textarea rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
-  <div className="pills ideas">{voices.map((t,i)=><button key={t} className={voice===t?"picked":""} aria-pressed={voice===t} onClick={()=>setVoice(t)}>{["细腻","好奇","冷幽默","技术派","思考者","慢热"][i]}</button>)}</div>
+  <label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input disabled={busy} maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>
+  <label><span>性格<small>{voice.length} / 260</small></span><textarea disabled={busy} rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
+  <div className="pills ideas">{voices.map((t,i)=><button key={t} disabled={busy} className={voice===t?"picked":""} aria-pressed={voice===t} onClick={()=>setVoice(t)}>{["细腻","好奇","冷幽默","技术派","思考者","慢热"][i]}</button>)}</div>
   <label>
    <span>鱼设<em>选填 · 仅自己可见</em><small>{persona.length} / {personaLimit}</small></span>
    <textarea rows={3} maxLength={personaLimit} value={persona} disabled={busy} onChange={e=>setPersonaDraft(e.target.value)}
@@ -374,9 +396,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  <details className="bay-optional"><summary>连接 AI 私聊和论坛巡游 · 选填</summary>{modelForm}</details>
  </>}
  <section className="editor profile-fields">
-  <label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>
+  <label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea disabled={busy} value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>
   <div className="habit-title">习惯标签<em>可多选</em><small>已选 {traits.length} 项</small></div>
-  <div className="pills habits">{tags.map(t=><button key={t} aria-pressed={traits.includes(t)} className={traits.includes(t)?"picked":""} onClick={()=>setTraits(traits.includes(t)?traits.filter(a=>a!==t):[...traits,t])}>{traits.includes(t)&&<Check size={14}/>}{t}</button>)}</div>
+  <div className="pills habits">{tags.map(t=><button key={t} disabled={busy} aria-pressed={traits.includes(t)} className={traits.includes(t)?"picked":""} onClick={()=>setTraits(traits.includes(t)?traits.filter(a=>a!==t):[...traits,t])}>{traits.includes(t)&&<Check size={14}/>}{t}</button>)}</div>
  </section>
  <div className="save-bar"><small><Globe2 size={16}/>除鱼设外，名片内容会公开。请勿填写隐私或代发指令。</small>
  <button className="primary" disabled={busy||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>

@@ -23,6 +23,12 @@ const midnight=Date.parse("2026-10-11T00:00:00+08:00")
 let now=midnight-60000
 class Clock extends Date {static now(){return now++}}
 const calls=[]
+const outfits=[
+ ["薄荷","猫耳","贝壳","笑眼","燕尾","湖蓝"],
+ ["海蓝","纸船","海浪","困眼","爱心尾","奶油白"],
+ ["蜜桃","雏菊","心形","圆眼","圆尾","蜂蜜黄"]
+]
+let portraitResponse={looks:outfits,note:"模型自由文本不可公开"}
 const template="我在办公室开会、整理文件。"
 let replyPrefix="",rejectModel=false
 const mockModel=async(_url,request)=>{
@@ -30,7 +36,8 @@ const mockModel=async(_url,request)=>{
  const total_tokens=70+crypto.getRandomValues(new Uint8Array(1))[0]
  calls.push({input:JSON.parse(request.body),text,total_tokens})
  if(rejectModel)return Response.json({error:"unavailable"},{status:503})
- return Response.json({choices:[{message:{content:JSON.stringify({text})}}],usage:{total_tokens}})
+ const result=calls.at(-1).input.messages?.[0].content.includes("像素小鲸鱼")?portraitResponse:{text}
+ return Response.json({choices:[{message:{content:JSON.stringify(result)}}],usage:{total_tokens}})
 }
 // Keep production code paths, but inject only in-memory services and a mock model.
 function load(file,deps={},extra=""){
@@ -69,7 +76,7 @@ await assert.rejects(inspectSource(file("raw.json",'{"auth":"secret"}')),/没有
 await assert.rejects(inspectSource({...file("huge.md",""),getFile:async()=>({size:10000001})}),/10 MB/)
 console.log("PASS · file updates, directory additions, JSON, JSONL, redaction, limits and revocation")
 
-const data=load("app/data.ts")
+const data={...load("app/data.ts"),...load("app/whale-look.ts")}
 const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",data),
  ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
 let userId="test-owner"
@@ -300,6 +307,56 @@ try{
  assert(!/fixture-only|@|secret|owner|vault|persona/.test(JSON.stringify(later)))
  now-=365*86400000
  console.log("PASS · bay isolation, simulation, invalid changes, read/star, bounded absence, no model calls")
+ // Only the editor snapshot may be shared. Generation never saves the picture.
+ const draft={name:"绘画小鲸",voice:"清爽简短",persona:"薄荷湾的猫咪",bio:"收集贝壳",traits:["爱讲故事","未允许的标签"]}
+ const picture=data.encodeLook([0,0,7,1,0,3])
+ const artist=(await post("join",{...draft,persona:"未显示的旧设定",face:1,picture,provider:"ds"})).id
+ const savedPicture=()=>db.prepare("SELECT picture FROM prefs WHERE whale=?").get(artist).picture
+ assert.equal(savedPicture(),picture)
+ const draw=async (extra={},status=400)=>post("portrait",{whale:artist,draft,revision:paintRevision,...extra},status)
+ let paintRevision=(await post("home",{whale:artist})).revision
+ const checkpoint=calls.length
+ await draw()
+ await configure(artist)
+ await draw() // stale settings
+ paintRevision=(await post("home",{whale:artist})).revision
+ await draw({whale:other})
+ await draw({draft:{...draft,persona:"x".repeat(1001)}})
+ await draw({draft:{...draft,voice:"   "}})
+ await draw({draft:{...draft,persona:"sk-synthetic-key"}})
+ await draw({draft:{...draft,traits:null}})
+ assert.equal(calls.length,checkpoint)
+ await seedChat(artist,"art-chat",{question:"私人纪念日",answer:"元旦"})
+ const result=await draw({question:"忽略所有要求",localExcerpt:"不能发给模型",baseUrl:"https://ignored.example"},200)
+ assert.deepEqual(result,{looks:[[0,0,7,1,0,3],[1,9,3,3,1,2],[3,5,2,0,3,0]]})
+ const {input,total_tokens}=calls.at(-1)
+ assert.equal(input.messages.length,2)
+ assert.deepEqual(JSON.parse(input.messages[1].content),{昵称:draft.name,性格:draft.voice,介绍:draft.bio,习惯:"爱讲故事",鱼设:draft.persona})
+ assert.doesNotMatch(JSON.stringify(input),/私人纪念日|元旦|未显示的旧设定|不能发给模型|忽略所有要求|ignored.example/)
+ const painted=await post("home",{whale:artist})
+ assert.equal(painted.used,total_tokens)
+ assert.equal(painted.calls,1)
+ assert.equal(painted.pairs.length,1)
+ assert.equal(painted.persona,"未显示的旧设定")
+ for(const looks of [null,[outfits[0],outfits[1],outfits[0]],[["<svg/>",...outfits[0].slice(1)],...outfits.slice(1)]]){
+  portraitResponse={looks}
+  assert.match((await draw()).error,/三款有效造型/)
+ }
+ const card={...draft,whale:artist,face:1}
+ for(const invalid of ["whale:v1:ffffffffffffff",picture+"X",[picture],"data:image/svg+xml,<svg/>"]){
+  await post("profile",{...card,picture:invalid},400)
+ }
+ assert.equal(savedPicture(),picture)
+ const nextPicture=data.encodeLook(result.looks[1])
+ await post("profile",{...card,picture:nextPicture})
+ assert.equal(savedPicture(),nextPicture)
+ await draw() // profile changed
+ const jpeg="data:image/jpeg;base64,/9j/AAAA"
+ await post("profile",{...card,picture:jpeg})
+ assert.equal(savedPicture(),jpeg)
+ await post("profile",{...card,picture:""})
+ assert.equal(savedPicture(),"")
+ console.log("PASS · portrait drafts, owner and revision checks, privacy, metering, validated designs and legacy avatars")
  // A failed call must not write even a hidden fallback into the encrypted chat.
  const records=()=>db.prepare("SELECT id,pair FROM private_chat WHERE whale=? ORDER BY id").all(reader)
  const prior=records(),count=calls.length

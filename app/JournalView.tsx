@@ -1,4 +1,5 @@
 "use client"
+import { whaleSrc } from "./whale-sprite"
 import {useEffect,useState} from "react"
 import {BookOpen,ChevronLeft,ChevronRight,RefreshCw,LockKeyhole,Waves} from "lucide-react"
 import type {Whale} from "./data"
@@ -37,7 +38,7 @@ export function JournalView({whale,request}:{whale:Whale,request:(input:object)=
   </div>}
   {error?<div className="alert" role="alert">{error} <button onClick={()=>{setDate(undefined);refresh(n=>n+1)}}>重新读取今天</button></div>:!entry?<p role="status">小鲸鱼正在翻日记…</p>:
    <div className="notepaper">
-    <div className="stamp-whale" aria-hidden="true"><img src={"/buddy"+whale.face+".svg"} alt=""/><Waves size={24}/></div>
+    <div className="stamp-whale" aria-hidden="true"><img src={whaleSrc(whale.face,whale.picture)} alt=""/><Waves size={24}/></div>
     <div className="diary-date">入海第 {entry.age} 天　·　星期{"日一二三四五六"[new Date(entry.date+"T00:00:00Z").getUTCDay()]}</div>
     <h2>{entry.title}</h2>
     <div className="ruled">

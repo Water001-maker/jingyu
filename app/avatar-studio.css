@@ -1,0 +1,217 @@
+.den .studio-toggle,
+.studio-line button:not(.primary),
+.studio-model button,
+.studio-model summary {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--blue);
+  gap: 5px;
+  min-height: 34px;
+  flex: none;
+}
+.den .studio-toggle {
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  padding: 0 12px;
+  border-radius: 20px;
+}
+.den .studio-toggle:hover,
+.studio-model button:hover {
+  border-color: var(--blue2);
+}
+.whale-studio,
+.studio-current {
+  background: var(--sky);
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  padding: 12px 16px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  scroll-margin-block: 80px 114px;
+}
+.studio-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.studio-line strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.studio-choices button {
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  overflow: hidden;
+}
+.studio-choices button[aria-pressed="true"] {
+  outline: 2px solid var(--blue2);
+  outline-offset: -1px;
+  color: var(--blue);
+}
+.studio-choices b {
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.studio-sea {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  isolation: isolate;
+  position: relative;
+  background-image: linear-gradient(#fff2 60%, #ffffff72 60% 63%, #87d5fa75 63% 77%, #56b6f66e 77%);
+  height: 114px;
+  overflow: hidden;
+}
+.studio-sea:before,
+.studio-sea:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  height: 3px;
+  width: 9%;
+  left: 6%;
+  bottom: 23%;
+  background: #fff;
+  box-shadow:
+    6px -3px 0 #fff,
+    8px 12px 0 #ffffffa8,
+    19px 12px 0 #ffffffa8,
+    54px 16px 0 #fff8;
+}
+.studio-sea:after {
+  left: auto;
+  right: 4%;
+  bottom: 30%;
+  transform: scaleX(-1);
+}
+.studio-sea svg {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  stroke-width: 3;
+  background: #2161e6;
+  color: white;
+  padding: 2px;
+  border-radius: 50%;
+}
+.studio-sea img {
+  display: block;
+  width: 72%;
+  max-width: 124px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 #fff9);
+}
+.studio-choices button:hover img {
+  transform: translateY(-3px);
+}
+.studio-choice > div {
+  min-width: 0;
+}
+.studio-choice b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.whale-studio small {
+  display: block;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.studio-choice small {
+  margin-top: 3px;
+}
+.den .studio-choice .primary {
+  font-size: 14px;
+  min-height: 38px;
+  padding: 0 16px;
+  gap: 4px;
+  flex: none;
+}
+.studio-model {
+  border-top: 1px solid var(--edge);
+  padding-top: 5px;
+}
+.studio-model summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.studio-model summary::-webkit-details-marker {
+  display: none;
+}
+.studio-model[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.studio-model button {
+  margin-top: 8px;
+  border-radius: 9px;
+  background: var(--wash);
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+}
+.den .whale-studio small[role="alert"] {
+  color: #cc4856;
+}
+.studio-current {
+  padding: 5px 12px;
+  font-size: 14px;
+}
+.studio-current img {
+  image-rendering: pixelated;
+}
+.studio-current span {
+  margin-right: auto;
+}
+@media (max-width: 560px) {
+  .whale-studio {
+    padding: 8px;
+    gap: 9px;
+    scroll-margin-bottom: 140px;
+  }
+  .studio-sea {
+    height: clamp(77px, 23vw, 108px);
+  }
+  .studio-sea img {
+    width: 86%;
+  }
+  .studio-choices {
+    gap: 6px;
+  }
+  .studio-choices b,
+  .den .whale-studio small {
+    font-size: 12px;
+  }
+  .studio-sea svg {
+    width: 15px;
+    height: 15px;
+    top: 4px;
+    right: 4px;
+  }
+  .studio-line,
+  .studio-choice b,
+  .studio-line button:not(.primary),
+  .den .studio-toggle {
+    font-size: 13px;
+  }
+  .den .studio-choice .primary {
+    padding: 0 10px;
+  }
+  .den .studio-toggle {
+    padding: 0 9px;
+  }
+}

@@ -1,4 +1,5 @@
 "use client"
+import { whaleSrc } from "./whale-sprite"
 import { memo, useEffect, useRef } from "react"
 import { Island } from "./Islands"
 import { bayHour } from "./bay-life"
@@ -305,15 +306,19 @@ function paint(canvas: HTMLCanvasElement, sky: string, weather: number, sea: num
 }
 export const BayScene = memo(function BayScene({
   face,
+  picture,
   sea = 0,
   guest,
+  guestPicture,
   sky,
   weather,
   still = false,
 }: {
   face: number
+  picture?: string
   sea?: number
   guest?: number
+  guestPicture?: string
   sky: string
   weather: number
   still?: boolean
@@ -347,14 +352,14 @@ export const BayScene = memo(function BayScene({
         />
       ))}
       <div className="bay-swim">
-        <img src={"/buddy" + face + ".svg"} alt="" />
+        <img src={whaleSrc(face, picture)} alt="" />
         <i />
         <i />
         <i />
       </div>
       {guest !== undefined && (
         <div className="bay-swim visiting">
-          <img src={"/buddy" + guest + ".svg"} alt="" />
+          <img src={whaleSrc(guest, guestPicture)} alt="" />
         </div>
       )}
       {weather === 2 && <div className="bay-rain" />}

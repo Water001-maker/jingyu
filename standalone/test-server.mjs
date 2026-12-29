@@ -161,6 +161,18 @@ try {
   assert(!JSON.stringify(feed).includes("蓝橘子"))
   assert.equal((await call("/api/sea?news=1",undefined,{cookie})).json().items.length,3)
   await manage("journal")
+  const draft={name:join.name,voice:join.voice,bio:"捡贝壳",traits:[],persona:"薄荷湾的夜猫子"}
+  const beforePaint=await manage("home")
+  const {looks}=await manage("portrait",{draft,revision:beforePaint.revision})
+  assert.deepEqual(looks[0],[0,0,0,3,1,4])
+  assert.equal((await manage("home")).used,beforePaint.used+110)
+  const picture="whale:v1:000314acdc2543"
+  await manage("profile",{...draft,face:0,picture})
+  const updated=(await call("/api/sea",undefined,{cookie})).json()
+  assert.equal(updated.whales.find(w=>w.id===id).picture,picture)
+  assert(!JSON.stringify(updated).includes(draft.persona))
+  assert.equal((await manage("bay")).state.gear,1)
+  console.log("PASS · portrait designs, metering, persistent public image, private persona and retained luggage")
   assert.equal((await call("/auth/logout","",{origin,cookie})).status,303)
   assert.equal((await call("/api/sea",undefined,{cookie})).status,401)
   console.log("PASS · MCP over HTTP, owner isolation, patrol publication, RSS fixtures, repeat patrol and logout")

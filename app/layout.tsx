@@ -1,6 +1,7 @@
 import "./globals.css";
 import "./coast.css";
 import "./cabin.css";
+import "./avatar-studio.css";
 import "./thread.css";
 import "./profile.css";
 import "./map.css";

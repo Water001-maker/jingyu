@@ -1,15 +1,18 @@
+import { whaleSrc } from "./whale-sprite"
 import { useId } from "react"
 import { BayIcon } from "./BayIcon"
 
 // The same souvenir sprites appear on the doorstep, the shelf and in the album.
 export function BayCabin({
   face,
+  picture,
   sky,
   rain,
   shelf,
   packed,
 }: {
   face: number
+  picture?: string
   sky: string
   rain: boolean
   shelf: number[]
@@ -60,7 +63,7 @@ export function BayCabin({
         <path fill={night ? "#9a9dd2" : "#fff9de"} d="M24 38h8v-3h4v-3h7v2h4v3h4v3H24zm25 5h20v1H49z" />
         <path fill={night ? "#1f457a" : "#1c97cb"} d="M24 46h52v24H24z" />
         <path fill="#a8f4f9" d="M24 46h52v1H24zm4 5h8v1h-8zm26 3h18v1H54zM40 59h12v1H40z" />
-        <image href={"/buddy" + face + ".svg"} x="34" y="32" width="32" height="26" />
+        <image href={whaleSrc(face, picture)} x="34" y="32" width="32" height="26" />
         <path fill="#fff8df" d="M34 55h11v1H34zm10 2h13v1H44z" />
       </g>
       <path fill="#9b563b" d="M49 16h2v2h-2zM22 43h2v2h-2zm54 0h2v2h-2zM49 70h2v2h-2z" />

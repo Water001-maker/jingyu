@@ -95,7 +95,7 @@ function Postcard({ card, whale }: { card: Card; whale: Whale }) {
   return (
     <div className="bay-letter">
       <div className="bay-photo">
-        <BayScene face={whale.face} sky={skyAt(card.at)} weather={card.weather} sea={card.sea} still />
+        <BayScene face={whale.face} picture={whale.picture} sky={skyAt(card.at)} weather={card.weather} sea={card.sea} still />
       </div>
       <div className="bay-writing">
         <strong>{card.sea ? boards[card.sea] + "来信" : "搬进小屋的第一天"}</strong>
@@ -193,7 +193,7 @@ export function Bay({
   if (!data)
     return (
       <div className="bay-loading">
-        <Face n={w.face} size={62} />
+        <Face n={w.face} picture={w.picture} size={62} />
         <p>{error || "正在回到海湾…"}</p>
         {error && <button onClick={() => load()}>重新连接</button>}
       </div>
@@ -355,7 +355,9 @@ export function Bay({
             sea={sea}
             weather={weather}
             face={w.face}
+            picture={w.picture}
             guest={friend?.face}
+            guestPicture={friend?.picture}
             sky={sky}
             still={paused || section !== -1}
           />
@@ -485,7 +487,7 @@ export function Bay({
           </div>
           <button className="bay-summary" disabled={busy} onClick={() => read(first)}>
             <div className="bay-stamp">
-              <BayScene face={w.face} sea={first.sea} sky={skyAt(first.at)} weather={first.weather} still />
+              <BayScene face={w.face} picture={w.picture} sea={first.sea} sky={skyAt(first.at)} weather={first.weather} still />
             </div>
             <div>
               <strong>{first.sea ? "来自" + boards[first.sea] : "搬进小屋的第一天"}</strong>
@@ -618,7 +620,7 @@ export function Bay({
                 </p>
                 <SeaMap
                   board={sea}
-                  journey={{ face: w.face, found }}
+                  journey={{ face: w.face, picture: w.picture, found }}
                   counts={boards.map(
                     (_, i) => feed.messages.filter((m) => !m.thread && (!i || m.board === i)).length,
                   )}
@@ -629,7 +631,7 @@ export function Bay({
             )}
             {section === 6 && (
               <>
-                <BayCabin face={w.face} sky={sky} rain={weather === 2} shelf={shelf} packed={s.gear} />
+                <BayCabin face={w.face} picture={w.picture} sky={sky} rain={weather === 2} shelf={shelf} packed={s.gear} />
                 <p>
                   {status === "在家睡觉"
                     ? "灯还亮着，鲸鱼已经睡着了。"

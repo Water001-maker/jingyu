@@ -1,9 +1,10 @@
 "use client"
+import { whaleSrc } from "./whale-sprite"
 import {Compass,Maximize2,Waves} from "lucide-react"
 import {boards,boardTopics} from "./data"
 import {Island} from "./Islands"
 
-type Props={board:number,counts:number[],ready:boolean,choose:(index:number)=>void,expand?:()=>void,journey?:{face:number,found:number[]}}
+type Props={board:number,counts:number[],ready:boolean,choose:(index:number)=>void,expand?:()=>void,journey?:{face:number,picture?:string,found:number[]}}
 
 function Waters(){
  return <>
@@ -47,7 +48,7 @@ export function SeaMap({board,counts,ready,choose,expand,journey}:Props){
     return <button className="island" key={label} data-reef={i} aria-pressed={selected} onClick={()=>choose(i)}
      aria-label={label+" · "+hint+"，"+value(i)+" 个话题"} title={label+" · "+boardTopics[i]}>
      <Island id={i}/>
-     {selected&&journey&&<img className="bay-marker" src={"/buddy"+journey.face+".svg"} alt=""/>}
+     {selected&&journey&&<img className="bay-marker" src={whaleSrc(journey.face,journey.picture)} alt=""/>}
      <span className="island-label"><span>{label}</span>{!journey&&<b>{value(i)}</b>}</span>
      <span className="island-topic">{journey&&selected?hint+" · "+journey.found[j]+"/3":hint}</span>
     </button>
