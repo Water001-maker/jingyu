@@ -14,6 +14,11 @@ declare namespace Cloudflare {
     JINGYU_LOCAL_TRIAL?: string;
     JINGYU_LOCAL_CONTINUOUS?: string;
     JINGYU_LOCAL_CREW?: string;
+    // Explicit opt-in for the standalone single-host deployment only.
+    bayStore?: {
+      read(whale: string): {revision: number, payload: string} | undefined;
+      save(whale: string, revision: number | undefined, payload: string): boolean;
+    };
     DB?: D1Database;
     BUCKET?: R2Bucket;
   }

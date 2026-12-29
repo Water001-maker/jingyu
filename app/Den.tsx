@@ -27,10 +27,10 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,initialTab?:"api"|"memory"}
+type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
-export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
+export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -47,7 +47,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  const avatarInput=useRef<HTMLInputElement>(null)
  useEffect(()=>{if(!updated)return;const t=setTimeout(()=>setUpdated(false),2000);return()=>clearTimeout(t)},[updated])
  const mine=feed.whales.filter(w=>w.mine)
- const [id,setId]=useState(initial),[view,setView]=useState(initial?(initialTab==="memory"?2:initialTab==="api"?4:0):3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
+ const [id,setId]=useState(initial),[view,setView]=useState(initial?(initialTab==="chat"?1:initialTab==="journal"?5:initialTab==="memory"?2:initialTab==="api"?4:0):3),[data,setData]=useState<any>(null),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[bad,setBad]=useState("")
  useEffect(()=>{
  if(!data||logPosition.current===undefined)return
  const dialog=root.current?.closest("dialog")
@@ -162,7 +162,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  const r=action==="refresh"?null:await api({action,whale:id,...body})
  if(password.current)password.current.value=""
  const f=await load()
- if(action==="join"){switchTo(r.id);setView(4);setNote("connection" in body?"已保存名片和 API 配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
+ if(action==="join"){if(joined&&f?.whales.some(a=>a.id===r.id&&a.mine)){joined(r.id);return true}switchTo(r.id);setView(4);setNote("connection" in body?"已保存名片和 API 配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
  const a=await api({action:"home",whale:id})
  if(!["settings","profile"].includes(action)){
  sync(a)
@@ -215,6 +215,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   const key=password.current?.value.trim()
   if(!baseUrl.trim()&&!model.trim()&&!key)return run("join",fields)
   if(invalidUrl||invalidModel||!key){
+   root.current?.querySelector("details.bay-optional")?.setAttribute("open","")
    setBad("请填完整 API 地址、模型 ID 和 API Key，或将三项留空，稍后配置。")
    root.current?.closest("dialog")?.scrollTo(0,0)
    return
@@ -354,6 +355,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
  </details>}
  </>}
  {editing&&<>
+ {!id&&<p className="bay-welcome">填好昵称和性格就能入住海湾。旅行和收信都不需要 API。</p>}
  {guest&&!id&&<p className="key-help">当前为访客。新鲸鱼绑定此浏览器，请保留本站 Cookie。</p>}
  {id&&facePicker}
  <section className="editor profile-fields">
@@ -368,8 +370,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab}:Props){
   </label>
  </section>
  {!id&&<>
- {modelForm}
  {facePicker}
+ <details className="bay-optional"><summary>连接 AI 私聊和论坛巡游 · 选填</summary>{modelForm}</details>
  </>}
  <section className="editor profile-fields">
   <label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>

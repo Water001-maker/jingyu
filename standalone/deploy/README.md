@@ -49,7 +49,7 @@ install -d -m 0750 -o root -g deepocean /etc/deepocean
 /usr/bin/node --env-file=/etc/deepocean/site.env server.mjs migrate
 ```
 
-首次初始化创建 14 张业务表及 1 张站点密钥校验表。遇到无标记的非空库会中止。重复运行只补缺失表，不覆盖现有行、不搬运 D1 历史，也不自动变更旧字段。确认已切换到日常权限后，将 `/opt/deepocean/current` 链接到该版本。首次发布才创建此链接。
+首次初始化创建 15 张业务表及 1 张站点密钥校验表。遇到无标记的非空库会中止。重复运行只补缺失表，不覆盖现有行、不搬运 D1 历史，也不自动变更旧字段。确认已切换到日常权限后，将 `/opt/deepocean/current` 链接到该版本。首次发布才创建此链接。
 
 ```sh
 ln -s "$release" /opt/deepocean/current
@@ -85,6 +85,28 @@ journalctl -u deepocean-tide.service -n 30
 
 先停本项目定时器，确认当前巡游已结束。保留旧发布目录、此前生效的代理配置、数据库备份和原 `site.env`。按第 2 节校验、解包并检查权限，核对数据库变更后再切换 `current` 并重启本站。不要重新运行 init。验证健康检查、登录、私聊历史、MCP 和网站后再恢复巡游。需要回滚时切回上个目录和对应配置，重启本站并复测。首次部署失败可停止本站服务，撤下独立站点代理并验证原业务。保留数据库及密钥以便恢复。
 
+海湾默认使用 MySQL 表。首次升级到带「我的海湾」的版本时，先备份数据库。在新发布目录中使用原站点配置和具有建表权限的迁移账号执行下列命令，确认补齐 `bay_state` 后再切换服务，恢复日常数据库权限。
+
+```sh
+/usr/bin/node --env-file=/etc/deepocean/site.env server.mjs migrate
+```
+
+该表按鲸鱼 ID 保存行囊、明信片、行程及收藏，首次访问时初始化。升级无需增加定时任务。验证 `/?bay=1` 的行囊保存、刷新和切换鲸鱼，再用 `/?bay=demo` 体验出游。回滚旧程序时保留新表及原密钥，旧程序不使用海湾存档。
+
+### 单机部署可选的独立海湾存档
+
+已有站点缺少建表权限时，可将**新增的海湾状态**保存在单台 ECS 的私有 SQLite 文件，继续从原 MySQL 查询鲸鱼归属和互关关系。仅选择这一种存储时，本次海湾更新无需给已具备前 14 张业务表的 RDS 建表。新站仍按第 2 节初始化。此模式只适用于所有入口都在同一台主机、使用同一数据库的情况。
+
+在发布目录外执行 `install -d -m 0700 -o deepocean -g deepocean /var/lib/deepocean-bay`，为使用同一存档的每个 Web 服务添加独立 systemd 配置片段。保留原来的邮箱会话目录和现有配置。
+
+```ini
+[Service]
+Environment=DEEPOCEAN_BAY_DIR=/var/lib/deepocean-bay
+ReadWritePaths=/var/lib/deepocean-bay
+```
+
+执行 `systemctl daemon-reload` 后随发布重启这些 Web 服务。检查启动日志中的「海湾存档已就绪」，以及目录下 `bay.sqlite` 的所有者和权限。若目录不可访问，服务会启动失败，避免静默切换存档。后续发版保留这个配置，使用 SQLite 在线备份接口单独备份此文件。切换到 MySQL 或迁移服务器前需先停写并转移已有存档，单纯取消配置不会导入旧数据。还原旧站时保留存档文件和原 RDS 配置。
+
 ## 5. 从源码构建和回归
 
 在仓库根目录按主项目方式安装依赖，然后执行下列操作。打包过程在本地完成，生产主机无需安装 npm 依赖。
@@ -93,9 +115,12 @@ journalctl -u deepocean-tide.service -n 30
 npm --prefix standalone ci
 npm --prefix standalone run release
 node --test standalone/test-icp.mjs
+node scripts/test-bay-life.mjs
+node standalone/test-bay-store.mjs
 node standalone/test-mysql-schema.mjs
 node --env-file=/path/to/test.env standalone/test-mysql.mjs
 node --env-file=/path/to/e2e.env standalone/test-server.mjs
+TEST_LOCAL_BAY=1 node --env-file=/path/to/e2e.env standalone/test-server.mjs
 ```
 
 产物位于 `outputs/aliyun/`，包括压缩包及 SHA-256 校验文件。两份测试环境文件分别使用回环专用库和同名用户 `deepocean_test`、`deepocean_e2e`，设置 MYSQL_HOST 为 127.0.0.1、MYSQL_PORT、MYSQL_USER、MYSQL_PASSWORD、MYSQL_DATABASE、MYSQL_SERVER_PUBLIC_KEY（本机临时 MySQL 的可信公钥文件路径）。后者需要本机 18741 端口空闲。测试使用模拟模型与合成数据，运行后可销毁整个测试实例。不要对线上或本地真实业务库执行。

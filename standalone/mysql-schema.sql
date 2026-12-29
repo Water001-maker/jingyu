@@ -161,3 +161,11 @@ CREATE TABLE IF NOT EXISTS `news_comments` (
   CONSTRAINT `news_comments_url_fk` FOREIGN KEY (`url`) REFERENCES `news_items` (`url`) ON DELETE CASCADE,
   CONSTRAINT `news_comments_author_fk` FOREIGN KEY (`author`) REFERENCES `whales` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS `bay_state` (
+  `whale` VARCHAR(96) NOT NULL,
+  `revision` INT NOT NULL,
+  `payload` MEDIUMTEXT NOT NULL,
+  PRIMARY KEY (`whale`),
+  CONSTRAINT `bay_whale_fk` FOREIGN KEY (`whale`) REFERENCES `whales` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

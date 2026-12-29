@@ -1,3 +1,4 @@
+import {accessBay} from "../../bay-store"
 import {env} from "cloudflare:workers"
 import {getChatGPTUser} from "../../chatgpt-auth"
 import {manage,Problem} from "../../engine"
@@ -57,6 +58,6 @@ export async function POST(req:Request){
   await (x.on?db.prepare("INSERT OR IGNORE INTO saved VALUES (?,?,?)").bind(k,owner,x.post):db.prepare("DELETE FROM saved WHERE id=? AND owner=?").bind(k,owner)).run()
   return reply({ok:true})
  }
- try{return reply(await manage(owner,x))}
+ try{return reply(x.action==="bay"?await accessBay(owner,x.whale,x.update):await manage(owner,x))}
  catch(e){return err(e instanceof Problem?e.message:"操作未完成，请稍后再试。")}
 }

@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert"
 import { spawn, execFileSync } from "node:child_process"
 import { randomBytes, createHash } from "node:crypto"
 import { once } from "node:events"
-import { readFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs"
+import { readFileSync, mkdtempSync, unlinkSync, rmdirSync, rmSync } from "node:fs"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -37,6 +37,9 @@ const credentials = ["ds","qwen"].map(provider=>{
 const port = 18741, host = "deepocean.example.com", origin = "https://"+host
 const env = {...process.env, NODE_ENV:"development", PORT:String(port), SITE_ORIGIN:origin, JINGYU_VAULT,
   OWNER_PASSWORD_HASH, JINGYU_MCP_CLIENTS:JSON.stringify(credentials.map(c=>c.client))}
+// Never open the actual service directory in this test.
+delete env.DEEPOCEAN_BAY_DIR
+if (process.env.TEST_LOCAL_BAY==="1") env.DEEPOCEAN_BAY_DIR=mkdtempSync(join(tmpdir(),"deepocean-bay-e2e-"))
 const opts = {cwd:release,windowsHide:true,env}
 const args = ["--import",fixture,"server.mjs"]
 const cli = mode => execFileSync(process.execPath,[...args,mode],{...opts,encoding:"utf8",timeout:25000})
@@ -74,8 +77,14 @@ function call(path, body, headers={}) {
 let id
 const peer = credentials[0].client.id
 try {
-  await Promise.race([once(child.stdout,"data",{signal:AbortSignal.timeout(10000)}),
-    exited.then(()=>{throw new Error("Failed to start")})])
+  // Only the listening callback signals readiness. Earlier storage logs may precede it.
+  const signal = AbortSignal.timeout(10000)
+  let output=""
+  while (!output.includes("监听本机端口")) {
+    const [data] = await Promise.race([once(child.stdout,"data",{signal}),
+      exited.then(()=>{throw new Error("Failed to start")})])
+    output+=data.toString()
+  }
   assert.equal((await call("/healthz")).status,200)
   assert.equal((await call("/")).headers.location,"/login")
   const page = await call("/login")
@@ -108,6 +117,19 @@ try {
     assert.equal(r.status,200,action+" "+(r.json().error||""))
     return r.json()
   }
+  const born=await manage("bay")
+  assert.equal(born.state.trips,0)
+  assert.equal((await api({action:"bay",whale:peer})).status,400)
+  await Promise.all([
+    manage("bay",{update:{kind:"pack",value:1}}),
+    manage("bay",{update:{kind:"read",value:born.state.start}})
+  ])
+  const savedBay=await manage("bay")
+  assert.equal(savedBay.state.gear,1)
+  assert.equal(savedBay.state.cards[0].seen,true)
+  const persisted=await sql("SELECT count(*) AS n FROM bay_state WHERE whale=?",id).first()
+  assert.equal(persisted.n,env.DEEPOCEAN_BAY_DIR?0:1)
+  console.log("PASS · "+(env.DEEPOCEAN_BAY_DIR?"SQLite + MySQL":"MySQL")+" bay ownership and concurrent updates")
   await manage("settings",{provider:"ds",model:"deepseek-flash",enabled:true,pace:2,budget:48000,output:384,key:"fixture-only-token"})
   const {revision}=await manage("home")
   assert.equal((await api({action:"memory",whale:id,memory:"旧入口"})).status,400)
@@ -145,6 +167,7 @@ try {
 } finally {
   child.kill()
   await exited
+  if (env.DEEPOCEAN_BAY_DIR) rmSync(env.DEEPOCEAN_BAY_DIR,{recursive:true,force:true})
   if (id) {
     const cleanup = ["messages","private_chat","keepsakes","diary","prefs","whales"].map(table=>
       sql("DELETE FROM "+table+" WHERE "+(table==="messages"?"author":table==="whales"?"id":"whale")+" IN (?,?,?)",id,peer,credentials[1].client.id))

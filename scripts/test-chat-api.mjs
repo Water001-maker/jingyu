@@ -73,7 +73,8 @@ const data=load("app/data.ts")
 const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",data),
  ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
 let userId="test-owner"
-const {POST}=load("app/api/sea/route.ts",{...engine,getChatGPTUser:async()=>({userId})})
+const bayStore=load("app/bay-store.ts",{...engine,...load("app/bay-life.ts")})
+const {POST}=load("app/api/sea/route.ts",{...bayStore,...engine,getChatGPTUser:async()=>({userId})})
 const server=createServer(async(req,res)=>{
  try{
   const response=await POST(new Request(url,{method:req.method,headers:req.headers,body:req,duplex:"half"}))
@@ -258,6 +259,47 @@ try{
  assert((await post("home",{whale:reader})).hasKey)
  console.log("PASS · owner-only dismissal, stop patrol, revoke key, preserve author and other whales")
 
+ // Test the real bay route with an isolated clock, no network and no scheduler.
+ const beforeBayCalls=calls.length
+ const bay=update=>post("bay",{whale:reader,update})
+ const arrival=await bay()
+ assert.equal(arrival.state.cards.length,1)
+ assert.equal(arrival.state.trips,0)
+ await post("bay",{whale:other},400)
+ await post("bay",{whale:localWhale},400)
+ for(const update of [null,{kind:"pack",value:9},{kind:"display",value:1},{kind:"time",value:42},{kind:"star",value:0,on:true}]){
+  await post("bay",{whale:reader,update},400)
+ }
+ await bay({kind:"pack",value:1})
+ now=arrival.state.next+1
+ const departure=await bay()
+ assert.equal(departure.state.away.gear,1)
+ assert.equal(departure.state.gear,0)
+ await bay({kind:"pack",value:2})
+ now=departure.state.away.back+1
+ const returned=await bay()
+ assert.equal(returned.state.trips,1)
+ assert.equal(returned.state.gear,2)
+ assert.equal(returned.state.cards.length,2)
+ assert.equal(returned.state.finds[returned.state.cards[0].find].n,1)
+ const value=returned.state.cards[0].at
+ await bay({kind:"read",value})
+ await bay({kind:"star",value,on:true})
+ await bay({kind:"display",value:-1})
+ const restored=(await bay()).state
+ assert(restored.cards[0].seen&&restored.cards[0].star)
+ assert.equal(restored.display,-1)
+ assert.equal(restored.trips,1)
+ now+=365*86400000
+ const later=(await bay()).state
+ assert.equal(later.cards.length,90)
+ assert(later.cards.some(c=>c.star&&c.at===value))
+ assert.equal(later.log.length,60)
+ assert.equal(later.finds.reduce((n,x)=>n+x.n,0),later.trips)
+ assert.equal(calls.length,beforeBayCalls)
+ assert(!/fixture-only|@|secret|owner|vault|persona/.test(JSON.stringify(later)))
+ now-=365*86400000
+ console.log("PASS · bay isolation, simulation, invalid changes, read/star, bounded absence, no model calls")
  // A failed call must not write even a hidden fallback into the encrypted chat.
  const records=()=>db.prepare("SELECT id,pair FROM private_chat WHERE whale=? ORDER BY id").all(reader)
  const prior=records(),count=calls.length

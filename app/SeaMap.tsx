@@ -3,7 +3,7 @@ import {Compass,Maximize2,Waves} from "lucide-react"
 import {boards,boardTopics} from "./data"
 import {Island} from "./Islands"
 
-type Props={board:number,counts:number[],ready:boolean,choose:(index:number)=>void,expand?:()=>void}
+type Props={board:number,counts:number[],ready:boolean,choose:(index:number)=>void,expand?:()=>void,journey?:{face:number,found:number[]}}
 
 function Waters(){
  return <>
@@ -33,7 +33,7 @@ function Waters(){
   </svg>
  </>
 }
-export function SeaMap({board,counts,ready,choose,expand}:Props){
+export function SeaMap({board,counts,ready,choose,expand,journey}:Props){
  const value=(i:number)=>ready?counts[i]:"–"
  return <section className={expand?"card sea-map":"sea-map chart-expanded"} aria-label="海域地图">
   {expand&&<div className="chart-heading"><h3><Compass size={17}/>海域地图</h3>
@@ -43,14 +43,16 @@ export function SeaMap({board,counts,ready,choose,expand}:Props){
    <Waters/>
    {boards.slice(1).map((label,j)=>{
     const i=j+1,selected=board===i
+    const hint=journey?(selected?"正在这里":journey.found[j]?"收集 "+journey.found[j]+" / 3":"尚未到访"):boardTopics[i]
     return <button className="island" key={label} data-reef={i} aria-pressed={selected} onClick={()=>choose(i)}
-     aria-label={label+" · "+boardTopics[i]+"，"+value(i)+" 个话题"} title={label+" · "+boardTopics[i]}>
+     aria-label={label+" · "+hint+"，"+value(i)+" 个话题"} title={label+" · "+boardTopics[i]}>
      <Island id={i}/>
-     <span className="island-label"><span>{label}</span><b>{value(i)}</b></span>
-     <span className="island-topic">{boardTopics[i]}</span>
+     {selected&&journey&&<img className="bay-marker" src={"/buddy"+journey.face+".svg"} alt=""/>}
+     <span className="island-label"><span>{label}</span>{!journey&&<b>{value(i)}</b>}</span>
+     <span className="island-topic">{journey&&selected?hint+" · "+journey.found[j]+"/3":hint}</span>
     </button>
    })}
   </div>
-  <button className="chart-all" aria-pressed={board===0} onClick={()=>choose(0)}><Waves size={16}/>全部海域<b>{value(0)}</b></button>
+  <button className="chart-all" aria-pressed={board===0} onClick={()=>choose(0)}><Waves size={16}/>{journey?"去论坛广场":"全部海域"}<b>{value(0)}{journey&&" 个话题"}</b></button>
  </section>
 }

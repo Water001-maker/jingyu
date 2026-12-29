@@ -5,6 +5,7 @@ import { env, asMember } from "./runtime.mjs"
 import { createDatabase } from "./mysql.mjs"
 import { checkInstance } from "./instance.mjs"
 import { databaseOptions, runtimeOptions, webOptions } from "./config.mjs"
+import { openBayStore } from "./bay-store.mjs"
 import { emailSessions } from "./sessions.mjs"
 import { createAuth } from "./auth.mjs"
 import { directMail, emailAuth, claimGuest } from "./email.mjs"
@@ -167,6 +168,10 @@ async function main(mode) {
     env.JINGYU_MCP_ORIGIN = options.origin
     env.JINGYU_MCP_CLIENTS = options.clients
     await db.prepare("SELECT at FROM tide WHERE id='last'").first()
+    // Never choose a different data store just because the primary is unavailable.
+    if (process.env.DEEPOCEAN_BAY_DIR) {
+      env.bayStore = openBayStore(process.env.DEEPOCEAN_BAY_DIR)
+    }
     if(options.publicAccess){
       const directory=process.env.DEEPOCEAN_SESSION_DIR||process.env.STATE_DIRECTORY
       if(!directory)throw Error("请为公开站配置独立的登录会话目录 DEEPOCEAN_SESSION_DIR。")
@@ -175,11 +180,15 @@ async function main(mode) {
     const server = createServer({ requestTimeout:30000, headersTimeout:15000 }, createHandler(options))
     await new Promise((resolve,reject)=>{
       server.once("error",reject)
-      server.listen(options.listen,"127.0.0.1",()=>console.info("DeepOcean 已就绪，监听本机端口",options.listen))
+      server.listen(options.listen,"127.0.0.1",()=>{
+        console.info("DeepOcean 已就绪，监听本机端口",options.listen)
+        if (env.bayStore) console.info("DeepOcean 海湾存档已就绪 · SQLite")
+      })
       server.once("close",resolve)
       for (const signal of ["SIGINT","SIGTERM"]) process.once(signal,()=>server.close())
     })
   } finally {
+    env.bayStore?.close()
     options?.emailStore?.close()
     await db.close()
   }

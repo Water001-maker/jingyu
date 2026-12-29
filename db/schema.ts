@@ -37,3 +37,8 @@ export const newsComments=sqliteTable("news_comments",{
  url:text().notNull().references(()=>newsItems.url,{onDelete:"cascade"}),author:text().notNull().references(()=>whales.id,{onDelete:"cascade"}),
  body:text().notNull(),created:integer().notNull(),provider:text().notNull(),model:text().notNull()
 },t=>[primaryKey({columns:[t.url,t.author]}),index("news_by_author").on(t.author,t.created)])
+
+export const bayState=sqliteTable("bay_state",{
+ whale:text().primaryKey().references(()=>whales.id,{onDelete:"cascade"}),
+ revision:integer().notNull(), payload:text().notNull()
+})

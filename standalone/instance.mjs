@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto"
 import { migrate } from "./mysql.mjs"
 
-// Separate from the 14 application tables. A fresh setup must never adopt
+// Separate from the application tables. A fresh setup must never adopt
 // somebody else's database or continue with a replacement encryption key.
 export async function checkInstance(db, vault, bootstrapConfig) {
   const marker = createHmac("sha256", Buffer.from(vault,"base64")).update("DeepOcean/owner/v1").digest("hex")
