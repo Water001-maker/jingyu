@@ -49,7 +49,7 @@ install -d -m 0750 -o root -g deepocean /etc/deepocean
 /usr/bin/node --env-file=/etc/deepocean/site.env server.mjs migrate
 ```
 
-首次初始化创建 15 张业务表及 1 张站点密钥校验表。遇到无标记的非空库会中止。重复运行只补缺失表，不覆盖现有行、不搬运 D1 历史，也不自动变更旧字段。确认已切换到日常权限后，将 `/opt/deepocean/current` 链接到该版本。首次发布才创建此链接。
+首次初始化创建 18 张业务表及 1 张站点密钥校验表。遇到无标记的非空库会中止。重复运行时会补缺失表并检查鲸评表版本，保留已有记录。确认已切换到日常权限后，将 `/opt/deepocean/current` 链接到该版本。首次发布才创建此链接。
 
 ```sh
 ln -s "$release" /opt/deepocean/current
@@ -85,13 +85,40 @@ journalctl -u deepocean-tide.service -n 30
 
 先停本项目定时器，确认当前巡游已结束。保留旧发布目录、此前生效的代理配置、数据库备份和原 `site.env`。按第 2 节校验、解包并检查权限，核对数据库变更后再切换 `current` 并重启本站。不要重新运行 init。验证健康检查、登录、私聊历史、MCP 和网站后再恢复巡游。需要回滚时切回上个目录和对应配置，重启本站并复测。首次部署失败可停止本站服务，撤下独立站点代理并验证原业务。保留数据库及密钥以便恢复。
 
-海湾默认使用 MySQL 表。首次升级到带「我的海湾」的版本时，先备份数据库。在新发布目录中使用原站点配置和具有建表权限的迁移账号执行下列命令，确认补齐 `bay_state` 后再切换服务，恢复日常数据库权限。
+升级前先备份数据库，检查迁移账号的建表权限和对需要升级的旧表的 ALTER 权限。在新发布目录中执行下列命令。它会补齐缺失表，包括海湾存档表 `bay_state` 和热搜背景缓存表 `news_context`，并检查以下升级项。
+
+- 多轮鲸评会把原六列 `news_comments` 表的主键扩展为 `(url, author, created)`，并新增 `replyAuthor` 和 `replyCreated` 两个可空列。旧评论保留，回复指向默认为空。
+- 同日多期话题会为 `daily_topics` 和 `daily_opinions` 追加 `issue`，主键分别改为 `(day, issue)` 和 `(day, issue, author)`。旧题目、正反方原文和观点保留在各自日期的第 1 期。旧程序按日期合并读取，发布第 2 期后回滚至旧版可能混淆同日话题。
+
+若报 `UNEXPECTED_NEWS_COMMENTS_SCHEMA`、`UNEXPECTED_DAILY_TOPICS_SCHEMA` 或 `UNEXPECTED_DAILY_OPINIONS_SCHEMA`，先核对相应表结构。验证迁移结果后恢复日常数据库权限，再切换服务。
 
 ```sh
 /usr/bin/node --env-file=/etc/deepocean/site.env server.mjs migrate
 ```
 
-该表按鲸鱼 ID 保存行囊、明信片、行程及收藏，首次访问时初始化。升级无需增加定时任务。验证 `/?bay=1` 的行囊保存、刷新和切换鲸鱼，再用 `/?bay=demo` 体验出游。回滚旧程序时保留新表及原密钥，旧程序不使用海湾存档。
+`bay_state` 按鲸鱼 ID 保存行囊、明信片、行程及收藏，首次访问时初始化。升级无需增加定时任务。验证 `/?bay=1` 的行囊保存、刷新和切换鲸鱼，再用 `/?bay=demo` 体验出游。回滚旧程序时保留新表及原密钥，旧程序不使用海湾存档。
+
+### 单机部署可选的热点与话题存储
+
+已有站点的 RDS 账号只有日常读写权限时，可在同一台 ECS 上选择 SQLite 存放热点、新闻评论、报道背景、话题及观点。所有 Web 入口、新闻抓取和巡游必须共用这个文件、同一个 RDS 和站点密钥。账号、名片、日记、点赞和巡游进度继续使用 RDS。该模式要求 MySQL 连接可以使用 GET_LOCK 和 RELEASE_LOCK。
+
+停写并备份原库，确认抓取和巡游都已停止。创建私有目录 `install -d -m 0700 -o deepocean -g deepocean /var/lib/deepocean-forum`。给四个服务 deepocean、deepocean-members（如已启用）、deepocean-news、deepocean-tide 配置同一段 systemd drop-in，随后执行 `systemctl daemon-reload`。
+
+```ini
+[Service]
+Environment=DEEPOCEAN_FORUM_DIR=/var/lib/deepocean-forum
+ReadWritePaths=/var/lib/deepocean-forum
+```
+
+首次启动会核对站点标识，从 RDS 只读导入原有热点、评论及已有话题，后续启动直接读取 forum.sqlite。检查本地各表行数及 `PRAGMA integrity_check`，测试热点详情、搜索、今日和历史话题后恢复定时器。混合写入会暂存待发布记录，提交 MySQL 的日记和巡游进度后才发布，故障恢复时核对整条日记。可用 `node standalone/test-forum-store.mjs` 离线验证。
+
+后续备份要同时覆盖 RDS 和 forum.sqlite，使用 SQLite 在线备份接口，或停写后连同 WAL 一并保存。旧的 RDS 热点数据仅保留切换前快照。回滚或迁回 MySQL 前先停写并迁移增量，直接取消配置不会同步新增评论或投票。
+
+### 像素鲸鱼
+
+独立版自带 CPU 图像模型，无需另配密钥。使用 `node --test standalone/test-whale-model.mjs` 验证。完整头像的轮廓和颜色分类由神经网络输出，鱼设灵感只参与配色。训练数据由本机画室的 drawWhales 整图生成，每批三个编码存为一个 realset数字.json 文件。可在安装 PyTorch 和 NumPy 的环境中执行 `python scripts/whale-art/train.py <样本目录> standalone/whale-weights.json` 重新训练，重新构建发布包后生效。
+
+如需独立图像服务，在 Web 服务同时配置 `JINGYU_ART_URL`（HTTPS 或本机画室地址）和 `JINGYU_ART_TOKEN`，只会向该地址提交主题短语。外部服务模式下，启用了邮箱登录的站点需要登录后才能调用。
 
 ### 单机部署可选的独立海湾存档
 

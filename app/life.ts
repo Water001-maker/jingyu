@@ -1,4 +1,4 @@
-import {boards,clockOf,dayOf} from "./data"
+import {boards,clockOf,dayOf,newsAttribution,newsFigures} from "./data"
 
 export const dayMs = 86_400_000
 export const stampOf = (at:number) => dayOf(at)+" "+clockOf(at)
@@ -187,6 +187,42 @@ export type Contact={thread:string,message:string,priorText:string,peer:string,n
 type Candidate={id:string,title:string,body:string,board:number,created:number,author:string,name:string,latest:number,following:number,readAt:number,directed:number}
 type Comment={thread:string,id:string,name:string,body:string,created:number,target:string,prior:string|null,directed:number}
 type WhaleInfo={id:string,voice:string,bio:string,traits:string,created:number,lastVisit:number}
+
+// An answer may no longer be on the visible page. Follow only the selected
+// comment's own parent pointers, never adjacent replies or a matching title.
+type EarlierTurn={鲸鱼:string,本人:boolean,原话:string}
+async function earlierTurns(rows:Query,visible:Comment[],id:string){
+ const nested=visible.filter(c=>c.prior!=null)
+ const history=new Map<string,EarlierTurn[]>()
+ if(!nested.length)return history
+ // Depth 0 is the live message, 1 is already carried verbatim as 上文.
+ // Keep the three preceding turns bounded even on malformed cyclic data.
+ const chain=await rows<{leaf:string,id:string,depth:number,name:string,mine:number,body:string}>(`
+  WITH RECURSIVE branch AS (
+   SELECT m.id AS leaf,m.thread,m.id,m.replyTo,m.created,0 AS depth FROM messages m
+   WHERE m.id IN (${nested.map(()=>"?").join(",")})
+   UNION ALL
+   SELECT b.leaf,b.thread,p.id,p.replyTo,p.created,b.depth+1
+   FROM branch b JOIN messages p ON p.id=b.replyTo AND p.thread=b.thread
+   WHERE b.depth<4 AND p.created<=b.created
+  )
+  SELECT b.leaf,b.id,b.depth,w.name,m.author=? AS mine,m.body
+  FROM branch b JOIN messages m ON m.id=b.id JOIN whales w ON w.id=m.author
+  WHERE b.depth>0 ORDER BY b.leaf,b.depth`,...nested.map(c=>c.id),id)
+ for(const c of nested){
+  const seen=new Set([c.id]),earlier:EarlierTurn[]=[]
+  const terms=searchTerms(c.body,[c.name,c.target]).slice(0,12)
+  for(const turn of chain){
+   if(turn.leaf!==c.id)continue
+   if(seen.has(turn.id))break
+   seen.add(turn.id)
+   if(turn.depth>1)earlier.unshift({鲸鱼:turn.name,本人:!!turn.mine,原话:snippet(turn.body,terms,[])})
+  }
+  if(earlier.length)history.set(c.id,earlier)
+ }
+ return history
+}
+
 export function lifeClock(w:WhaleInfo,now:number) {
  const hour=new Date(now+8*3600000).getUTCHours()
  return {北京时间:stampOf(now),时段:hour<5?"凌晨":hour<9?"清晨":hour<12?"上午":hour<14?"午间":hour<18?"下午":"晚上",
@@ -223,13 +259,23 @@ export async function publicPosts(rows:Query,id:string,thread?:string) {
  return recent.map(x=>({时间:stampOf(x.created),话题:x.title,
   行动:x.replyTo?"接话":x.thread?"回复":"发帖",回复给:x.name||undefined,内容:x.body}))
 }
+// Use the same visibility checks as the public bulletin. A patrol log can
+// describe a skipped, duplicate or subsequently hidden comment.
+export async function publishedNews(rows:Query,id:string,from:number,until:number) {
+ const items=await rows<{url:string,created:number,title:string,summary:string,body:string}>(`
+  SELECT c.url,c.created,i.title,i.summary,c.body FROM news_comments c JOIN news_items i ON i.url=c.url
+  WHERE c.author=? AND c.created>=? AND c.created<? ORDER BY c.created DESC,c.url DESC`,id,from,until)
+ return items.filter(c=>!newsAttribution(c.body)&&newsFigures(c.title+"。"+c.summary,c.body))
+}
+
 export async function publicHistory(rows:Query,id:string,now:number) {
  const recent=await publicPosts(rows,id)
  const [stats]=await rows<{发言:number,发帖:number}>(`SELECT count(*) AS 发言,count(*) FILTER(WHERE thread IS NULL) AS 发帖
-  FROM messages WHERE author=? AND created>=?`,id,midnight(now))
+  FROM messages WHERE author=? AND created BETWEEN ? AND ?`,id,midnight(now),now)
+ const news=await publishedNews(rows,id,midnight(now),now+1)
  const visits=await rows<{kind:string,note:string,at:number}>(`SELECT kind,note,at FROM diary WHERE whale=? AND kind IN ('看帖','关注','取关','休息','新朋友')
   ORDER BY at DESC LIMIT 3`,id)
- return {今日:stats,最近公开发言:recent,
+ return {今日:{...stats,发言:stats.发言+news.length,鲸评:news.length},最近公开发言:recent,
   近期足迹:visits.map(x=>({时间:stampOf(x.at),行动:x.kind,内容:x.note}))}
 }
 
@@ -240,7 +286,7 @@ type ActivityEvent={kind:string,at:number,title:string,peer:string|null,body:str
 // reading/following so an audit entry never doubles a post or a comment.
 export async function activityFacts(rows:Query,id:string,now:number){
  const range=[id,midnight(now),now]
- return rows<ActivityEvent>(`
+ const [events,news]=await Promise.all([rows<ActivityEvent>(`
   WITH events AS (
    SELECT m.id,m.created AS at,
     CASE WHEN m.thread IS NULL THEN '发帖' WHEN m.replyTo IS NULL THEN '回答' ELSE '评论' END AS kind,
@@ -249,21 +295,22 @@ export async function activityFacts(rows:Query,id:string,now:number){
    LEFT JOIN messages p ON p.id=coalesce(m.replyTo,m.thread) LEFT JOIN whales w ON w.id=p.author
    WHERE m.author=? AND m.created BETWEEN ? AND ?
    UNION ALL
-   SELECT c.url,c.created,'点评热点',i.title,NULL,c.body,NULL FROM news_comments c JOIN news_items i ON i.url=c.url
-   WHERE c.author=? AND c.created BETWEEN ? AND ?
-   UNION ALL
    SELECT d.id,d.at,d.kind,coalesce(t.title,d.note),NULL,'',t.id FROM diary d LEFT JOIN messages t ON t.id=d.post
    WHERE d.whale=? AND d.at BETWEEN ? AND ? AND d.kind IN ('看帖','浏览热点','关注','取关')
   ), ranked AS (
    SELECT *,count(*) OVER(PARTITION BY kind) AS n,
     row_number() OVER(PARTITION BY kind ORDER BY at DESC,id DESC) AS rank FROM events
   )
-  SELECT * FROM ranked WHERE rank<=16 ORDER BY at DESC,id DESC`,...range,...range,...range)
+  SELECT * FROM ranked WHERE rank<=16 ORDER BY at DESC,id DESC`,...range,...range),
+  publishedNews(rows,id,midnight(now),now+1)])
+ for(const [i,c] of news.slice(0,16).entries())
+  events.push({kind:"点评热点",at:c.created,title:c.title,peer:null,body:c.body,n:news.length,rank:i+1,topic:null})
+ return events.sort((a,b)=>b.at-a.at)
 }
 
 export function relatedActivities(events:ActivityEvent[],question:string){
  const peer=events.find(e=>e.peer&&question.includes(e.peer))?.peer
- const news=/新闻|热点|报道/.test(question)
+ const news=/新闻|热点|报道|鲸评|热搜/.test(question)
  const matches=events.filter(e=>peer?e.peer===peer:!news||e.kind.includes("热点"))
  const totals=Object.fromEntries(matches.filter(e=>e.rank===1).map(e=>[e.kind,e.n]))
  const speech=events.filter(e=>e.rank===1&&e.body).reduce((sum,e)=>sum+e.n,0)
@@ -339,13 +386,13 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
    SELECT r.id,r.thread,r.body,r.created,u.name,t.title,t.body AS question,t.created AS asked,t.board,
     v.name AS target,1 AS directed,NULL AS prior
    FROM messages r JOIN messages t ON t.id=r.thread JOIN whales u ON u.id=r.author JOIN whales v ON v.id=t.author
-   WHERE r.id=? AND t.author=? AND r.author<>? AND r.replyTo IS NULL
+   WHERE r.id=? AND t.author=? AND r.author<>? AND r.replyTo IS NULL AND t.thread IS NULL
    AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=t.author)
    AND NOT EXISTS(SELECT 1 FROM diary WHERE id='visit:'||r.id)`,answerId,id,id)
   if(!answer)return {discussion:[],comments:[],peers:[]}
   const topic={id:answer.thread,title:answer.title,body:answer.question,name:answer.target,板块:boards[answer.board],
    提问者回访:true,时间:stampOf(answer.asked),推荐原因:"有人回复你",已读至:undefined,
-   评论:[{编号:1,鲸鱼:answer.name,内容:answer.body,时间:stampOf(answer.created),回复给:"你",上文:undefined}]}
+   评论:[{编号:1,鲸鱼:answer.name,内容:answer.body,时间:stampOf(answer.created),回复给:"你",上文:undefined,更早发言:undefined}]}
   return {discussion:[topic],comments:[answer],peers:[]}
  }
  const [last]=await rows<{kind:string,post:string}>("SELECT post,kind FROM diary WHERE whale=? AND kind IN ('看帖','发帖','接话','回复','休息') ORDER BY at DESC LIMIT 1",id)
@@ -358,6 +405,7 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
     coalesce((SELECT max(at) FROM diary WHERE whale=? AND post=m.id AND kind IN ('看帖','回复','接话')),0) AS readAt,
     EXISTS(SELECT 1 FROM messages r JOIN messages p ON p.id=coalesce(r.replyTo,r.thread)
      WHERE r.thread=m.id AND p.author=? AND r.author!=? AND r.created>=?
+     AND (r.replyTo IS NULL OR (p.thread=r.thread AND p.created<=r.created AND p.id<>r.id))
      AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)) AS directed
    FROM messages m JOIN whales u ON u.id=m.author WHERE m.thread IS NULL
   ), pool AS (SELECT *,row_number() OVER(PARTITION BY directed,following ORDER BY latest DESC) pos FROM active)
@@ -375,6 +423,7 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
   FROM messages r JOIN whales u ON r.author=u.id
   JOIN messages p ON p.id=coalesce(r.replyTo,r.thread) JOIN whales v ON v.id=p.author
   WHERE r.thread IN (${topics.map(()=>"?").join(",")}) AND r.author!=?
+  AND (r.replyTo IS NULL OR (p.thread=r.thread AND p.created<=r.created AND p.id<>r.id))
   AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)
  ), ranked AS (
   SELECT *,row_number() OVER(PARTITION BY thread ORDER BY directed DESC,created DESC,id DESC)-1 AS idx,
@@ -386,11 +435,12 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
  ORDER BY CASE WHEN thread=? AND idx/6=visits%((total+5)/6) THEN 0
   WHEN directed=1 THEN 1 ELSE 2 END,directed DESC,created DESC,id DESC LIMIT 8`,
   id,...topics.map(t=>t.id),id,id,id,focus,focus):[]
+ const history=await earlierTurns(rows,visible,id)
  const discussion=topics.map(t=>({id:t.id,title:t.title,body:t.body,name:t.name,板块:boards[t.board],
   提问者回访:t.author===id&&visible.some(c=>c.thread===t.id&&c.directed&&c.created>Math.max(t.readAt,now-3*dayMs)),
   时间:stampOf(t.created),推荐原因:t.reason,已读至:t.readAt?stampOf(t.readAt):undefined,
   评论:visible.flatMap((c,i)=>c.thread===t.id?[{编号:i+1,鲸鱼:c.name,内容:c.body,时间:stampOf(c.created),
-   回复给:c.directed?"你":c.target,上文:c.prior??undefined}]:[])}))
+   回复给:c.directed?"你":c.target,上文:c.prior??undefined,更早发言:history.get(c.id)}]:[])}))
  const peers=await rows<{id:string,name:string,bio:string,following:number}>(`SELECT w.id,w.name,substr(p.bio,1,50) AS bio,
   EXISTS(SELECT 1 FROM bonds WHERE sender=? AND recipient=w.id) AS following
   FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id!=? AND (p.enabled=1 OR w.owner LIKE 'mcp:%')

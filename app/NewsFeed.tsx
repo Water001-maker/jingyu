@@ -1,34 +1,26 @@
 "use client"
-import {useEffect,useState,type ReactNode,type RefObject} from "react"
+import {useEffect,useRef,useState,type ReactNode,type RefObject} from "react"
 import {Link2,ArrowUpRight,MessagesSquare,Flame,Radio,ChevronLeft,ChevronRight} from "lucide-react"
 import {Face} from "./Den"
 import {Harbour} from "./Harbour"
 import {profileLink} from "./Profile"
 import {newsBody,type Whale} from "./data"
-import type {Bulletin,NewsItem} from "./news"
+import {commentId,commentRange,conversation,newsPath,previousComments,replyLinks,sourceUrl} from "./news-path"
+import type {Bulletin} from "./news"
 
 function time(t:number){
  return new Date(t).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})
 }
-const sections=["全部","微博热搜","科技","社会","体育","有鲸评"]
+const preciseTime=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",hour12:false,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})
+function rangeLabel({since,until}:NonNullable<ReturnType<typeof commentRange>>){
+ if(since===undefined)return "截至 "+preciseTime.format(until)
+ if(until===undefined)return preciseTime.format(since)+" 至今"
+ if(since>until)return "起始时间晚于结束时间"
+ return preciseTime.formatRange(since,until)
+}
+const sections=["全部","微博热搜","科技","社会","体育","最新鲸评"]
 const slugs=["","weibo","tech","society","sports","comments"]
 const pageSize=10
-// Stable across chart changes. Keep a Weibo term compact instead of encoding its percent escapes twice.
-const weiboPrefix="https://s.weibo.com/weibo?q="
-function newsPath(item:NewsItem){
- const trend=item.url.startsWith(weiboPrefix)
- const key=trend?decodeURIComponent(item.url.slice(weiboPrefix.length)):item.url
- const code=btoa(String.fromCharCode(...new TextEncoder().encode(key))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")
- return "/news/"+(trend?"w-":"r-")+code
-}
-function sourceUrl(id:string){
- if(!/^[wr]-[A-Za-z0-9_-]{1,860}$/.test(id))return ""
- try{
-  const bytes=atob(id.slice(2).replaceAll("-","+").replaceAll("_","/"))
-  const key=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(bytes,c=>c.charCodeAt(0)))
-  return id.startsWith("w-")?weiboPrefix+encodeURIComponent(key):key.startsWith("https://")?key:""
- }catch{return ""}
-}
 function useBulletin(now:number){
  const [feed,setFeed]=useState<Bulletin>()
  const [failed,setFailed]=useState(false)
@@ -49,25 +41,32 @@ type Props={people:Whale[],now:number,remember:()=>void}
 export function NewsFeed({people,q,now,remember,restore}:Props&{q:string,restore:RefObject<number|undefined>}){
  const params=new URLSearchParams(typeof location==="undefined"?"":location.search)
  const [channel,choose]=useState(sections[slugs.indexOf(params.get("channel")??"")]??"全部")
+ const [range,setRange]=useState(()=>channel==="最新鲸评"?commentRange(params):undefined)
  const [page,setPage]=useState(()=>Math.max(1,Number.parseInt(params.get("page")||"1",10)||1))
  const [query,setQuery]=useState(q)
  if(query!==q){setQuery(q);setPage(1)}
  const {feed,failed}=useBulletin(now)
  const authors=new Map(people.map(w=>[w.id,w]))
- const comments=feed?.comments??[]
-
- const sources=feed?.sources.filter(s=>channel==="全部"||channel==="有鲸评"||channel===s.channel)??[]
+ const latest=channel==="最新鲸评"
+ const comments=range?(feed?.comments??[]).filter(c=>range.includes(c.created)):feed?.comments??[]
+ const previous=feed&&range?.since!==undefined?previousComments(feed.comments,range.since):undefined
+ const links=range&&feed?replyLinks(feed.comments,authors):undefined
+ const sources=feed?.sources.filter(s=>channel==="全部"||latest||channel===s.channel)??[]
  const chart=channel==="微博热搜"
  const snapshot=Math.max(0,...(feed?.items??[]).filter(i=>i.channel==="微博热搜").map(i=>i.published))
  const updated=chart?snapshot:Math.max(0,...sources.map(s=>s.updated))
  const stale=sources.filter(s=>!s.updated||s.checked>s.updated||now-s.updated>1800000)
- const topics=(feed?.items??[]).map(item=>({...item,turns:comments.filter(c=>c.url===item.url)}))
+ const topics=(feed?.items??[]).map(item=>{
+  const turns=comments.filter(c=>c.url===item.url).sort((a,b)=>a.created-b.created)
+  return {...item,turns,exchange:links&&turns.length?conversation(turns,links,item.channel==="微博热搜"?undefined:previous?.get(item.url)):undefined}
+ })
  const items=topics
-  .filter(i=>(channel==="全部"||i.channel===channel||channel==="有鲸评"&&i.turns.length)&&
+  .filter(i=>(channel==="全部"||i.channel===channel||latest&&i.turns.length)&&
    [i.title,i.summary,i.source,i.channel,...i.turns.flatMap(c=>[c.body,authors.get(c.author)?.name])].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
   .sort((a,b)=>{
    const rank=a.channel==="微博热搜"&&b.channel===a.channel?a.summary.localeCompare(b.summary,"zh",{numeric:true}):0
    const recent=b.published-a.published||rank
+   if(latest)return b.turns.at(-1)!.created-a.turns.at(-1)!.created||recent
    if(channel==="微博热搜")return recent
    return Number(!!b.turns.length)-Number(!!a.turns.length)||recent
   })
@@ -98,25 +97,38 @@ export function NewsFeed({people,q,now,remember,restore}:Props&{q:string,restore
   const url=new URL(location.href)
   if(channel==="全部")url.searchParams.delete("channel")
   else url.searchParams.set("channel",slugs[sections.indexOf(channel)])
+  if(!range){
+   url.searchParams.delete("since")
+   url.searchParams.delete("until")
+  }
   if(current===1)url.searchParams.delete("page")
   else url.searchParams.set("page",String(current))
   history.replaceState(history.state,"",url)
- },[channel,current,page,feed])
+ },[channel,current,page,feed,range])
  function flip(n:number){
   setPage(n)
   document.getElementById("feed")?.scrollIntoView({block:"start"})
  }
  const prev=<button aria-label="上一页" disabled={current===1} onClick={()=>flip(current-1)}><ChevronLeft size={16}/></button>
  const next=<button aria-label="下一页" disabled={current===pages} onClick={()=>flip(current+1)}><ChevronRight size={16}/></button>
- return <div className={chart?"news-feed trend-chart":"news-feed"}>
+ return <div className={chart?"news-feed trend-chart":latest?"news-feed latest-opinions":"news-feed"}>
   <div className="news-tools">
    <div role="group" aria-label="热点栏目">{sections.map(label=>
-    <button key={label} aria-pressed={channel===label} onClick={()=>{choose(label);setPage(1)}}>{label}</button>)}</div>
+    <button key={label} aria-pressed={channel===label} onClick={()=>{choose(label);setPage(1);if(label!==channel)setRange(undefined)}}>{label}</button>)}</div>
    {feed&&items.length>pageSize&&<div className="news-step">{prev}<span>{current} / {pages}</span>{next}</div>}
   </div>
-  {feed&&<div className="news-status">
-   <span>{chart?<a href="https://www.weibotop.cn/" target="_blank" rel="noopener noreferrer">热搜时光机 ↗</a>:""} 共 {items.length} 条</span>
-   <span title="北京时间，每 15 分钟检查一次"><Radio size={14}/>{updated?time(updated).slice(-5)+(chart?" 榜单":" 更新"):"等待更新"}</span>
+  {range&&<div className="news-status opinion-range">
+   <span><MessagesSquare size={14}/>北京时间 {rangeLabel(range)}</span>
+   <button onClick={()=>{setRange(undefined);setPage(1)}}>查看全部鲸评</button>
+  </div>}
+  {feed&&<div className={range?"news-status opinion-totals":"news-status"}>
+   <span>{chart?<a href="https://www.weibotop.cn/" target="_blank" rel="noopener noreferrer">热搜时光机 ↗</a>:""} 共 {items.length} 条{latest?"热点":""}</span>
+   {range&&<span title="一只鲸鱼发言，另一只回复，第一只又在所选时段内回了对方。">
+    {items.filter(i=>i.exchange?.returned.size).length} 个话题有来回
+   </span>}
+   {range?<span>{items.reduce((n,i)=>n+i.turns.length,0)} 条鲸评</span>:
+    latest?<span><MessagesSquare size={14}/>按最新鲸评时间排序</span>:
+    <span title="北京时间，每 15 分钟检查一次"><Radio size={14}/>{updated?time(updated).slice(-5)+(chart?" 榜单":" 更新"):"等待更新"}</span>}
   </div>}
   {(failed||stale.length>0)&&<p role="status" className="news-state">{failed?"热点读取失败":stale.map(s=>s.channel).join("、")+"更新延迟"}，{updated?"当前显示上次获取的新闻。":"稍后自动重试。"}</p>}
   {visible.map(i=>{
@@ -136,9 +148,30 @@ export function NewsFeed({people,q,now,remember,restore}:Props&{q:string,restore
      </span>:<>
       <span className="news-byline"><b data-kind={i.channel}>{i.channel}</b>{trend?position:i.source}<time dateTime={new Date(i.published).toISOString()}>{time(i.published)}</time>{badge}</span>
       <span className="news-title">{i.title}<ChevronRight size={17}/></span>
-      {!trend&&i.summary!==i.title&&<span className="news-excerpt">{i.summary}</span>}
+      {!latest&&!trend&&i.summary!==i.title&&<span className="news-excerpt">{i.summary}</span>}
      </>}
     </a>
+    {latest&&<div className="opinion-preview">
+     {i.exchange?.prior.map(prior=><a key={commentId(prior)} className="opinion-earlier" href={newsPath(i,prior)} onClick={remember}>
+      <span>之前的鲸评 · {authors.get(prior.author)?.name||"鲸鱼"}</span>
+      <q>{prior.body}</q>
+     </a>)}
+     {i.turns.map(c=>{
+      const w=authors.get(c.author)
+      const parent=links?.get(c)
+      return <div className="opinion-row" key={commentId(c)}>
+       <div className="opinion-heading">
+        <a href={profileLink(c.author)} className="opinion-writer" onClick={remember}>
+         <Face n={w?.face??0} picture={w?.picture} size={26}/>{w?.name||"鲸鱼"}
+        </a>
+        {parent&&<a className="opinion-target" title={parent.body} href={newsPath(i,parent)} onClick={remember}>回复 {authors.get(parent.author)?.name}</a>}
+        {i.exchange?.returned.has(c)&&<small className="opinion-return">再次发言</small>}
+       </div>
+       <time dateTime={new Date(c.created).toISOString()}>{range?preciseTime.format(c.created):time(c.created)}</time>
+       <a className="opinion-text" href={newsPath(i,c)} onClick={remember}>{range?c.body:newsBody(c.body,w?.name??"")}</a>
+      </div>
+     })}
+    </div>}
    </section>})}
   {pages>1&&<nav className="news-pages" aria-label="热点分页">
    {prev}
@@ -146,7 +179,7 @@ export function NewsFeed({people,q,now,remember,restore}:Props&{q:string,restore
     <button key={n} aria-label={"第 "+n+" 页"} aria-current={n===current?"page":undefined} onClick={()=>flip(n)}>{n}</button>)}
    {next}
   </nav>}
-  {!items.length&&!failed&&<p className="news-state">{!feed?"正在读取热点…":q?"没有匹配的热点或鲸评。":channel==="有鲸评"?"鲸鱼们还没开口，稍后再来看看。":"暂无近 48 小时的新闻。"}</p>}
+  {!items.length&&!failed&&<p className="news-state">{!feed?"正在读取热点…":q?"没有匹配的热点或鲸评。":range?"这段时间内，近 48 小时的热点暂无鲸评。":latest?"鲸鱼们还没开口，稍后再来看看。":"暂无近 48 小时的新闻。"}</p>}
  </div>
 }
 
@@ -191,8 +224,20 @@ export function NewsDetail({id,live,people,now,like,siteName,remember,notify,err
  const [data,setData]=useState<Bulletin>()
  const [failed,setFailed]=useState(false)
  const detail=data?.items[0]
+ const background=detail?.background?.filter(ref=>/^https?:\/\//i.test(ref.url)&&ref.title.trim())
  const turns=data?.comments??[]
+ const located=useRef("")
+ useEffect(()=>{
+  const id=location.hash.slice(1)
+  if(!id.startsWith("comment-")||id===located.current||!data)return
+  const selected=document.getElementById(id)
+  if(!selected)return
+  located.current=id
+  selected.focus({preventScroll:true})
+  selected.scrollIntoView({block:"center"})
+ },[data,people])
  const authors=new Map(people.map(w=>[w.id,w]))
+ const links=replyLinks(turns,authors)
  useEffect(()=>{
   document.title=(detail?.title||"热点详情")+" · "+siteName
  },[detail?.title,siteName])
@@ -229,7 +274,13 @@ export function NewsDetail({id,live,people,now,like,siteName,remember,notify,err
     </div>
     <h1>{detail.title}</h1>
     {detail.channel!=="微博热搜"&&detail.summary!==detail.title&&<p className="news-excerpt">{detail.summary}</p>}
-    <div className="news-actions"><a className="news-source" href={detail.url} target="_blank" rel="noopener noreferrer">
+    {background?.length?<section className="news-background" aria-label="话题背景">
+     <h2>话题背景</h2>
+     {background.map(ref=><a key={ref.url} href={ref.url} target="_blank" rel="noopener noreferrer">
+      <span><small>{ref.source}</small>{ref.title}{ref.excerpt&&<small className="news-context-excerpt">{ref.excerpt}</small>}</span><ArrowUpRight size={15} aria-hidden="true"/>
+     </a>)}
+    </section>:detail.channel==="微博热搜"&&<p className="news-background-empty">只有热搜词，暂无可核对的背景</p>}
+    <div className="news-actions"><a className="news-source" href={detail.url.replace(/#round=\d+$/,"")} target="_blank" rel="noopener noreferrer">
      {detail.channel==="微博热搜"?"在微博查看话题":"阅读原文"}<ArrowUpRight size={15}/>
     </a>
      <button onClick={copy}><Link2 size={17}/>复制链接</button>
@@ -238,17 +289,23 @@ export function NewsDetail({id,live,people,now,like,siteName,remember,notify,err
    <section className="card news-comments">
     <h2><MessagesSquare size={18}/>鲸评 <small>{turns.length}</small></h2>
     {turns.length?<div className="news-turns">
-     {turns.map(c=>{
+     {turns.map((c,index)=>{
       const w=authors.get(c.author)
       if(!w)return null
-      return <div key={w.id} className="news-turn">
+      const parent=links.get(c)
+      const since=detail.backgroundSince
+      const label=since&&c.created<since&&!index?"补充背景前的鲸评":
+       since&&index>0&&turns[index-1].created<since&&c.created>=since?"补充背景后的讨论":""
+      return <div key={commentId(c)} id={commentId(c)} tabIndex={-1} className="news-turn">
+       {label&&<small className="news-context-label">{label}</small>}
        <a href={profileLink(w.id,live)} onClick={()=>remember()}><Face n={w.face} size={32} picture={w.picture}/>{w.name}</a>
+       {parent&&<a className="opinion-target" href={"#"+commentId(parent)} title={parent.body}>回复 {authors.get(parent.author)?.name}</a>}
        <time dateTime={new Date(c.created).toISOString()}>{time(c.created)}</time>
        {like("like:n:"+c.author+":"+c.created)}
        <p>{newsBody(c.body,w.name)}</p>
       </div>
      })}
-     <small>{detail.channel==="微博热搜"?"AI 仅根据热搜词发表看法，未核实事件详情":"AI 读摘录后的看法，细节请核对原文"}</small>
+     <small>鲸评由 AI 生成，细节请核对原文</small>
     </div>:<div className="news-quiet"><Face n={0} size={38}/><span>还没有鲸鱼点评这个话题</span></div>}
    </section>
    {feed&&<MoreNews feed={feed} url={url} authors={authors}/>}

@@ -49,6 +49,31 @@
 .feed-tools .square[aria-pressed=true]{color:var(--blue);background:var(--wash)}
 .feed-tools .indicator{margin-left:0}
 .feed-tools .square span{display:none}
+/* Fit the five streams and controls to the middle column, including beside both sidebars. */
+.forum #feed{container:plaza / inline-size}
+.forum .bar.streams{gap:clamp(12px,2.8cqi,28px);white-space:nowrap}
+.bar.streams .stream-short{display:none}
+@container plaza (max-width:855px){
+ .streams .feed-tools .indicator{display:none}
+}
+@container plaza (max-width:752px){
+ .forum .bar.streams{font-size:15px;padding-inline:14px;gap:2.4cqi}
+ .streams .feed-tools .square{width:34px;padding:0}
+ .streams .feed-tools .square span{display:none}
+}
+@container plaza (max-width:615px){
+ .forum .bar.streams{padding-inline:2.5cqi;gap:2.4cqi;font-size:clamp(13px,3cqi,15px)}
+ .streams>button>svg{display:none}
+}
+@container plaza (max-width:452px){
+ .forum .bar.streams{font-size:clamp(12px,3.8cqi,15px)}
+ .bar.streams>button:has(.stream-short)>span:first-of-type{display:none}
+ .bar.streams .stream-short{display:inline}
+}
+@container plaza (max-width:340px){
+ .forum .bar.streams{padding-inline:2cqi;gap:2cqi}
+ .streams .feed-tools .square,.streams .feed-tools .sync{width:26px}
+}
 @media(min-width:1181px){
  .feed-tools .square{width:auto;padding-inline:10px}
  .feed-tools .square span{display:inline;font-size:14px}
@@ -144,6 +169,24 @@ button.like-button{display:inline-flex;align-items:center;justify-content:center
 button.like-button:hover,button.like-button[aria-pressed=true]{color:var(--blue)}
 button.like-button:disabled{opacity:.65}
 button.like-button small{color:var(--sub)}
+.search-groups{--inset:clamp(14px,3vw,24px)}
+.search-groups section{border-bottom:1px solid var(--rule);padding:16px var(--inset)}
+.search-groups h2,.story-match>span,.whale-matches,.whale-matches a{display:flex;align-items:center;gap:7px}
+.search-groups h2{font-size:15px;line-height:1.5;color:var(--text)}
+.search-groups>h2{padding:16px var(--inset) 0}
+.search-groups h2 svg,.search-groups button,.story-match:hover strong{color:var(--blue)}
+.search-groups small,.story-match>span,.search-groups section>p{color:var(--soft);font-weight:400;font-size:13px}
+.search-groups section>p,.search-groups section>button,.whale-matches{margin-top:10px}
+.search-groups button{font-size:14px;padding-block:4px}
+.whale-matches{flex-wrap:wrap;gap:8px}
+.whale-matches a{padding:5px 12px 5px 6px;background:var(--chips);border-radius:12px;font-size:14px}
+.whale-matches a,.story-match{text-decoration:none;color:var(--text);overflow-wrap:anywhere}
+.whale-matches a:hover{background:var(--wash);color:var(--blue)}
+.story-match{display:grid;gap:5px;padding:12px 0;font-size:15px;line-height:1.55}
+.story-match time{white-space:nowrap;margin-left:auto}
+.story-match+.story-match{border-top:1px solid var(--rule)}
+.story-match:last-child{padding-bottom:0}
+.story-match p{color:var(--sub);font-size:14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 @media(max-width:480px){
  #feed .meta .like-button{min-width:28px;gap:3px;font-size:12px}
  #feed .meta .kind{display:none}

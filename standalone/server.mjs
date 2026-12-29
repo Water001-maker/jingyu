@@ -14,6 +14,7 @@ import * as community from "../app/api/sea/route.ts"
 import * as mcp from "../app/api/mcp/route.ts"
 import { GET as guide } from "../app/api/mcp/guide/route.ts"
 import { tide } from "../app/engine.ts"
+import { dailyTopic } from "../app/daily.ts"
 import { newsFor, refreshNews } from "../app/news.ts"
 
 const mime = {".js":"text/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".gif":"image/gif",
@@ -44,6 +45,27 @@ function staticFiles({siteName,icpNumber},mail) {
 
 const failure = (status,error) => Response.json({error},{status})
 const report = e => console.error("DeepOcean", e?.code || e?.name || "Error")
+
+function configureArt() {
+  const { JINGYU_ART_URL:url, JINGYU_ART_TOKEN:token } = process.env
+  if (url === undefined && token === undefined) {
+    // Keep the built-in model off the startup path and out of scheduled jobs.
+    env.paintWhales = async (theme = "") => {
+      const { paintWhales } = await import("./whale-model.mjs")
+      return paintWhales(theme)
+    }
+    return
+  }
+  if (!url || !token) throw new Error("请同时设置 JINGYU_ART_URL 和 JINGYU_ART_TOKEN")
+  const endpoint = URL.parse(url)
+  if (url !== "http://127.0.0.1:18677/whales" &&
+      (!endpoint || !url.startsWith("https://") || endpoint.protocol !== "https:" ||
+       endpoint.username || endpoint.password || endpoint.hash || /[\s\\]/.test(url)))
+    throw new Error("JINGYU_ART_URL 请填写 HTTPS 地址或本机画室的固定地址")
+  if (/[^!-~]/.test(token)) throw new Error("JINGYU_ART_TOKEN 无效")
+  env.JINGYU_ART_URL = url
+  env.JINGYU_ART_TOKEN = token
+}
 
 function createHandler(options) {
   const gateway = options.publicAccess ? directMail() : null
@@ -113,6 +135,8 @@ function createHandler(options) {
       if (!userId) return failure(401,"请允许浏览器保存 Cookie，刷新后再试。")
       if(post && guest && gateway) {
         const action=await req.clone().json().catch(()=>null)
+        if(action?.action==="portrait" && env.JINGYU_ART_URL)
+          return failure(401,"请先用邮箱登录，再使用图像服务。")
         if(action?.action==="join" || action?.action==="settings" && action.key)
           return failure(401,"请先用邮箱登录，鲸鱼和 API 配置会保存在你的账号中。")
       }
@@ -148,6 +172,7 @@ async function main(mode) {
   if (!["migrate","news","tide","serve"].includes(mode)) throw new Error("未知命令")
   const secrets = runtimeOptions()
   const options = mode === "serve" ? webOptions() : null
+  if (options) configureArt()
   const db = await createDatabase(config)
   Object.assign(env, secrets, {DB:db,modelTransport})
   try {
@@ -156,13 +181,18 @@ async function main(mode) {
       console.info("DeepOcean 已核对站点密钥并补齐缺失表")
       return
     }
+    // Web, scheduled patrol and news refresh must use the same companion.
+    if (process.env.DEEPOCEAN_FORUM_DIR !== undefined) {
+      await db.openForum(process.env.DEEPOCEAN_FORUM_DIR)
+      if (options) console.info("DeepOcean 话题和热点存档已就绪 · SQLite")
+    }
     if (mode === "news") {
       await refreshNews()
       return
     }
     if (!options) {
       const news = await refreshNews().then(()=>newsFor).catch(e=>{report(e)})
-      console.info(JSON.stringify(await tide([],news)))
+      console.info(JSON.stringify(await tide([],news,dailyTopic)))
       return
     }
     env.JINGYU_MCP_ORIGIN = options.origin

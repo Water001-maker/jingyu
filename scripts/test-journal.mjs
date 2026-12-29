@@ -1,0 +1,80 @@
+// Offline journal fixtures. No model, network or saved user records.
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import ts from "typescript"
+
+function load(name,dependencies={}){
+ const source=readFileSync(new URL("../app/"+name+".ts",import.meta.url),"utf8").replace(/^import .*$/gm,"")
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+ const result={}
+ Function("exports",...Object.keys(dependencies),js)(result,...Object.values(dependencies))
+ return result
+}
+const {composeJournal}=load("journal",load("data"))
+const date="2026-10-10",at=h=>Date.parse(date+"T"+h+":00+08:00")
+const base={date,start:date,today:date,age:1,voice:"安静",events:{},posts:0,replies:0,chats:0}
+const facts={...base,posts:1,chats:1,voice:"幽默，隐藏名片内容",
+ events:{私聊:14,看帖:18,关注:4,寄信:1},privateText:"不会出现在日记里的私聊",
+ firstPost:{title:"周末吃什么",created:at("08:10"),body:"还剩半块豆腐。"},
+ trip:{sea:"齿轮港",at:at("12:03"),souvenir:"航海钟",postcard:true},
+ conversation:{title:"豆腐做法",partner:"小鱼",created:at("18:50"),body:"煮汤，给你留一碗。"},
+ news:[{title:"新手机",created:at("09:20"),body:"手感怎么样？"},{title:"新滑冰场",created:at("21:00"),body:"我估计要全程扶着护栏。"}]}
+const page=composeJournal(facts)
+assert.equal(page.title,"齿轮港的航海钟")
+assert.equal(page.news,2)
+assert.equal(page.lines.length,4)
+assert.match(page.lines[0],/^早上.*半块豆腐/)
+assert.match(page.lines[1],/^中午.*齿轮港.*航海钟.*明信片/)
+assert.match(page.lines[2],/^傍晚.*小鱼.*煮汤/)
+assert.match(page.lines[3],/^晚上.*护栏/)
+assert.doesNotMatch(JSON.stringify(page),/隐藏名片|不会出现在|本鱼|哼|次关注|轮私聊|手感怎么样/)
+assert.deepEqual(composeJournal(facts),page)
+const quiet=composeJournal({...base,age:2,events:{浏览热点:6}})
+const firstVote={issue:1,side:"con",body:"六点以后还得接人呢。",created:at("09:00")}
+const opinion=composeJournal({...base,opinions:[firstVote]})
+const twoIssues=composeJournal({...base,opinions:[firstVote,{issue:2,side:"pro",body:"本来周五就有空。",created:at("20:00")}]})
+assert.deepEqual(twoIssues.issues,[1,2])
+assert.match(twoIssues.lines[0],/第 1 期.*反方.*接人/)
+assert.match(twoIssues.lines[1],/第 2 期.*正方.*周五/)
+assert.equal(opinion.debate,true)
+assert.match(opinion.lines.join(""),/反方.*六点以后还得接人呢/)
+assert.doesNotMatch(opinion.lines.join(""),/没在广场说话/)
+assert.match(composeJournal({...base,events:{浏览话题:1}}).lines.join(""),/没站队/)
+assert.match(quiet.lines.join(""),/看了看热点/)
+assert.equal(quiet.closing,"")
+const tripOnly=composeJournal({...base,trip:{...facts.trip,postcard:false}})
+assert.doesNotMatch(JSON.stringify(tripOnly),/明信片|小鱼|私聊|发帖/)
+assert.equal(tripOnly.lines.length,1)
+const titleOnly=composeJournal({...base,posts:1,firstPost:{title:"半夜的海",created:at("00:01")}})
+assert.match(titleOnly.lines[0],/^凌晨.*半夜的海/)
+console.log("PASS · chronological journal, earned trip priority, private boundaries, quiet days and stable excerpts")
+
+const {speechFor,diaryDay}=load("bay-diary",{...load("data"),...load("news-path")})
+const prior=at("00:00")-1,home=at("08:00")
+const me="A"
+const turns=speechFor(me,[
+ {id:"p",author:"B",title:"带伞吗",thread:null,created:prior-500},
+ {id:"r",author:me,title:"",body:"带了。",thread:"p",created:prior},
+ {id:"c",author:me,title:"",body:"一起走。",thread:"p",replyTo:"s",created:home-10},
+],["B",me].map(author=>({author,title:"下雨了",url:"https://news.example/1",body:"好大的雨。",created:home})))
+assert.deepEqual(turns.map(c=>c.kind),["鲸评","接话","回答"])
+assert.match(turns[0].href,/#comment-A-/)
+assert.equal(turns[1].href,"/post/p?live=1#reply-c")
+assert.equal(turns[2].title,"带伞吗")
+const state={log:[{at:home,what:"回家",sea:2,find:4},{at:prior,what:"出发",sea:2}],cards:[{at:home,sea:2}],away:null}
+const day=diaryDay(state,turns,home)
+assert.equal(day.title,"从望岸礁回来了")
+assert.equal(day.find,4)
+assert.equal(day.entries.length,2)
+assert.equal(day.card.at,home)
+assert.deepEqual(day.days,[date,"2026-10-09"])
+const yesterday=diaryDay(state,turns,home,day.days[1])
+assert.equal(yesterday.entries.length,1)
+assert.equal(yesterday.find,undefined)
+assert.equal(yesterday.card,undefined)
+const away=diaryDay({...state,away:{at:prior,find:4}},turns,prior)
+assert.equal(away.title,"正在游向望岸礁")
+assert.equal(away.find,undefined)
+assert.equal(away.card,undefined)
+assert.equal(diaryDay({log:[],cards:[]},[],home).entries.length,0)
+console.log("PASS · bay diary dates, owner filtering, direct links, travel rewards and empty days")

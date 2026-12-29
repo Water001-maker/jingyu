@@ -36,6 +36,7 @@ const credentials = ["ds","qwen"].map(provider=>{
 })
 const port = 18741, host = "deepocean.example.com", origin = "https://"+host
 const env = {...process.env, NODE_ENV:"development", PORT:String(port), SITE_ORIGIN:origin, JINGYU_VAULT,
+  DEEPOCEAN_PUBLIC:"0", JINGYU_ART_URL:"https://art.example.invalid/whales", JINGYU_ART_TOKEN:randomBytes(32).toString("hex"),
   OWNER_PASSWORD_HASH, JINGYU_MCP_CLIENTS:JSON.stringify(credentials.map(c=>c.client))}
 // Never open the actual service directory in this test.
 delete env.DEEPOCEAN_BAY_DIR
@@ -162,17 +163,35 @@ try {
   assert.equal((await call("/api/sea?news=1",undefined,{cookie})).json().items.length,3)
   await manage("journal")
   const draft={name:join.name,voice:join.voice,bio:"捡贝壳",traits:[],persona:"薄荷湾的夜猫子"}
+  assert.equal(feed.artReady,true)
+  // Keep the saved legacy picture throughout preview, even if a request is rejected.
+  const legacy="whale:v1:000314acdc2543"
+  await manage("profile",{...draft,face:0,picture:legacy,revision:home.revision})
   const beforePaint=await manage("home")
-  const {looks}=await manage("portrait",{draft,revision:beforePaint.revision})
-  assert.deepEqual(looks[0],[0,0,0,3,1,4])
-  assert.equal((await manage("home")).used,beforePaint.used+110)
-  const picture="whale:v1:000314acdc2543"
-  await manage("profile",{...draft,face:0,picture})
+  const paintRevision=beforePaint.revision
+  assert.equal(beforePaint.card.picture,legacy)
+  assert.equal((await api({action:"portrait",mode:"random",whale:peer,revision:paintRevision})).status,400)
+  assert.equal((await api({action:"portrait",mode:"profile",whale:id,draft,revision:home.revision})).status,400)
+  const random=await manage("portrait",{mode:"random",revision:paintRevision})
+  assert.equal((await manage("home")).used,beforePaint.used)
+  const themed=await manage("portrait",{mode:"profile",draft,revision:paintRevision})
+  for (const [result,color] of [[random,"2766a1"],[themed,"164977"]]) {
+    assert.deepEqual(Object.keys(result),["pictures"])
+    assert.equal(result.pictures.length,3)
+    assert.equal(new Set(result.pictures).size,3)
+    for (const picture of result.pictures) assert.match(picture,new RegExp("^whale:art1:16:16:000000"+color+":[AB]{256}$"))
+  }
+  const preview=await manage("home")
+  assert.equal(preview.card.picture,legacy)
+  assert.equal(preview.used,beforePaint.used+110)
+  const picture=themed.pictures[1]
+  await manage("profile",{...draft,face:0,picture,revision:paintRevision})
   const updated=(await call("/api/sea",undefined,{cookie})).json()
   assert.equal(updated.whales.find(w=>w.id===id).picture,picture)
-  assert(!JSON.stringify(updated).includes(draft.persona))
+  for (const privateValue of [draft.persona,env.JINGYU_ART_URL,env.JINGYU_ART_TOKEN,"mint tides and stars",themed.pictures[0]])
+    assert(!JSON.stringify(updated).includes(privateValue))
   assert.equal((await manage("bay")).state.gear,1)
-  console.log("PASS · portrait designs, metering, persistent public image, private persona and retained luggage")
+  console.log("PASS · random and profile art, owner and revision checks, metering, private previews and retained luggage")
   assert.equal((await call("/auth/logout","",{origin,cookie})).status,303)
   assert.equal((await call("/api/sea",undefined,{cookie})).status,401)
   console.log("PASS · MCP over HTTP, owner isolation, patrol publication, RSS fixtures, repeat patrol and logout")

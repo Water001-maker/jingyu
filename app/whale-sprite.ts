@@ -1,4 +1,4 @@
-import { decodeLook, type Look } from "./whale-look"
+import { artAlphabet, decodeArt, decodeLook, type Look } from "./whale-look"
 
 // Body, shadow and soft backdrop in the same order as the versioned palette.
 const tones = [
@@ -105,7 +105,129 @@ function blend(a: string, b: string, amount: number) {
   )
 }
 
-function sprite([color, hat, mark, eye, tail, accent]: Look, seed: number) {
+// On a 32 × 26 grid a cell is one chunky stitch. Small facial details and
+// highlights are stitched afterwards at twice that resolution.
+function swim(
+  [color, hat, mark, eye, tail, accent]: Look,
+  seed: number,
+  palette: Record<string, string>,
+  stamp: (x: number, y: number, rows: string[], scale?: number, outline?: boolean) => string,
+) {
+  let state = seed
+  function pick(count: number) {
+    // Mix before sampling so adjacent seeds change more than the direction.
+    state = (state + 0x9e3779b9) >>> 0
+    let z = Math.imul(state ^ (state >>> 16), 0x21f0aaad)
+    z = Math.imul(z ^ (z >>> 15), 0x735a2d97)
+    return ((z ^ (z >>> 15)) >>> 0) % count
+  }
+  const build = seed % 3
+  const [base, shade] = tones[color]
+  const trim = accents[accent]
+  const coat = blend(base, pick(2) ? trim : "#65dfff", pick(23) / 100)
+  const dark = blend(shade, "#283479", pick(22) / 100)
+  Object.assign(palette, {
+    B: coat, S: dark, M: blend(coat, dark, 0.46), T: blend(coat, trim, 0.46),
+    I: blend(coat, "#ffffff", 0.51), U: blend("#daefff", coat, 0.2),
+    X: color === 7 ? blend(trim, dark, 0.56) : blend(trim, "#fffdee", 0.28),
+    P: blend("#ff859c", trim, 0.19),
+  })
+  const grid = Array.from({ length: 26 }, () => Array<string>(32).fill("."))
+  const put = (x: number, y: number, token: string) => {
+    if (x >= 1 && x <= 30 && y >= 1 && y <= 24) grid[y][x] = token
+  }
+  // The flukes sit on the end of a rising, tapering quadratic tail stock.
+  const cx = 10 + pick(2)
+  const top = 8 + pick(2)
+  const height = [15, 11, 13][build] + pick(2)
+  const cy = top + Math.floor(height / 2)
+  const tx = 24 + pick(3)
+  const ty = [13, 12, 10][build] + pick(3)
+  const bend = cy + 5 + pick(4)
+  const tip = pick(2) ? "T" : "I"
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40, r = 1 - t
+    const px = 15 * r * r + 2 * r * t * tx + t * t * tx
+    const py = (cy + 1) * r * r + 2 * r * t * bend + t * t * ty
+    const width = 1.55 + 2.8 * r * r
+    for (let y = Math.floor(py - width); y <= py + width; y++) {
+      for (let x = Math.floor(px - width); x <= px + width; x++) {
+        if (Math.hypot(x - px, y - py) <= width)
+          put(x, y, y > py + width * 0.48 || x > px + width * 0.5 ? "S" : "B")
+      }
+    }
+  }
+  for (const sign of [-1, 1]) {
+    const span = 4 + pick(2)
+    const lift = [5, 3, sign < 0 ? 7 : 3, 2][tail] + pick(2)
+    for (let i = 0; i <= span; i++) {
+      const t = i / span
+      const y = ty - Math.round(lift * (1 - (1 - t) ** 1.55))
+      const round = Math.sin(t * Math.PI)
+      const width = Math.round([1 - t + round, 0.85 + 1.9 * round, 1 - t + 0.85 * round, 1 + round][tail])
+      for (let d = -width; d <= width; d++) {
+        put(tx + sign * i, y + d, d === -width ? tip : d === width ? "S" : t > 0.65 ? "T" : "B")
+      }
+    }
+  }
+  // Independently curve the forehead, back and underside. A higher power
+  // squares off the snout while a lowered rear makes a diving pose.
+  const right = [9, 11, 10][build] + pick(2)
+  const brow = 2 + pick(12) / 10
+  const tilt = pick(3) + (build === 2 ? 1 : 0)
+  const pattern = pick(5)
+  const phase = pick(6)
+  const mouth = cy + 2
+  const browLine: number[] = []
+  for (let x = 1; x <= cx + right; x++) {
+    const dx = (x - cx) / (x < cx ? cx - 0.3 : right + 0.3)
+    const arc = Math.sqrt(1 - Math.abs(dx) ** (dx < 0 ? brow : 1.85))
+    const high = Math.round(cy - arc * (cy - top) + Math.max(0, dx) * tilt)
+    const low = Math.min(23, Math.round(cy + arc * (height - (cy - top)) + Math.max(0, dx)))
+    browLine[x] = high
+    for (let y = high; y <= low; y++) {
+      const depth = y - high
+      const belly = mouth + Math.max(0, Math.floor((x - cx + 3) * 0.49))
+      const band = (x + phase + Math.floor(depth / 2)) % 5
+      let pigment = "B"
+      if (depth < 4 || x > cx + 5) {
+        if (pattern === 0 && band < 2) pigment = "M"
+        if (pattern === 1 && depth < 2 + Math.round(Math.sin(x))) pigment = "T"
+        if (pattern === 2 && (x + y + phase) % 6 < 2) pigment = "I"
+        if (pattern === 3 && pick(5) === 0) pigment = "T"
+        if (pattern === 4 && depth < 2) pigment = "M"
+      }
+      if (x <= cx && depth === 0) pigment = "I"
+      if (low - y < 2) pigment = "S"
+      if (y >= belly) pigment = low - y < 2 ? "U" : "W"
+      put(x, y, pigment)
+    }
+  }
+  const ex = 11 + pick(4), ey = cy * 2 - 4 + pick(2)
+  const fin = 2 * cx + 3 + pick(4)
+  const finRows = ["IIB.", "BBBM", ".MMS", "..S."].map((row, i) =>
+    ".".repeat(build === 1 ? i : Math.floor(i / 2)) + row,
+  )
+  const hatX = 2 * cx - 11 + pick(5) - 1
+  const hatY = top * 2 + 2 - hats[hat].length * 2
+  const flip = build === 1 || (build === 2 && pick(2))
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 52" shape-rendering="crispEdges">',
+    flip ? '<g transform="translate(64 0) scale(-1 1)">' : "<g>",
+    stamp(0, 0, grid.map(row => row.join("")), 2, true),
+    stamp(7, browLine[4] * 2 + 2, ["..WWW", "WWW.."]),
+    stamp(ex, ey, eyes[eye]),
+    stamp(ex + 4, ey + 5, ["PWPWP", "PPPPP"]),
+    stamp(2, mouth * 2 - 1, pick(2) ? ["DD.....D", ".DDDDDD."] : ["DD...DD", ".DDDDD.", "..PPP.."]),
+    stamp(2 * cx + 4 + pick(4), cy * 2 - 5 + pick(2), markings[mark]),
+    stamp(fin, Math.min(39, mouth * 2), finRows, 2, true),
+    stamp(hatX, hatY, hats[hat], 2, true),
+    "</g></svg>",
+  ].join("")
+}
+
+function sprite(features: Look, seed: number, procedural: boolean) {
+  const [color, hat, mark, eye, tail, accent] = features
   const [base, shade] = tones[color]
   const ink = "#173663",
     white = "#ffffff",
@@ -138,6 +260,21 @@ function sprite([color, hat, mark, eye, tail, accent]: Look, seed: number) {
     '"/>'
   function stamp(x: number, y: number, rows: string[], scale = 1, outline = false) {
     const parts: Record<string, string> = {}
+    // A solid silhouette only needs the outer spans. Duplicating all the
+    // coloured stitches in the stroke layer nearly doubles a textured whale.
+    let mask = ""
+    if (procedural && outline) {
+      const solid = rows.map(row => row.replace(/[^.]/g, "#"))
+      for (let j = 0; j < solid.length; ) {
+        const line = solid[j], top = j++
+        while (solid[j] === line) j++
+        for (const span of line.matchAll(/#+/g)) {
+          const left = x + span.index * scale
+          mask += "M" + left + " " + (y + top * scale) + "h" + span[0].length * scale +
+            "v" + (j - top) * scale + "H" + left + "Z"
+        }
+      }
+    }
     rows.forEach((row, j) => {
       for (let i = 0; i < row.length; ) {
         const token = row[i],
@@ -160,12 +297,13 @@ function sprite([color, hat, mark, eye, tail, accent]: Look, seed: number) {
       }
     })
     return (
-      (outline ? path(ink, Object.values(parts).join(""), 3) : "") +
+      (outline ? path(ink, mask || Object.values(parts).join(""), 3) : "") +
       Object.entries(parts)
         .map(([k, d]) => path(palette[k], d))
         .join("")
     )
   }
+  if (procedural) return swim(features, seed, palette, stamp)
   const spots = Array.from({ length: 4 }, (_, i) => {
     const part = seed >>> (8 + i * 6)
     const size = 1 + (part & 1)
@@ -201,19 +339,59 @@ function sprite([color, hat, mark, eye, tail, accent]: Look, seed: number) {
   ].join("")
 }
 
-const cache = new Map<string, string>()
+// Trace exact horizontal runs in the model's raster. Each colour needs at
+// most one path and transparent pixels never draw over the surrounding sea.
+function renderArt({ width, height, palette, pixels }: NonNullable<ReturnType<typeof decodeArt>>) {
+  const paths = palette.map(() => "")
+  const counts = palette.map(() => 0)
+  let dominant = 1
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    for (let x = 0; x < width; ) {
+      const start = x++, token = pixels[row + start]
+      while (x < width && pixels[row + x] === token) x++
+      if (token === "A") continue
+      const index = artAlphabet.indexOf(token)
+      counts[index] += x - start
+      if (counts[index] > counts[dominant]) dominant = index
+      paths[index] += `M${start} ${y}h${x - start}`
+    }
+  }
+  const strokes = paths.map((d, i) => d ? `<path stroke="#${palette[i]}" d="${d}"/>` : "").join("")
+  // Keep tall images inside the avatar. Equal, whole-pixel margins avoid
+  // shifting the original columns by half a pixel on odd widths.
+  const margin = Math.max(0, Math.ceil((height - width) / 2))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width + 2 * margin}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><g fill="none" transform="translate(0 .5)">${strokes}</g></svg>`
+  return { svg, background: blend("#" + palette[dominant], "#eff8ff", 0.82) }
+}
+
+const cache = new Map<string, { src: string; background: string }>()
+function renderPicture(picture?: string) {
+  if (!picture) return
+  const cached = cache.get(picture)
+  if (cached) return cached
+  const art = decodeArt(picture)
+  let drawing
+  if (art) drawing = renderArt(art)
+  else {
+    const decoded = decodeLook(picture)
+    if (!decoded) return
+    drawing = {
+      svg: sprite(decoded.features, decoded.seed, decoded.version === 2),
+      background: tones[decoded.features[0]][2],
+    }
+  }
+  const image = {
+    src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(drawing.svg),
+    background: drawing.background,
+  }
+  if (cache.size >= 96) cache.delete(cache.keys().next().value!)
+  cache.set(picture, image)
+  return image
+}
 export function whaleBackground(picture?: string) {
-  const decoded = decodeLook(picture)
-  return decoded ? tones[decoded.features[0]][2] : undefined
+  return renderPicture(picture)?.background
 }
 export function whaleSrc(face: number, picture?: string) {
-  const decoded = decodeLook(picture)
-  if (!picture || !decoded) return "/buddy" + face + ".svg"
-  let src = cache.get(picture)
-  if (!src) {
-    src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sprite(decoded.features, decoded.seed))
-    if (cache.size >= 96) cache.delete(cache.keys().next().value!)
-    cache.set(picture, src)
-  }
-  return src
+  return renderPicture(picture)?.src ?? "/buddy" + face + ".svg"
 }

@@ -1,6 +1,7 @@
 # Dependencies
 /node_modules/
 /standalone/node_modules/
+/scripts/whale-art/node_modules/
 /.pnp
 .pnp.*
 # Keep authored Yarn tooling if the project adopts Yarn.

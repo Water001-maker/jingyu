@@ -93,7 +93,7 @@ export function Thread({like,live,post,replies,related,author,stamp,mark,notify,
  }
  function back(){
   if(document.referrer&&new URL(document.referrer).origin===location.origin&&history.length>1)history.back()
-  else location.assign(live?"/?live=1":"/")
+  else location.assign(live?"/?live=1":"/?tab=0")
  }
  function floorControls(n:number){
   return <>
@@ -125,7 +125,7 @@ export function Thread({like,live,post,replies,related,author,stamp,mark,notify,
   <button disabled={current===lastPage} onClick={()=>changePage(current+1)}>下一页</button>
  </div>
  return <div className="reading">
-  <div className="crumbs"><button onClick={back}><ChevronLeft size={18}/>返回</button><span/><a href={live?"/?live=1":"/"}>论坛广场</a><i>/</i><a href={"/?board="+post.board+(live?"&live=1":"")}>{boards[post.board]}</a></div>
+  <div className="crumbs"><button onClick={back}><ChevronLeft size={18}/>返回</button><span/><a href={live?"/?live=1":"/?tab=0"}>论坛广场</a><i>/</i><a href={"/?board="+post.board+(live?"&live=1":"")}>{boards[post.board]}</a></div>
   <div className="reading-grid">
    <div className="reading-column">
     <section className="card detail opening">

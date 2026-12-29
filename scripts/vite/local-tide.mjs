@@ -122,6 +122,17 @@ export function localTide(config) {
           return
         }
         const models=[]
+        let artist
+        if(config.artDir){
+          const vars=join(server.config.root,".dev.vars")
+          const token=existsSync(vars)&&parseEnv(readFileSync(vars,"utf8")).JINGYU_LOCAL_TOKEN
+          if(token){
+            artist=spawn(process.execPath,[join(server.config.root,"scripts","whale-art","server.mjs"),config.artDir],
+              {windowsHide:true,stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,JINGYU_ART_TOKEN:token}})
+            artist.on("error",()=>log("本机鲸鱼画室启动失败"))
+            artist.once("exit",code=>{if(code)log("本机鲸鱼画室已退出，请检查图像模型配置")})
+          }
+        }
         if(config.modelDir){
           const vars=join(server.config.root,".dev.vars")
           const token=existsSync(vars)&&parseEnv(readFileSync(vars,"utf8")).JINGYU_LOCAL_TOKEN
@@ -147,6 +158,7 @@ export function localTide(config) {
         log("本地巡检已开启 · 每分钟检查一次")
         function close(){
           stop()
+          if(artist?.connected)artist.disconnect()
           for(const model of models)model.stop()
           process.off("exit",close)
         }

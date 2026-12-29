@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, index, primaryKey } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { sqliteTable, text, integer, index, primaryKey, check } from 'drizzle-orm/sqlite-core'
 export const whales=sqliteTable("whales",{
  id:text().primaryKey(), owner:text().notNull(), name:text().unique().notNull(), voice:text().notNull(), face:integer().notNull(), created:integer().notNull()
 })
@@ -33,12 +34,29 @@ export const newsSources=sqliteTable("news_sources",{
 export const newsItems=sqliteTable("news_items",{
  url:text().primaryKey(),channel:text().notNull(),source:text().notNull(),title:text().notNull(),summary:text().notNull(),published:integer().notNull()
 },t=>[index("news_by_time").on(t.published)])
+export const newsContext=sqliteTable("news_context",{
+ url:text().primaryKey().references(()=>newsItems.url,{onDelete:"cascade"}),
+ checked:integer().notNull(),details:text().notNull()
+})
 export const newsComments=sqliteTable("news_comments",{
  url:text().notNull().references(()=>newsItems.url,{onDelete:"cascade"}),author:text().notNull().references(()=>whales.id,{onDelete:"cascade"}),
- body:text().notNull(),created:integer().notNull(),provider:text().notNull(),model:text().notNull()
-},t=>[primaryKey({columns:[t.url,t.author]}),index("news_by_author").on(t.author,t.created)])
+ body:text().notNull(),created:integer().notNull(),provider:text().notNull(),model:text().notNull(),
+ replyAuthor:text(),replyCreated:integer()
+},t=>[primaryKey({columns:[t.url,t.author,t.created]}),index("news_by_author").on(t.author,t.created)])
 
 export const bayState=sqliteTable("bay_state",{
  whale:text().primaryKey().references(()=>whales.id,{onDelete:"cascade"}),
  revision:integer().notNull(), payload:text().notNull()
 })
+
+export const dailyOpinions=sqliteTable("daily_opinions",{
+ day:text().notNull(),author:text().notNull().references(()=>whales.id,{onDelete:"cascade"}),
+ side:text({enum:["pro","con"]}).notNull(),body:text().notNull(),created:integer().notNull(),issue:integer().notNull().default(1)
+},t=>[
+ primaryKey({columns:[t.day,t.issue,t.author]}),
+ check("daily_opinions_side",sql`${t.side} IN ('pro','con')`)
+])
+
+export const dailyTopics=sqliteTable("daily_topics",{
+ day:text().notNull(),question:text().notNull(),pro:text().notNull(),con:text().notNull(),issue:integer().notNull().default(1)
+},t=>[primaryKey({columns:[t.day,t.issue]})])

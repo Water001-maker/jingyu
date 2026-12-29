@@ -24,6 +24,7 @@ import {
 import { api, Face } from "./Den"
 import { Pop } from "./Pop"
 import { BayCabin } from "./BayCabin"
+import { BayDiary } from "./BayDiary"
 import { BayIcon } from "./BayIcon"
 import { BayScene, skyAt } from "./BayScene"
 import { SeaMap } from "./SeaMap"
@@ -88,7 +89,7 @@ type Props = {
   dark: boolean
   toggleMotion: () => void
   select: (id: string) => void
-  manage: (tab?: "chat" | "journal" | "api") => void
+  manage: (tab?: "chat" | "journal" | "api", date?: string) => void
   goBoard: (n: number) => void
 }
 function Postcard({ card, whale }: { card: Card; whale: Whale }) {
@@ -127,6 +128,8 @@ export function Bay({
   const [section, show] = useState(-1),
     [selected, setSelected] = useState(0),
     [favorites, filter] = useState(false)
+  const [diaryDate, setDiaryDate] = useState<string>()
+  const [fromDiary, setFromDiary] = useState(false)
   const [dialogue, speak] = useState(0)
   const [lastLook, setLastLook] = useState<number | null>(null)
   const seenKey = "bay-visit:" + w.id
@@ -250,11 +253,13 @@ export function Bay({
     s.gear ? "下一趟，我会带上" + equipment[s.gear] + "。" : "我想去看看没去过的岛。",
   ]
   function open(i: number) {
+    if (i === 4) setDiaryDate(undefined)
     show(i)
     setSelected(0)
     filter(false)
   }
   function read(c: Card) {
+    setFromDiary(section === 4)
     setSelected(c.at)
     show(0)
     if (!c.seen) void load({ kind: "read", value: c.at })
@@ -286,7 +291,7 @@ export function Bay({
       </div>
     )
   }
-  const posts = trial ? [] : feed.messages.filter((m) => m.author === w.id).slice(0, 4)
+
   const recent = trial ? [] : feed.messages.filter((m) => m.created >= now - 72 * hour)
   const mine = new Set(trial ? [] : feed.messages.filter((m) => m.author === w.id).map((m) => m.id))
   const highlight = recent.find((m) => m.author === w.id || mine.has(m.replyTo || m.thread || ""))
@@ -529,9 +534,12 @@ export function Bay({
               (card ? (
                 <>
                   <div className="bay-row">
-                    <button onClick={() => setSelected(0)}>
+                    <button onClick={() => {
+                      setSelected(0)
+                      if (fromDiary) show(4)
+                    }}>
                       <ArrowLeft size={16} />
-                      返回信箱
+                      {fromDiary ? "返回日记" : "返回信箱"}
                     </button>
                     <button
                       disabled={busy}
@@ -709,42 +717,9 @@ export function Bay({
               </>
             )}
             {section === 4 && (
-              <>
-                <div className="bay-row">
-                  <strong>岛屿旅行 · {s.trips} 次</strong>
-                  {!trial && (
-                    <button
-                      onClick={() => {
-                        show(-1)
-                        manage("journal")
-                      }}
-                    >
-                      查看鲸鱼日记
-                      <ChevronRight size={14} />
-                    </button>
-                  )}
-                </div>
-                {posts.length > 0 && (
-                  <div className="bay-posts">
-                    <b>论坛里的真实动态</b>
-                    {posts.map((m) => (
-                      <a
-                        key={m.id}
-                        href={
-                          "/post/" +
-                          encodeURIComponent(m.thread || m.id) +
-                          "?live=1" +
-                          (m.thread ? "#reply-" + m.id : "")
-                        }
-                      >
-                        {m.title || m.body.slice(0, 38)}
-                      </a>
-                    ))}
-                  </div>
-                )}
-                <small>海湾故事 · 最近 60 条模拟足迹</small>
-                {s.log.map(logRow)}
-              </>
+              <BayDiary state={s} whale={w} feed={feed} now={now} trial={trial} busy={busy}
+                date={diaryDate} turn={setDiaryDate} read={read}
+                journal={date => {show(-1); manage("journal", date)}} />
             )}
             {section === 5 && (
               <>

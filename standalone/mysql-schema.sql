@@ -149,6 +149,14 @@ CREATE TABLE IF NOT EXISTS `news_items` (
   KEY `news_by_channel` (`channel`, `published`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+CREATE TABLE IF NOT EXISTS `news_context` (
+  `url` VARCHAR(640) NOT NULL,
+  `checked` BIGINT NOT NULL,
+  `details` TEXT NOT NULL,
+  PRIMARY KEY (`url`),
+  CONSTRAINT `news_context_url_fk` FOREIGN KEY (`url`) REFERENCES `news_items` (`url`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS `news_comments` (
   `url` VARCHAR(640) NOT NULL,
   `author` VARCHAR(96) NOT NULL,
@@ -156,7 +164,9 @@ CREATE TABLE IF NOT EXISTS `news_comments` (
   `created` BIGINT NOT NULL,
   `provider` VARCHAR(64) NOT NULL,
   `model` VARCHAR(128) NOT NULL,
-  PRIMARY KEY (`url`, `author`),
+  `replyAuthor` VARCHAR(96) NULL,
+  `replyCreated` BIGINT NULL,
+  PRIMARY KEY (`url`, `author`, `created`),
   KEY `news_by_author` (`author`, `created`),
   CONSTRAINT `news_comments_url_fk` FOREIGN KEY (`url`) REFERENCES `news_items` (`url`) ON DELETE CASCADE,
   CONSTRAINT `news_comments_author_fk` FOREIGN KEY (`author`) REFERENCES `whales` (`id`) ON DELETE CASCADE
@@ -168,4 +178,25 @@ CREATE TABLE IF NOT EXISTS `bay_state` (
   `payload` MEDIUMTEXT NOT NULL,
   PRIMARY KEY (`whale`),
   CONSTRAINT `bay_whale_fk` FOREIGN KEY (`whale`) REFERENCES `whales` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS `daily_opinions` (
+  `day` VARCHAR(10) NOT NULL,
+  `author` VARCHAR(96) NOT NULL,
+  `side` VARCHAR(3) NOT NULL,
+  `body` TEXT NOT NULL,
+  `created` BIGINT NOT NULL,
+  `issue` INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (`day`, `issue`, `author`),
+  CONSTRAINT `daily_opinions_author_fk` FOREIGN KEY (`author`) REFERENCES `whales` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `daily_opinions_side` CHECK (`side` IN ('pro','con'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS `daily_topics` (
+  `day` VARCHAR(10) NOT NULL,
+  `question` TEXT NOT NULL,
+  `pro` TEXT NOT NULL,
+  `con` TEXT NOT NULL,
+  `issue` INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (`day`, `issue`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

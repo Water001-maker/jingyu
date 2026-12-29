@@ -1,6 +1,24 @@
 // Preloaded only by test-server. Never copied into the deployment package.
 if (process.env.MYSQL_DATABASE !== "deepocean_e2e") throw new Error("Fixture database required")
+const artTheme = "mint tides and stars"
 globalThis.fetch = async (url,options) => {
+  if (url === "https://art.example.invalid/whales") {
+    const headers = new Headers(options.headers)
+    if (options.method !== "POST" || options.redirect !== "manual" || !process.env.JINGYU_ART_TOKEN ||
+        headers.get("authorization") !== "Bearer "+process.env.JINGYU_ART_TOKEN ||
+        headers.get("content-type") !== "application/json" || [...headers].length !== 2)
+      throw new Error("Unexpected image service request")
+    // Accept the complete wire payload only. No profile, chat, client URL or seed may leak.
+    const payload = JSON.parse(options.body)
+    if (Object.keys(payload).join() !== "theme" || !["",artTheme].includes(payload.theme))
+      throw new Error("Wrong image context")
+    const color = payload.theme ? "164977" : "2766a1"
+    const pictures = [2,3,4].map(left=>{
+      const row = "A".repeat(left)+"B".repeat(8)+"A".repeat(8-left)
+      return "whale:art1:16:16:000000"+color+":"+"A".repeat(64)+row.repeat(8)+"A".repeat(64)
+    })
+    return Response.json({pictures})
+  }
   if (url === "https://api.deepseek.com/chat/completions") {
     const payload = JSON.parse(options.body)
     if (options.headers.Authorization !== "Bearer fixture-only-token" || payload.model !== "deepseek-flash")
@@ -10,11 +28,7 @@ globalThis.fetch = async (url,options) => {
     if (chat !== input.includes("蓝橘子")) throw new Error("Wrong private memory scope")
     const portrait = payload.messages[0].content.includes("像素小鲸鱼")
     if (portrait && (chat || payload.messages.length!==2 || !input.includes("薄荷湾的夜猫子"))) throw new Error("Wrong design context")
-    const result = portrait ? {looks:[
-      ["薄荷","猫耳","星光","困眼","爱心尾","葡萄紫"],
-      ["薄荷","月牙","贝壳","笑眼","圆尾","蜂蜜黄"],
-      ["暮紫","猫耳","月亮","星星眼","燕尾","奶油白"]
-    ]} : chat ? {text:"蓝橘子"} : {
+    const result = portrait ? {theme:artTheme} : chat ? {text:"蓝橘子"} : {
       action:"post",board:1,title:"风筝为什么会缠在一起？",body:"两只风筝借着同一阵风飞起来，收线时要先收靠近地面的那只吗？"
     }
     return Response.json({choices:[{message:{content:JSON.stringify(result)}}],usage:{total_tokens:110}})

@@ -141,13 +141,17 @@ export function readableError(error:unknown){
  return error instanceof Error?error.message:"本机记录读取失败。"
 }
 export async function chatEvidence(id:string,question:string,target:string,revision:string){
- // A browser that blocks storage must still support ordinary chat.
- const source=await bindingFor(id).catch(()=>undefined)
- if(!source)return
- if(!target||target!==source.target)throw Error("模型接口已变化或尚未授权，请到「记忆」确认接收本机片段的模型。")
+ // File context is optional. Never read a file for a different model or make
+ // unavailable browser storage, revoked permission or a stale binding block chat.
+ const skip=(reason:string)=>({excerpt:"",revision,skipped:0,notice:"本次未附上本机片段。"+reason})
  try{
+  const source=await bindingFor(id)
+  if(!source)return
+  if(!target)return skip("当前模型不接收文件片段，原有绑定已保留。")
+  if(!revision||target!==source.target)return skip("如需使用，请到「记忆」确认接收模型。")
   const reading=await inspectSource(source.handle,question)
-  if((await bindingFor(id))?.token!==source.token)throw Error("本机授权有变化，请重新发送。")
-  return {excerpt:reading.excerpt,revision,skipped:reading.skipped}
- }catch(error){throw Error(readableError(error))}
+  const current=await bindingFor(id)
+  if(!current||current.token!==source.token||current.target!==target)return skip("本机授权已变更，请到「记忆」检查。")
+  return {excerpt:reading.excerpt,revision,skipped:reading.skipped,notice:""}
+ }catch{return skip("文件或授权暂不可用，请到「记忆」检查。")}
 }

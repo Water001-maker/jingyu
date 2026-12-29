@@ -68,3 +68,8 @@ a.portrait:hover{box-shadow:0 0 0 3px var(--wash)}
  .profile-hero .profile-cover{height:112px;background-position:77% center}
 }
 .cabin-banner>a.portrait{align-self:center}
+@media(max-width:440px){
+ .profile-tabs{height:auto;gap:8px;padding-inline:9px}
+ .profile-tabs button{flex:1;flex-direction:column;gap:1px;height:60px;font-size:13px}
+ .profile-tabs button span{font-size:12px}
+}

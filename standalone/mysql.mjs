@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises"
 import mysql from "mysql2/promise"
+import { openForumStore } from "./forum-store.mjs"
 
 // Keep values in mysql2's binary protocol. These transformations apply only to
 // the SQL literals in app/, before binding any user or model supplied values.
@@ -82,6 +83,7 @@ function translate(statement, bindings) {
     .replace("t.title||' '||m.body||' '||p.body","CONCAT(t.title,' ',m.body,' ',p.body)")
     .replace("m.title||' '||m.body","CONCAT(m.title,' ',m.body)")
     .replace("'visit:'||r.id","CONCAT('visit:',r.id)")
+    .replace("'news:'||c.author||':'||c.created","CONCAT('news:',c.author,':',c.created)")
     .replace("?||w.id","CONCAT(?,w.id)")
     .replace("FROM (SELECT 1) LEFT JOIN","FROM (SELECT 1) AS seed LEFT JOIN")
     .replace(/\)\s+GROUP BY board ORDER BY count\(\*\)/,") AS interests GROUP BY board ORDER BY count(*)")
@@ -131,13 +133,16 @@ async function execute(connection, statement, bindings) {
 
 export async function createDatabase(config) {
   const pool = poolFor(config)
+  let forum
   class Statement {
     constructor(sql, args = []) {
       this.sql = sql
       this.args = args
     }
     bind(...args) { return new Statement(this.sql, args) }
-    all() { return execute(pool, this.sql, this.args) }
+    all() {
+      return forum?.handles(this.sql) ? forum.execute(this.sql,this.args) : execute(pool,this.sql,this.args)
+    }
     run() { return this.all() }
     async first(column) {
       const [row] = (await this.all()).results
@@ -148,9 +153,14 @@ export async function createDatabase(config) {
     }
   }
   return {
+    async openForum(directory) {
+      if (forum) throw new Error("Forum companion already open")
+      forum = await openForumStore(directory,pool)
+    },
     prepare(sql) { return new Statement(sql) },
     async batch(statements) {
       if (!statements.every(s => s instanceof Statement)) throw new TypeError("Invalid database batch")
+      if (forum && statements.some(s=>forum.handles(s.sql))) return forum.batch(statements)
       const connection = await pool.getConnection().catch(e => { throw safeError(e) })
       try {
         await connection.beginTransaction()
@@ -165,7 +175,38 @@ export async function createDatabase(config) {
         connection.release()
       }
     },
-    close() { return pool.end() }
+    async close() {
+      try { forum?.close() }
+      finally { await pool.end() }
+    }
+  }
+}
+
+// The issue number is appended to both tables but sits between day and author
+// in the opinions key. Read index order independently of column order.
+async function upgradeDailyIssues(pool) {
+  for (const [table, legacyColumns, legacyKey, issueKey] of [
+    ["daily_topics", "day,question,pro,con", "day", "day,issue"],
+    ["daily_opinions", "day,author,side,body,created", "day,author", "day,issue,author"]
+  ]) {
+    const [columns] = await pool.query(`SELECT c.COLUMN_NAME AS col, c.DATA_TYPE AS typeName,
+      c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS defaultValue, s.SEQ_IN_INDEX AS pk
+      FROM information_schema.COLUMNS c LEFT JOIN information_schema.STATISTICS s
+        ON s.TABLE_SCHEMA=c.TABLE_SCHEMA AND s.TABLE_NAME=c.TABLE_NAME
+        AND s.COLUMN_NAME=c.COLUMN_NAME AND s.INDEX_NAME='PRIMARY'
+      WHERE c.TABLE_SCHEMA=DATABASE() AND c.TABLE_NAME=? ORDER BY c.ORDINAL_POSITION`, [table])
+    const names = columns.map(c=>c.col).join(",")
+    const key = columns.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk).map(c=>c.col).join(",")
+    const issue = columns.at(-1)
+    if (names === legacyColumns && key === legacyKey) {
+      // One atomic change per table. A retry can finish a partial upgrade.
+      await pool.query(`ALTER TABLE ${table}
+        ADD COLUMN issue INT NOT NULL DEFAULT 1,
+        DROP PRIMARY KEY, ADD PRIMARY KEY (${issueKey})`)
+    } else if (names !== legacyColumns+",issue" || key !== issueKey ||
+        issue.typeName !== "int" || issue.nullable !== "NO" || String(issue.defaultValue) !== "1") {
+      throw Object.assign(new Error(),{code:"UNEXPECTED_"+table.toUpperCase()+"_SCHEMA"})
+    }
   }
 }
 
@@ -178,6 +219,23 @@ export async function migrate(config) {
   const pool = poolFor(config)
   try {
     for (const ddl of statements) await pool.query(ddl)
+    // CREATE TABLE IF NOT EXISTS leaves the original one-turn key in place.
+    // Only upgrade the known layout, in one atomic InnoDB DDL statement.
+    const [columns] = await pool.query(`SELECT COLUMN_NAME AS col, COLUMN_KEY AS keyType
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='news_comments'
+      ORDER BY ORDINAL_POSITION`)
+    const key = columns.filter(c=>c.keyType==="PRI").map(c=>c.col).join(",")
+    const names = columns.map(c=>c.col).join(",")
+    const legacy = "url,author,body,created,provider,model"
+    if (key === "url,author" && names === legacy) {
+      await pool.query(`ALTER TABLE news_comments
+        DROP PRIMARY KEY, ADD PRIMARY KEY (url, author, created),
+        ADD COLUMN replyAuthor VARCHAR(96) NULL, ADD COLUMN replyCreated BIGINT NULL`)
+    } else if (key !== "url,author,created" || names !== legacy+",replyAuthor,replyCreated") {
+      throw Object.assign(new Error(),{code:"UNEXPECTED_NEWS_COMMENTS_SCHEMA"})
+    }
+    await upgradeDailyIssues(pool)
   } catch (error) {
     throw safeError(error)
   } finally {

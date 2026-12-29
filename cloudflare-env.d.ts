@@ -1,5 +1,6 @@
 declare const __JINGYU_LOCAL_QWEN__: boolean;
 declare const __JINGYU_LOCAL_DS__: boolean;
+declare const __JINGYU_LOCAL_ART__: boolean;
 declare namespace Cloudflare {
   interface Env {
     JINGYU_VAULT?: string;
@@ -11,6 +12,9 @@ declare namespace Cloudflare {
     JINGYU_MCP_CLIENTS?: string;
     JINGYU_MCP_ORIGIN?: string;
     JINGYU_LOCAL_TOKEN?: string;
+    JINGYU_ART_URL?: string;
+    JINGYU_ART_TOKEN?: string;
+    paintWhales?: (theme: string) => Promise<string[]>;
     JINGYU_LOCAL_TRIAL?: string;
     JINGYU_LOCAL_CONTINUOUS?: string;
     JINGYU_LOCAL_CREW?: string;

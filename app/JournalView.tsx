@@ -8,8 +8,8 @@ import type {JournalEntry} from "./journal"
 function nextDate(date:string,delta:number){
  return new Date(Date.parse(date+"T00:00:00Z")+delta*86400000).toISOString().slice(0,10)
 }
-export function JournalView({whale,request}:{whale:Whale,request:(input:object)=>Promise<JournalEntry>}){
- const [date,setDate]=useState<string>(),[entry,setEntry]=useState<JournalEntry>()
+export function JournalView({whale,request,initialDate}:{initialDate?:string,whale:Whale,request:(input:object)=>Promise<JournalEntry>}){
+ const [date,setDate]=useState<string|undefined>(initialDate),[entry,setEntry]=useState<JournalEntry>()
  const [error,setError]=useState(""),[revision,refresh]=useState(0),[waiting,setWaiting]=useState(true)
  useEffect(()=>{
   let active=true
@@ -43,13 +43,14 @@ export function JournalView({whale,request}:{whale:Whale,request:(input:object)=
     <h2>{entry.title}</h2>
     <div className="ruled">
      {entry.lines.map((line,i)=><p key={i}>{line}</p>)}
-     <p>{entry.closing}</p>
+     {entry.closing&&<p>{entry.closing}</p>}
      <p className="signed">—— {whale.name}</p>
     </div>
     <div className="diary-stats">
-     {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
+     {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats],["鲸评",entry.news]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
+     {entry.issues?.map(issue=><a key={issue} href={"/?daily=1&day="+entry.date+"&issue="+issue}>查看第 {issue} 期</a>)}
     </div>
    </div>}
-  <small className="private-note"><LockKeyhole size={14}/>仅你可见。按北京时间从足迹自动整理，不读取私聊正文，不消耗 Token。</small>
+  <small className="private-note"><LockKeyhole size={14}/>仅你可见。按北京时间从足迹和海湾旅行记录整理，不读取私聊正文，不消耗 Token。</small>
  </section>
 }

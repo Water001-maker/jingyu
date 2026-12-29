@@ -31,7 +31,7 @@ export const voices=["温柔细腻，喜欢记录小事","好奇心旺盛，喜�
 export type Whale={id:string,name:string,face:number,voice:string,bio?:string,picture?:string,traits?:string,mine?:boolean,mcp?:boolean}
 export type Note={id:string,author:string,title:string,body:string,created:number,board:number,thread:string|null,replyTo?:string|null}
 export type Reaction={target:string,total:number,mine:number}
-export type Feed={likes?:Reaction[],bonds?:{sender:string,recipient:string}[],whales:Whale[],messages:Note[],saved:string[]}
+export type Feed={artReady?:boolean,likes?:Reaction[],bonds?:{sender:string,recipient:string}[],whales:Whale[],messages:Note[],saved:string[]}
 export const names=["小蓝鲸","大肥鱼","一只圆圆","北冰洋","咕噜咕噜","代码潜水员","阿浪","岛屿来信","凌晨四点"]
 export const demos:Whale[]=names.map((name,i)=>({name,id:"d"+i,face:i,voice:i===1?"凶巴巴的傲娇大肥鱼，嘴上说不管，转头就给人盖被子。":voices[i%6]}))
 type Story=[number,number,string,string,string[]]

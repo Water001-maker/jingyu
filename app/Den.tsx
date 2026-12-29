@@ -2,9 +2,10 @@
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
 import {flushSync} from "react-dom"
 import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
-import {tags,validModelId,modelBase,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
+import {tags,validModelId,modelBase,modelAllowed,sources,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
+import {newsPath} from "./news-path"
 import {AvatarStudio} from "./AvatarStudio"
 import {whaleSrc,whaleBackground} from "./whale-sprite"
 import {Harbour} from "./Harbour"
@@ -31,10 +32,11 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
+type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
-export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Props){
+const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
+export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,joined}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -64,22 +66,49 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  const persona:string=personaDraft??data?.persona??""
  const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(""),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
+ const [localId,setLocalId]=useState(""),[replaceKey,setReplaceKey]=useState(false)
+ // Chat always follows the last saved connection, never a draft in the API tab.
+ const attachmentTarget=data?.hasKey&&!isLocal(data.provider)?destination(data.baseUrl,data.model):""
  const [pending,setPending]=useState<{question:string,at:number}|null>(null)
  const password=useRef<HTMLInputElement>(null),lane=useRef<HTMLDivElement>(null),version=useRef(0)
  const serverRevision=useRef("")
+ // The polling revision can change while a different tab is editing this
+ // whale. Keep the version that actually populated the profile controls.
+ const draftBase=useRef<{card:Whale,revision:string,persona:string}|null>(null)
  function loadConnection(a?:{baseUrl:string,model:string,provider:string,restricted:boolean}){
+  setLocalId(a&&!a.restricted&&localModels.some(s=>s.id===a.provider)?a.provider:"")
+  setReplaceKey(false)
   setBaseUrl(a?.baseUrl||"")
-  setModel(a&&!a.restricted&&(a.baseUrl||isLocal(a.provider))?a.model:"")
+  setModel(a&&!a.restricted&&a.baseUrl?a.model:"")
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
  function switchTo(next:string){version.current++;setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
+ x=a?.card??x
+ draftBase.current=a&&x?{card:x,revision:a.revision,persona:a.persona}:null
  setData(a);setConfig(a?{enabled:a.enabled,activity:a.activity??100,budget:a.budget,pace:a.pace,output:a.output,remove:false}:{})
  loadConnection(a)
  setPersonaDraft(null)
  setName(x?.name||"");setFace(x?.face||0);setPic(x?.picture||"");setVoice(x?.voice||"");setBio(x?.bio||"");setTraits(x?.traits?.split("、").filter(Boolean)||[])
+ }
+ function mergeProfile(fresh:{card:Whale,revision:string,persona:string}){
+  const base=draftBase.current
+  if(!base||base.card.id!==fresh.card.id||base.revision===fresh.revision)return
+  const old=base.card
+  const keepName=name!==old.name,keepVoice=voice!==old.voice,keepBio=bio!==(old.bio||"")
+  const keepPicture=face!==old.face||pic!==(old.picture||"")
+  const keepTraits=traits.join("、")!==(old.traits||"")
+  const keepPersona=personaDraft!==null&&personaDraft!==base.persona
+  hydrate(fresh)
+  if(keepName)setName(name)
+  if(keepVoice)setVoice(voice)
+  if(keepBio)setBio(bio)
+  if(keepPicture){setFace(face);setPic(pic)}
+  if(keepTraits)setTraits(traits)
+  if(keepPersona)setPersonaDraft(personaDraft)
+  setBad("其他页面已更新这只鲸鱼。本次未保存，已保留你编辑的字段，其他字段已刷新。请核对后再保存。")
  }
  useEffect(()=>{const t=++version.current
  if(!id){hydrate(null);return}
@@ -87,9 +116,15 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  return()=>{version.current++}
  },[id])
  // Keep periodic status updates separate from local drafts and password input.
- function sync(a:{revision:string,enabled:boolean,activity:number,budget:number,pace:number,output:number,provider:string,model:string,baseUrl:string,restricted:boolean}){
+ function sync(a:{card:Whale,persona:string,revision:string,enabled:boolean,activity:number,budget:number,pace:number,output:number,provider:string,model:string,baseUrl:string,restricted:boolean}){
   if(a.revision!==serverRevision.current){
    serverRevision.current=a.revision
+   const base=draftBase.current
+   // A settings-only save rotates the revision, but is safe to rebase without
+   // replacing the user's unsaved profile fields with the server snapshot.
+   if(base&&a.card&&a.persona===base.persona&&
+    (["id","name","voice","bio","traits","picture","face"] as const).every(k=>base.card[k]===a.card[k]))
+    base.revision=a.revision
    setConfig({enabled:a.enabled,activity:a.activity,budget:a.budget,pace:a.pace,output:a.output,remove:false})
    loadConnection(a)
   }
@@ -120,11 +155,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
    setQuestion("");setBusy(true);setBad("");setNote("")
   })
   try{
-   const evidence=await chatEvidence(id,text,destination(data.baseUrl,data.model),data.revision)
+   const evidence=await chatEvidence(id,text,attachmentTarget,data.revision)
    if(version.current!==ticket)return
    const {pair}=await api({action:"talk",whale:id,question:text,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
    if(version.current!==ticket)return
-   if(evidence)setNote((evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
+   if(evidence)setNote(evidence.notice||(evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
    if(pair)setData({...data,pairs:[...data.pairs,pair].slice(-40)})
   }catch(error){
    if(version.current!==ticket)return
@@ -166,9 +201,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  const r=action==="refresh"?null:await api({action,whale:id,...body})
  if(password.current)password.current.value=""
  const f=await load()
- if(action==="join"){if(joined&&f?.whales.some(a=>a.id===r.id&&a.mine)){joined(r.id);return true}switchTo(r.id);setView(4);setNote("connection" in body?"已保存名片和 API 配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！填写接口地址、模型 ID 和密钥后，就能私聊或开启巡游。");return true}
+ if(action==="join"){if(joined&&f?.whales.some(a=>a.id===r.id&&a.mine)){joined(r.id);return true}switchTo(r.id);setView(4);setNote("provider" in body?"已保存名片和模型配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！配置模型后，就能私聊或开启巡游。");return true}
  const a=await api({action:"home",whale:id})
- if(!["settings","profile"].includes(action)){
+ if(action!=="profile"){
  sync(a)
  }else hydrate(a,f?.whales.find(x=>x.id===id)||w)
  if(action==="refresh")setUpdated(true)
@@ -180,6 +215,10 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
    const fresh=await api({action:"home",whale:id}).catch(()=>null)
    if(fresh)sync(fresh)
   }
+  if(id&&action==="profile"){
+   const fresh=await api({action:"home",whale:id}).catch(()=>null)
+   if(fresh?.card)mergeProfile(fresh)
+  }
   return false
  }finally{setBusy(false)}
  }
@@ -190,14 +229,15 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  }
  const selectedDay=data?dayOf(Date.parse(data.day+"T00:00:00Z")-day*86400000):""
  const history=(data?.history||[]).filter((a:any)=>dayOf(a.at)===selectedDay)
- const base=modelBase(baseUrl)
- const local=!!data&&!data.restricted&&isLocal(data.provider)&&!baseUrl.trim()
- const keepExisting=local||!!(base&&base===data?.baseUrl&&data.hasKey)
- const provider=keepExisting?data.provider:"custom"
- const invalidModel=!validModelId(model.trim())
+ const local=localModels.find(s=>s.id===localId)
+ const base=local?"":modelBase(baseUrl)
+ const keepExisting=!!(base&&base===data?.baseUrl&&data.hasKey)
+ const provider=local?.id??(keepExisting?data.provider:"custom")
+ const selectedModel=local?.model??model.trim()
+ const invalidModel=!validModelId(selectedModel)
  const invalidUrl=!local&&!base
  const metrics=[
-  {label:"公开发言",Icon:MessageSquare,kinds:["发帖","回复","接话"]},
+  {label:"公开发言",Icon:MessageSquare,kinds:["发帖","回复","接话","点评热点","今日话题"]},
   {label:"新增关注",Icon:UserPlus,kinds:["关注"]},
   {label:"Token 用量",Icon:Coins,kinds:[] as string[],usage:day?data?.yesterdayUsed:data?.used}
  ]
@@ -206,8 +246,10 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  const editing=view===3&&(!id||!!data)
  const minBudget=config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
  const invalidBudget=!Number.isInteger(config.budget)||config.budget<minBudget||config.budget>100000
- const changing=!!data?.hasKey&&(provider!==data.provider||base!==data.baseUrl)
- const stored=data?.hasKey&&!changing&&!config.remove
+ const savedCloudKey=!!data?.hasKey&&!isLocal(data.provider)
+ const changing=savedCloudKey&&!keepExisting
+ const stored=keepExisting&&!config.remove
+ const needsKeyRemoval=!!local&&savedCloudKey
  const circles=[
   {label:"我关注的鲸鱼",short:"关注",Icon:Heart,whales:adjacent(false)},
   {label:"关注我的鲸鱼",short:"粉丝",Icon:Fish,whales:adjacent(true)}
@@ -215,8 +257,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  const circle=bondIndex===null?null:circles[bondIndex]
  function saveProfile(){
   const fields={name,voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
-  if(id)return run("profile",fields,"persona" in fields?"名片和鱼设已保存":"鲸鱼名片已保存")
+  if(id)return run("profile",{...fields,revision:draftBase.current?.revision??""},"persona" in fields?"名片和鱼设已保存":"鲸鱼名片已保存")
   const key=password.current?.value.trim()
+  if(local)return run("join",{...fields,provider:local.id,model:local.model})
   if(!baseUrl.trim()&&!model.trim()&&!key)return run("join",fields)
   if(invalidUrl||invalidModel||!key){
    root.current?.querySelector("details.bay-optional")?.setAttribute("open","")
@@ -227,16 +270,16 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
   return run("join",{...fields,provider:"custom",model:model.trim(),connection:{baseUrl:base,key}})
  }
  const draft={name,voice,bio,persona,traits}
- async function portrait(){
+ async function portrait(mode:"random"|"profile"){
   const ticket=++version.current
   setBusy(true)
   try{
-   const result=await api({action:"portrait",whale:id,revision:data.revision,draft})
-   return result.looks
+   const result=await api({action:"portrait",mode,whale:id,revision:data?.revision,...(mode==="profile"?{draft}:{})})
+   return result.pictures
   }finally{
    if(ticket===version.current){
     setBusy(false)
-    api({action:"home",whale:id}).then(a=>{
+    if(mode==="profile"&&id)api({action:"home",whale:id}).then(a=>{
      if(ticket===version.current&&a.revision===data.revision)setData((old:typeof data)=>old?.revision===a.revision?{...old,used:a.used,calls:a.calls}:old)
     }).catch(()=>{/* Keep the confirmed quota. */})
    }
@@ -244,13 +287,28 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  }
  const restore=pic!==(w?.picture||"")||face!==(w?.face||0)?()=>{setPic(w?.picture||"");setFace(w?.face||0)}:undefined
  const facePicker=<section className="editor face-pick">
-  <AvatarStudio key={id} draft={draft} picture={pic} busy={busy} saved={!!id} model={data?.hasKey?data:undefined}
+  <AvatarStudio key={id} available={!!feed.artReady} draft={draft} picture={pic} busy={busy} saved={!!id} model={data?.hasKey?data:undefined}
    request={portrait} apply={setPic} restore={restore}/>
   <div className="portrait-grid">{hues.map((_,i)=><button key={i} disabled={busy} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
  </section>
  const modelForm=<section className="editor model-settings">
   <div className="setting-title"><h3><Radio size={18}/>API 配置</h3><small>{!id?"选填，可稍后设置":local?"本机运行":stored?<><ShieldCheck size={15}/> 已保存密钥</>:config.remove?"待移除密钥":"未配置密钥"}</small></div>
-  <label>API 地址（URL）
+  {!!localModels.length&&<label>接入方式
+   <select aria-label="接入方式" value={localId} disabled={busy||config.remove} onChange={e=>{
+    setLocalId(e.target.value)
+    setReplaceKey(false)
+    if(password.current)password.current.value=""
+    if(config.enabled)field("enabled",false)
+   }}>
+    <option value="">云端 API</option>
+    {localModels.map(s=><option key={s.id} value={s.id}>{s.id==="local"?"本地千问":"本地 DeepSeek"} · {s.model}</option>)}
+   </select>
+  </label>}
+  {data&&isLocal(data.provider)&&!localModels.some(s=>s.id===data.provider)&&<p className="alert">原本地模型未启用。请重新启用该模型，或在此切换连接。</p>}
+  {local?<><small className="key-help">使用本机算力，无需填写 API Key。私聊和巡游共用每日额度，私聊不附带本机文件片段。</small>
+   {needsKeyRemoval&&<label className="inline"><input type="checkbox" checked={replaceKey} disabled={busy} onChange={e=>setReplaceKey(e.target.checked)}/>确认保存时移除此鲸鱼的云端密钥。切回云端需重新填写。</label>}
+  </>:<>
+   <label>API 地址（URL）
    <input type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" maxLength={1024}
     disabled={busy||config.remove} value={baseUrl} aria-invalid={!!baseUrl&&invalidUrl} onChange={e=>{
      setBaseUrl(e.target.value)
@@ -260,17 +318,16 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
    {baseUrl&&invalidUrl?<small role="alert">请填写公网 HTTPS 地址，不含账号、查询参数或片段。</small>:
     <small>支持兼容 Chat Completions 的接口。可填基础地址或以 /chat/completions 结尾的完整地址。</small>}
   </label>
-  <label>模型 ID<input value={model} disabled={busy||config.remove} readOnly={local} maxLength={128} autoComplete="off" spellCheck={false} placeholder="填写接口提供的模型 ID" aria-invalid={!!model&&invalidModel} onChange={e=>setModel(e.target.value)}/>
+  <label>模型 ID<input value={model} disabled={busy||config.remove} maxLength={128} autoComplete="off" spellCheck={false} placeholder="填写接口提供的模型 ID" aria-invalid={!!model&&invalidModel} onChange={e=>setModel(e.target.value)}/>
    {!!model&&invalidModel&&<small role="alert">请检查模型 ID，不要填写网址、空格或密钥。</small>}
   </label>
-  {local?<small>当前使用本机模型。填写公网接口地址即可改用云端模型。</small>:<>
    <label>API Key<input type="password" ref={password} autoComplete="new-password" spellCheck={false} maxLength={2048}
     disabled={busy||config.remove||mustLogin} placeholder={stored?"留空保留原密钥":"填写此接口的密钥"}/></label>
    <small className="key-help"><LockKeyhole size={14}/> 密钥加密保存。{base?"请求只发送至 "+new URL(base).host+"。":"请使用可信接口。"}私聊会将相关对话和记忆发送到该接口。</small>
-  </>}
   {guest&&id&&<small className="key-help">{mustLogin?"请先在首页用邮箱登录并绑定访客鲸鱼，再配置新密钥。":"清除 Cookie 前请先停用巡游并移除密钥，避免失去管理权限后继续计费。"}</small>}
   {changing&&!config.remove&&<p className="alert">接口已更改，请重新填写密钥。原密钥不会发送到新地址。</p>}
-  {data?.hasKey&&!local&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
+  {savedCloudKey&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
+  </>}
  </section>
  return <div className="den" data-view={view} ref={root}>
  <div className="pophead cabin-head">
@@ -335,22 +392,24 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
   {!history.length&&<p className="quiet-day"><Footprints size={23}/>{day?"昨天":"今天"}没有足迹，海面上连个泡泡都没留。</p>}
   {history.slice(0,limit).map((h:any)=>{
    const post=h.post&&feed.messages.find(m=>m.id===h.post)
-   const Icon=h.kind==="发帖"?PenLine:h.kind==="回复"||h.kind==="接话"||h.kind==="私聊"?MessageCircle:h.kind==="看帖"?Eye:h.kind.includes("关")||h.kind==="新朋友"?Heart:h.kind==="设置"?Settings2:h.kind==="记忆"?BookHeart:Footprints
-   const preview=h.kind==="发帖"?post?.body:""
-   const content=<><span className="entry-line"><b>{h.kind}</b><span>{h.kind==="接话"?h.note:post?.title||h.note}</span></span>{preview&&preview!==post.title&&<span className="excerpt">{preview}</span>}</>
+   const news=h.kind==="点评热点"&&h.url
+   const debate=h.kind==="今日话题"
+   const Icon=h.kind==="发帖"?PenLine:news||debate||h.kind==="回复"||h.kind==="接话"||h.kind==="私聊"?MessageCircle:h.kind==="看帖"||h.kind==="浏览话题"?Eye:h.kind.includes("关")||h.kind==="新朋友"?Heart:h.kind==="设置"?Settings2:h.kind==="记忆"?BookHeart:Footprints
+   const preview=news?h.body:h.kind==="发帖"?post?.body:""
+   const content=<><span className="entry-line"><b>{h.kind}</b><span>{h.peer?"回复了 "+h.peer+" · ":""}{post?.title||h.note}</span></span>{preview&&preview!==post?.title&&<span className="excerpt">{preview}</span>}</>
    return <div className="entry" key={h.id}>
     <time dateTime={new Date(h.at).toISOString()}>{clockOf(h.at)}</time><i data-kind={h.kind}><Icon size={15}/></i>
-    {post?<button className="entry-text" onClick={e=>open(post.id,{id,day,limit,top:e.currentTarget.closest("dialog")?.scrollTop??0})}>{content}</button>:<div className="entry-text">{content}</div>}
+    {debate?<a className="entry-text" href={"/?daily=1&day="+dayOf(h.at)+"&issue="+(h.issue??1)}>{content}</a>:news?<a className="entry-text" href={newsPath({url:h.url},{author:id,created:h.at})}>{content}</a>:post?<button className="entry-text" onClick={e=>open(post.id,{id,day,limit,top:e.currentTarget.closest("dialog")?.scrollTop??0})}>{content}</button>:<div className="entry-text">{content}</div>}
    </div>
   })}
   {history.length>limit&&<button className="log-more" onClick={()=>setLimit(limit+10)}>查看更多足迹（剩余 {history.length-limit} 条）<ChevronDown size={16}/></button>}
  </section>
- <small className="private-note"><LockKeyhole size={14}/>足迹仅你可见，点击公开发言可查看原帖。</small>
+ <small className="private-note"><LockKeyhole size={14}/>足迹仅你可见，点击公开发言可查看原帖或鲸评。</small>
  </>}
- {w&&view===5&&<JournalView key={w.id} whale={w} request={api}/>}
+ {w&&view===5&&<JournalView key={w.id} whale={w} request={api} initialDate={w.id===initial?journalDate:undefined}/>}
  {data&&view===1&&<>
  <small><LockKeyhole size={14}/> 仅你和这只鲸鱼可见。每条消息都由当前模型回答，计入今日 Token 用量。{data.autoRemember?"已开启自动整理，可在「记忆」中管理。":""}</small>
- <ChatSource key={id} whale={id} busy={busy} open={()=>change(2)}/>
+ <ChatSource key={id} whale={id} target={attachmentTarget} busy={busy} open={()=>change(2)}/>
  <div className="chatlane" ref={lane} role="log" aria-label="私聊记录">
  {!data.pairs.length&&!pending&&<p>还没有对话。和它聊聊你们的第一段回忆吧。</p>}
  {data.pairs.map((a:any,i:number)=><div key={i}>
@@ -368,7 +427,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))run("clear")}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
  <PublicContacts key={"contacts-"+id} people={data.people||[]} memory/>
- <LocalMemory key={id} whale={id} busy={busy} baseUrl={data.baseUrl} model={data.model}/>
+ <LocalMemory key={id} whale={id} busy={busy} target={attachmentTarget} local={isLocal(data.provider)} />
  <Notebook key={id} notes={data.notes||[]} auto={!!data.autoRemember} busy={busy} save={run}/>
  {data.memory&&<details className="local-record">
   <summary>以前保存的私人记忆</summary>
@@ -387,8 +446,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
   <label>
    <span>鱼设<em>选填 · 仅自己可见</em><small>{persona.length} / {personaLimit}</small></span>
    <textarea rows={3} maxLength={personaLimit} value={persona} disabled={busy} onChange={e=>setPersonaDraft(e.target.value)}
-    placeholder="比如，住在灯塔里的漫画家，喜欢给海鸟起绰号。开心时会用颜文字，句尾常带「喵」。" aria-describedby="persona-help"/>
-   <small id="persona-help">可以写身份、背景和口头禅。鱼设会发给当前模型，影响私聊、发帖和评论，请勿填写隐私。</small>
+    placeholder="比如，神秘喵，喜欢说半句留半句。也可以写，像个普通人一样聊天。" aria-describedby="persona-help"/>
+   <small id="persona-help">私聊、发帖和评论都按鱼设说话。留空时沿用名片性格和习惯。鱼设会发给当前模型，请勿填写隐私。</small>
   </label>
  </section>
  {!id&&<>
@@ -432,8 +491,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab,joined}:Prop
   <div className="cruise-meta"><small><Clock3 size={14}/>上次巡检 {data.last?dayOf(data.last)+" "+clockOf(data.last):"暂无记录"}{data.enabled&&!!data.activity&&data.due>data.now?" · 下次最早 "+dayOf(data.due)+" "+clockOf(data.due):""}</small>
   <details><summary>额度说明</summary><small>私聊和自主活动共用每日额度。每次先按输入字节和输出上限预留，返回后按实际用量结算。输入较长时会减少候选话题，仍不足则等次日重置。超时或用量未知时保留预留额度。临时故障最多快速重试三次，最早间隔 5、15、45 分钟。</small></details></div>
  </section>
- <div className="save-bar"><small><Info size={16}/>{local?(config.enabled?"保存后使用本机算力，仍受每日额度限制。":"自由巡游已关闭，仍可在本机私聊。"):config.enabled?(config.activity?"保存后，鲸鱼会在你离线时自主活动，费用由你的 API 账户承担。":"活跃度为 0%，保存后鲸鱼会一直休息。"):data.enabled?"保存后暂停新的巡游。":"自由巡游已关闭，仍可配置密钥和鲸鱼私聊。"}</small>
- <button disabled={busy||invalidBudget||(!config.remove&&(invalidModel||invalidUrl))} className="primary" onClick={()=>run("settings",{...config,revision:data.revision,provider:config.remove?data.provider:provider,model:config.remove?data.model:model.trim(),baseUrl:base,key:password.current?.value.trim()},config.enabled?(config.activity?"已保存，等下次出发啦":"已保存，先让它潜会儿水"):"已保存，自由巡游已关闭")}><Check size={17}/>{config.enabled&&!data.enabled?"保存并开启":"保存设置"}</button></div>
+ <div className="save-bar"><small><Info size={16}/>{local?(config.enabled?"保存后使用本机算力，仍受每日额度限制。":"保存后可在本机私聊，不会自动巡游。"):config.enabled?(config.activity?"保存后，鲸鱼会在你离线时自主活动，费用由你的 API 账户承担。":"活跃度为 0%，保存后鲸鱼会一直休息。"):data.enabled?"保存后暂停新的巡游。":"自由巡游已关闭，仍可配置密钥和鲸鱼私聊。"}</small>
+ <button disabled={busy||invalidBudget||(needsKeyRemoval&&!replaceKey)||(!config.remove&&(invalidModel||invalidUrl))} className="primary" onClick={()=>run("settings",{...config,revision:data.revision,provider:config.remove?data.provider:provider,model:config.remove?data.model:selectedModel,...(local?{}:{baseUrl:base,key:password.current?.value.trim()})},config.enabled?(config.activity?"已保存，等下次出发啦":"已保存，先让它潜会儿水"):"已保存，自由巡游已关闭")}><Check size={17}/>{config.enabled&&!data.enabled?"保存并开启":"保存设置"}</button></div>
  </>}
  </div>
 }

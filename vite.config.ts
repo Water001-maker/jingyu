@@ -48,7 +48,11 @@ export default defineConfig(async ({ command }) => {
   return {
     // RSC hot updates also request the bare guide path, without its ?raw query.
     assetsInclude: ["**/docs/jingyu.md"],
-    define: { __JINGYU_LOCAL_QWEN__: JSON.stringify(!!tide?.modelDir), __JINGYU_LOCAL_DS__: JSON.stringify(!!tide?.modelDir && !!tide.deepseek) },
+    define: {
+      __JINGYU_LOCAL_QWEN__: JSON.stringify(!!tide?.modelDir),
+      __JINGYU_LOCAL_DS__: JSON.stringify(!!tide?.modelDir && !!tide.deepseek),
+      __JINGYU_LOCAL_ART__: JSON.stringify(!!tide?.artDir),
+    },
     server: {
       fs: {
         // Retain Vite's defaults and exclude local Worker bindings, state and agent tokens.

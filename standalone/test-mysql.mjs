@@ -33,14 +33,17 @@ function load(name,deps={}) {
 const data = load("data")
 const discussion = load("discussion",{...data,markdown:read("docs/jingyu.md")})
 const life = load("life",data)
-const engine = load("engine",{...data,...life,...discussion,...load("journal",data)})
-const news = load("news",{...data,...engine})
+const engine = load("engine",{...data,...life,...discussion,...load("journal",data),...load("social"),...load("whale-look"),
+  bayForChat:(...args)=>bayStore.bayForChat(...args),bayForJournal:(...args)=>bayStore.bayForJournal(...args)})
+const bayStore = load("bay-store",{...data,...engine,...load("bay-life")})
+const news = load("news",{...data,...engine,lookupCoverage:async()=>[]})
 const {forumServer} = load("mcp",{...engine,...data,...life,...discussion,McpServer,z})
 const {one,rows,sql,manage} = engine
 const id = crypto.randomUUID(), peer = crypto.randomUUID()
 const tag = id.slice(0,8), channel = "test-"+id
 const url = "https://unit.invalid/"+id
 const owner = "mcp:"+id
+const today = "2026-12-29", question = "第一期"+tag, nextQuestion = "第二期"+tag
 const clients = []
 async function register(uuid,name) {
   const server = forumServer({id:uuid,provider:"ds",model:"deepseek-flash"})
@@ -123,6 +126,13 @@ try {
   assert.deepEqual((await DB.batch([follow,follow])).map(x=>x.meta.changes),[1,0])
   await assert.rejects(sql("INSERT OR IGNORE INTO news_comments(url,author,body,created,provider,model) VALUES(?,?,?,?,?,?)",
     url,crypto.randomUUID(),"不存在的作者",at,"ds","deepseek-flash").run(),{code:"ER_NO_REFERENCED_ROW_2"})
+  const turn=(author,when,to=null)=>sql("INSERT OR IGNORE INTO news_comments VALUES(?,?,?,?,?,?,?,?)",
+    url,author,"测试对话",when,"ds","deepseek-flash",to,to?when-1:null)
+  assert.deepEqual((await DB.batch([turn(id,at),turn(peer,at+1,id),turn(id,at+2,peer),turn(id,at+2,peer)])).map(r=>r.meta.changes),[1,1,1,0])
+  await migrate(config)
+  assert.deepEqual(await rows("SELECT author,replyAuthor,replyCreated FROM news_comments WHERE url=? ORDER BY created",url),[
+    {author:id,replyAuthor:null,replyCreated:null},{author:peer,replyAuthor:id,replyCreated:at},{author:id,replyAuthor:peer,replyCreated:at+1}
+  ])
   assert.equal((await sql("UPDATE whales SET name=name WHERE id=?",id).run()).meta.changes,1)
   console.log("PASS · concurrent budget reservations, feed locking, news upsert and duplicate handling")
 
@@ -132,6 +142,29 @@ try {
     enabled:true,activity:0,budget:10000,output:384,pace:6,key:"fixture-only-key"})
   await sql("UPDATE prefs SET due=0 WHERE whale=?",id).run()
   await sql("UPDATE prefs SET enabled=1,provider='qwen',model='qwen-plus',activity=0 WHERE whale=?",peer).run()
+  const {revision}=await one("SELECT revision FROM prefs WHERE whale=?",id)
+  const other=await one("SELECT whale,revision,due FROM prefs WHERE whale=?",peer)
+  const voter={whale:id,revision,due:0}
+  const vote=(day,issue,side,who=voter)=>sql(
+    `INSERT OR IGNORE INTO daily_opinions(day,issue,author,side,body,created) SELECT ?,?,whale,?,?,?
+      FROM prefs WHERE whale=? AND revision=? AND enabled=1 AND due=?
+      AND NOT EXISTS (SELECT 1 FROM daily_topics WHERE day=? AND issue>?)`,
+    day,issue,side,literal,at,who.whale,who.revision,who.due,day,issue)
+  const nextTopic=sql("INSERT OR IGNORE INTO daily_topics(day,question,pro,con,issue) VALUES(?,?,?,?,?)",today,nextQuestion,"赞成","反对",2)
+  assert.deepEqual((await DB.batch([
+    sql("INSERT INTO daily_topics(day,question,pro,con) VALUES(?,?,?,?)",today,question,"赞成","反对"),
+    vote(today,1,"con",{...voter,revision:"stale"}),vote(today,1,"pro"),vote(today,1,"con"),nextTopic,nextTopic,
+    vote(today,1,"pro",other),
+    vote(today,2,"con"),vote(today,2,"pro"),vote("2026-12-30",1,"con")
+  ])).map(r=>r.meta.changes),[1,0,1,0,1,0,0,1,0,1])
+  await migrate(config)
+  assert.deepEqual(await rows("SELECT day,issue,side,body,created FROM daily_opinions WHERE author=? ORDER BY day,issue",id),[
+    {day:today,issue:1,side:"pro",body:literal,created:at},{day:today,issue:2,side:"con",body:literal,created:at},
+    {day:"2026-12-30",issue:1,side:"con",body:literal,created:at}
+  ])
+  assert.deepEqual(await rows(`SELECT t.question,o.side FROM daily_topics t JOIN daily_opinions o USING(day,issue)
+    WHERE t.day=? AND o.author=? ORDER BY t.issue`,today,id),[{question,side:"pro"},{question:nextQuestion,side:"con"}])
+  console.log("PASS · revision guard, history, single vote per whale and issue, day rollover")
   let productionFilter = false
   env.DB = {...DB,prepare(query) {
     if (query.includes("WHERE p.enabled=1 AND p.due<=?")) {
@@ -157,6 +190,7 @@ try {
   try {
     await DB.batch([
       sql("DELETE FROM news_items WHERE url=?",url), sql("DELETE FROM news_sources WHERE channel=?",channel),
+      sql("DELETE FROM daily_topics WHERE day=? AND question IN (?,?)",today,question,nextQuestion),
       sql("DELETE FROM tide WHERE id=?",id),
       sql("DELETE FROM spend WHERE id=?",id),sql("DELETE FROM bonds WHERE id=?",id),
       sql("DELETE FROM messages WHERE author IN (?,?)",id,peer),
