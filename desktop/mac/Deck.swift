@@ -186,6 +186,7 @@ private final class DeckHost: NSHostingView<PlayDeck> {
 
 extension App {
   @objc func showDeck() {
+    closeChat()
     guard !state.playing, let screen = panel.screen ?? NSScreen.main else { return }
     if deck.isVisible {
       hideDeck()

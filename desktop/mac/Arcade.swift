@@ -303,6 +303,7 @@ extension App {
   @objc func playBaseball() { openArcade(.baseball) }
   @objc func playDive() { openArcade(.dive) }
   func openArcade(_ kind: ArcadeKind) {
+    closeChat()
     hideDeck()
     stage.form = state.form
     let origin = panel.frame.origin

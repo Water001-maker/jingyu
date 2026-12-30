@@ -27,8 +27,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   let state = Companion()
   let talk = ScreenTalk()
   let chat = PetChat()
-  let chatPanel = NSPanel(
-    contentRect: NSRect(x: 0, y: 0, width: 360, height: 424), styleMask: [.titled, .closable],
+  let chatPanel = BubblePanel(
+    contentRect: NSRect(x: 0, y: 0, width: 304, height: 108), styleMask: [.borderless],
     backing: .buffered, defer: false)
   let stage = ArcadeView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
   var displayedStatus = ""
@@ -75,6 +75,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   var nextRoam = Date().addingTimeInterval(9)
   var nextPeek = Date().addingTimeInterval(110)
   var menuOpen = false
+  var outsideMonitor: Any?
+  var localMonitor: Any?
+  var bayParked = false
   let panel = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 236, height: 230),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -94,6 +97,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   var bayURL: URL { URL(string: "/?bay=1", relativeTo: site)!.absoluteURL }
 
   func applicationDidFinishLaunching(_ note: Notification) {
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(petMoved), name: NSWindow.didMoveNotification, object: panel)
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
@@ -113,6 +118,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
     state.chooseGame = { [weak self] in self?.chooseGame() }
+    state.chatVisible = { [weak self] in self?.chatPanel.isVisible == true }
     state.chat = { [weak self] in self?.openChat() }
     state.askScreen = { [weak self] in self?.askTalk() }
     state.later = { [weak self] in self?.snoozeTalk() }
@@ -180,6 +186,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     #if SMOKE
       smoke()
     #else
+      watchOutsideClicks()
       panel.orderFrontRegardless()
       // The initial guest prompt should not permanently pin the default fish.
       Task { [weak self] in
@@ -266,6 +273,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     addGames(to: menu)
     if !state.playing { item("和我聊聊…", #selector(openChat)) }
+    if !state.playing && talk.enabled { item("看一眼桌面", #selector(lookNow)) }
     addTalkMenu(menu)
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
@@ -287,7 +295,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       state.endComment()
       state.finishInvitation()
       stopSwim(restore: true)
-      self.chatPanel.orderOut(nil)
+      self.closeChat()
       panel.orderOut(nil)
     } else {
       panel.orderFrontRegardless()
@@ -295,6 +303,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
   }
   @objc func checkIn() {
+    closeChat()
     hideDeck()
     endBall()
     stopSwim(restore: true)
@@ -311,13 +320,18 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.quiet.toggle()
   }
   @objc func openBay() {
+    closeChat()
     hideDeck()
     endBall()
-    if web.url != bayURL || !window.isVisible || signingOut { web.load(URLRequest(url: bayURL)) }
+    if signingOut || web.url == nil || (!bayParked && (web.url != bayURL || !window.isVisible)) {
+      web.load(URLRequest(url: bayURL))
+    }
+    bayParked = false
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
   func windowWillClose(_ note: Notification) {
+    bayParked = false
     sync()
   }
 
@@ -359,8 +373,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         let response = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
       {
         if self.state.resident?.id != response.pet?.id {
-          self.talk.cancelJob()
-          self.chatPanel.orderOut(nil)
+          self.forgetDesktop()
+          self.closeChat()
           self.chat.disconnect()
           self.talk.conversation = Conversation()
           self.talk.last = nil
@@ -400,8 +414,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       epoch += 1
       syncing = false
       state.saving = false
-      chatPanel.orderOut(nil)
-      talk.cancelJob()
+      closeChat()
+      forgetDesktop()
       chat.disconnect()
       state.clear()
     }

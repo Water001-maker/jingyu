@@ -48,7 +48,9 @@ struct RoamRoute {
 
 extension App {
   var mayRoam: Bool {
-    !anchored && !deck.isVisible && !state.playing && !state.quiet && !state.expanded
+    !(chatPanel.isVisible
+      && (chat.sending || !chat.draft.isEmpty || chatPanel.frame.contains(NSEvent.mouseLocation)))
+      && !anchored && !deck.isVisible && !state.playing && !state.quiet && !state.expanded
       && !state.moving
       && state.resident?.asleep != true && !state.connecting && !window.isVisible
       && returnTask == nil && !menuOpen && !NSWorkspace.shared.isVoiceOverEnabled

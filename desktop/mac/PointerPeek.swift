@@ -61,6 +61,14 @@ extension App {
       && !menuOpen && !deck.isVisible && swim == nil && returnTask == nil
       && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       && !NSWorkspace.shared.isVoiceOverEnabled
-    state.motor.watch(pointerPeek.sample(allowed ? delta : nil, now: now))
+    if allowed, let glance = talk.glance, Date() < talk.glanceUntil, !moved {
+      let distance = max(1, hypot(glance.x, glance.y))
+      state.motor.watch(
+        .init(
+          direction: CGPoint(x: glance.x / distance * 0.78, y: glance.y / distance * 0.78),
+          right: glance.x > 0))
+    } else {
+      state.motor.watch(pointerPeek.sample(allowed ? delta : nil, now: now))
+    }
   }
 }

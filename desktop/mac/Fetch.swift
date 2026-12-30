@@ -162,6 +162,7 @@ struct GameBadge: Equatable {
 
 extension App {
   @objc func playBall() {
+    closeChat()
     hideDeck()
     let origin = panel.frame.origin
     let originalScale = state.fishScale

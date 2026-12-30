@@ -62,6 +62,52 @@
   extension App {
     func testIsland() async {
       testBeach()
+      let limits = CGRect(x: 1800, y: 89, width: 1920, height: 1050)
+      for x in [1800, 2550, 3484] {
+        for y in [89, 442, 908] {
+          let pet = CGRect(x: x, y: y, width: 236, height: 230)
+          let size = CGSize(width: 304, height: 354)
+          let origin = BubblePanel.origin(pet: pet, size: size, area: limits)
+          precondition(limits.contains(CGRect(origin: origin, size: size)))
+          precondition(
+            !CGRect(origin: origin, size: size).intersects(
+              CGRect(x: pet.midX - 50, y: pet.minY + 8, width: 100, height: 92)))
+        }
+      }
+      if #available(macOS 14, *) {
+        let ctx = CGContext(
+          data: nil, width: 560, height: 380, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 88, y: 68, width: 76, height: 98))
+        ctx.setFillColor(CGColor(red: 1, green: 0.56, blue: 0.75, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: 91, y: 71, width: 70, height: 92))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 100, y: 95, width: 50, height: 40))
+        let sprite = ctx.makeImage()!
+        let testScene = DesktopVision.findFriend(
+          sprite, on: sprite, screen: CGRect(x: 1800, y: 89, width: 560, height: 380),
+          pet: CGPoint(x: 2150, y: 345), previous: nil)
+        precondition(
+          testScene?.topic == .companion && testScene!.cues.contains("pink")
+            && testScene!.cues.contains("left"))
+        precondition(abs(testScene!.friend!.y - 352) < 5)
+        precondition(
+          ScenePixels(sprite, covering: [CGRect(x: 0, y: 190, width: 560, height: 190)])!.sprite()
+            == nil)
+        ctx.setFillColor(NSColor.systemPink.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 560, height: 380))
+        let flat = ctx.makeImage()!
+        precondition(ScenePixels(flat)!.sprite() == nil)
+        precondition(
+          DesktopVision.findFriend(sprite, on: flat, screen: limits, pet: .zero, previous: nil)
+            == nil)
+        let fields = chat.request(scene: .companion, message: "", cues: testScene!.cues)
+        precondition(fields["cues"] as? [String] == testScene!.cues)
+        print(
+          "PASS · transparent sprite, color, direction, redaction, occlusion and chat placement")
+      }
       UserDefaults.standard.removeObject(forKey: "desktopAIRevision")
       func capture(_ window: NSPanel, _ name: String) {
         let v = window.contentView!
@@ -180,10 +226,50 @@
       submitChat()
       for _ in 0..<60 where chat.sending { try? await Task.sleep(for: .milliseconds(50)) }
       precondition(chat.lines.count == 3 && chat.lines.last?.text == "好呀，记得带上我。")
-      chatPanel.contentView = NSHostingView(rootView: ChatCard(chat: chat, state: state))
-      chatPanel.setContentSize(NSSize(width: 360, height: 424))
-      try? await Task.sleep(for: .milliseconds(200))
+      chat.lines.removeAll()
+      let messages = [
+        "你左边有个粉色的小伙伴耶！", "你看到它了吗？", "嗯！我想跟它打个招呼。", "那你说什么好？", "嗨，要和我一起去看海吗？", "我也要来！", "那我们三个一起出发。",
+      ]
+      for (i, line) in messages.enumerated() { chat.append(line, user: i % 2 == 1) }
+      state.endComment()
+      chatPanel.alphaValue = 0
+      chatPanel.ignoresMouseEvents = true
+      let origin = panel.frame.origin
+      let area = panel.screen!.visibleFrame
+      panel.setFrameOrigin(CGPoint(x: area.midX - 118, y: area.minY + 20))
+      openChat()
+      try? await Task.sleep(for: .milliseconds(500))
       capture(chatPanel, "chat")
+      for _ in 0..<12 { chat.append("再去找一片贝壳吧！") }
+      try? await Task.sleep(for: .milliseconds(300))
+      precondition(chatPanel.frame.height <= 355 && chatPanel.frame.height > 300)
+      capture(chatPanel, "chat-scroll")
+      precondition(chatPanel.parent === panel && chatPanel.isVisible && !chatPanel.isOpaque)
+      let firstX = chatPanel.frame.minX
+      panel.setFrameOrigin(CGPoint(x: panel.frame.minX + 74, y: panel.frame.minY))
+      try? await Task.sleep(for: .milliseconds(150))
+      precondition(abs(chatPanel.frame.minX - firstX - 74) < 2)
+      chat.draft = "还没说完"
+      state.moving = true
+      dismissTransientWindows()
+      precondition(chatPanel.isVisible)
+      state.moving = false
+      dismissTransientWindows()
+      precondition(!chatPanel.isVisible && chatPanel.parent == nil && panel.isVisible)
+      precondition(chat.draft == "还没说完" && !chat.lines.isEmpty)
+      state.comment(ScreenTopic.design.remark)
+      dismissTransientWindows()
+      precondition(!state.expanded && state.remark == nil)
+      deck.alphaValue = 0
+      showDeck()
+      precondition(deck.isVisible)
+      dismissTransientWindows()
+      precondition(!deck.isVisible && panel.isVisible)
+      deck.alphaValue = 1
+      panel.setFrameOrigin(origin)
+      print(
+        "PASS · borderless child tracks fish, outside click collapses deck and messages, draft retained"
+      )
       resetChat()
       precondition(chat.lines.isEmpty && chat.scene == nil)
       UserDefaults.standard.removeObject(forKey: "desktopAIRevision")

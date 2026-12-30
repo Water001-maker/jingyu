@@ -7,7 +7,8 @@ import Vision
 // The capture worker returns only a topic. No recognized string reaches a bubble,
 // a log, a network request or a persisted preference.
 enum ScreenTopic: String, CaseIterable, Sendable {
-  case debug, code, design, sheet, reading, video, writing, route, music, task, food, game
+  case debug, code, design, sheet, reading, video, writing, route, music, task, food, game, desktop,
+    companion, nature, animal
   static func privateText(_ text: String) -> Bool {
     let low = text.lowercased().filter { !$0.isWhitespace }
     return [
@@ -78,6 +79,10 @@ enum ScreenTopic: String, CaseIterable, Sendable {
   var remark: Remark { Remark(lines.randomElement()!, "接话", reply) }
   var lines: [String] {
     switch self {
+    case .desktop: ["今天的桌面上，你最想让我留意哪里？"]
+    case .companion: ["旁边好像也有个小家伙！"]
+    case .nature: ["这片风景里，也有能让我游泳的地方吗？"]
+    case .animal: ["画面里好像有只小动物，我也想凑近看看。"]
     case .food: ["有好吃的吗？给我留一小口吧！", "你喜欢甜口还是咸口？"]
     case .game: ["这关我来当啦啦队！", "要试试新的玩法吗？"]
     case .debug: ["这个报错看着有点凶。要不要跟我讲讲？", "红字冒头啦。我们先找第一条线索？"]
@@ -94,6 +99,7 @@ enum ScreenTopic: String, CaseIterable, Sendable {
   }
   var reply: String {
     switch self {
+    case .desktop, .companion, .nature, .animal: "我凑过来陪你看。"
     case .food: "我只要尝一点点，真的！"
     case .game: "好，我蹲在旁边给你加油。"
     case .debug: "从刚刚改过的地方开始找吧，我在旁边陪你。"
@@ -189,6 +195,10 @@ enum ScreenTopic: String, CaseIterable, Sendable {
 final class ScreenTalk {
   private(set) var enabled = UserDefaults.standard.bool(forKey: "screenTalk")
   var conversation = Conversation()
+  var whole = UserDefaults.standard.bool(forKey: "wholeDesktop")
+  var lastScene: DesktopScene?
+  var glance: CGPoint?
+  var glanceUntil = Date.distantPast
   var offeredSetup = false
   var permission: Bool?
   var next = Date().addingTimeInterval(11)
@@ -285,7 +295,10 @@ extension App {
       item("看屏幕搭话需要 macOS 14 或更高版本", nil)
       return
     }
-    item(chat.automatic ? "本机识别 · AI 只接收场景标签" : "只识别前台窗口 · 本机处理", nil)
+    if talk.enabled {
+      item(talk.whole ? "感知整个桌面 ✓ · 切回前台窗口" : "开启整屏感知…", #selector(toggleWhole))
+    }
+    item("本机识别 · AI 只接收场景标签", nil)
     item(talk.enabled ? "关闭看屏幕搭话" : "开启看屏幕搭话…", #selector(toggleTalk))
     if talk.enabled && !CGPreflightScreenCaptureAccess() {
       item("录屏未获授权 · 打开系统设置…", #selector(repairCapture))
@@ -307,7 +320,7 @@ extension App {
   }
   @objc func toggleTalk() {
     if talk.enabled {
-      chat.scene = nil
+      forgetDesktop()
       talk.setEnabled(false)
       state.endComment()
     } else {
@@ -326,7 +339,8 @@ extension App {
     let alert = NSAlert()
     alert.messageText = "让桌宠偶尔看看当前窗口？"
     alert.informativeText =
-      "需要 macOS 的屏幕录制权限。桌宠会间隔截取前台应用的单个窗口，在本机识别文字，挑一句相关的话。截图和识别原文不保存、不上传。启用 AI 主动搭话后只分享场景标签。会尝试避开敏感内容，但无法保证全部识别。随时可以从菜单关闭。"
+      "需要 macOS 的屏幕录制权限。桌宠会间隔识别" + (talk.whole ? "伙伴所在的整个屏幕" : "前台应用的单个窗口")
+      + "。截图和识别原文不保存、不上传。启用 AI 主动搭话后只分享场景标签。会尝试避开敏感内容，但无法保证全部识别。随时可以从菜单关闭。"
     alert.addButton(withTitle: "允许并开启")
     alert.addButton(withTitle: "取消")
     guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -381,7 +395,7 @@ extension App {
       if talk.permission != granted {
         talk.permission = granted
         talk.offeredSetup = false
-        if granted { talk.next = now }
+        if granted { talk.next = now } else { forgetDesktop() }
         chat.log.notice("Screen permission granted: \(granted)")
       }
     }
@@ -399,8 +413,30 @@ extension App {
       if #available(macOS 14, *), idle < 120, talk.enabled, now >= talk.next,
         talk.permission == true,
         let app = NSWorkspace.shared.frontmostApplication,
-        ScreenTopic.allowed(app.bundleIdentifier ?? "")
+        talk.whole ? desktopPermitted : ScreenTopic.allowed(app.bundleIdentifier ?? "")
       {
+        if talk.whole {
+          talk.next = now.addingTimeInterval(50)
+          talk.job = Task { @MainActor in
+            var scene: DesktopScene?
+            do { scene = try await observeDesktop(manual: false) } catch {
+              if !Task.isCancelled { talk.screenStatus = "截图失败，请检查授权" }
+            }
+            guard !Task.isCancelled else { return }
+            talk.job = nil
+            guard canComment, desktopPermitted else { return }
+            if scene?.topic == .desktop && Date() < talk.conversation.next { return }
+            var topic = scene?.topic
+            if let observed = scene, observed.topic == .companion, talk.last == .companion,
+              Date() < talk.repeatAfter
+            {
+              topic = observed.cues.compactMap(ScreenTopic.init(rawValue:)).first
+              if topic != nil { scene?.cues.insert("companion", at: 0) }
+            }
+            startConversation(screen: topic, now: Date(), observation: scene)
+          }
+          return
+        }
         let pid = app.processIdentifier
         talk.next = now.addingTimeInterval(60)
         talk.job = Task { [weak self] in
@@ -446,11 +482,11 @@ extension App {
     startConversation(screen: nil, now: now)
   }
 
-  func startConversation(screen: ScreenTopic?, now: Date) {
+  func startConversation(screen: ScreenTopic?, now: Date, observation: DesktopScene? = nil) {
     let topic = screen.flatMap { $0 != talk.last || now >= talk.repeatAfter ? $0 : nil }
     guard topic != nil || now >= talk.conversation.next else { return }
     let fallback =
-      topic?.remark
+      (topic == observation?.topic ? observation?.remark : nil) ?? topic?.remark
       ?? talk.conversation.everyday(
         at: now, form: state.form, destination: state.resident?.destination)
     func local() {
@@ -462,8 +498,8 @@ extension App {
       return
     }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-    let frontWindow = topic == nil ? nil : front.flatMap(ScreenTalk.frontID)
-    let fields = chat.request(scene: topic, message: "")
+    let frontWindow = topic == nil || observation != nil ? nil : front.flatMap(ScreenTalk.frontID)
+    let fields = chat.request(scene: topic, message: "", cues: observation?.cues ?? [])
     chat.nextAI = now.addingTimeInterval(90)
     talk.job = Task { @MainActor in
       let result = await chatAPI(fields, id: id)
@@ -482,16 +518,21 @@ extension App {
       }
       guard canComment else { return }
       if let topic {
-        guard talk.enabled, CGPreflightScreenCaptureAccess(),
-          let front, front == NSWorkspace.shared.frontmostApplication?.processIdentifier,
-          let frontWindow, frontWindow == ScreenTalk.frontID(front)
-        else { return }
+        if observation != nil {
+          guard desktopPermitted else { return }
+        } else {
+          guard talk.enabled, CGPreflightScreenCaptureAccess(),
+            let front, front == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let frontWindow, frontWindow == ScreenTalk.frontID(front)
+          else { return }
+        }
         rememberTopic(topic, now: received)
       }
       guard let answer else {
         say(fallback, now: received)
         return
       }
+      chat.cues = topic == nil ? [] : (observation?.cues ?? [])
       chat.scene = topic
       chat.sceneUntil = received.addingTimeInterval(300)
       chat.append(answer)

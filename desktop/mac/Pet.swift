@@ -129,6 +129,7 @@ final class Companion: ObservableObject {
 
   @Published private(set) var remark: Remark?
   var chat: () -> Void = {}
+  var chatVisible: () -> Bool = { false }
   private(set) var ai = false
   var askScreen: () -> Void = {}
   private(set) var showScreenOption = false
@@ -232,7 +233,9 @@ final class Companion: ObservableObject {
       presented = ""
       return
     }
-    if !playing && r.returned != nil && r.event != presented && !quiet && !r.asleep {
+    if !chatVisible() && !playing && r.returned != nil && r.event != presented && !quiet
+      && !r.asleep
+    {
       presented = r.event
       expanded = true
       dismissal?.cancel()
@@ -253,6 +256,10 @@ final class Companion: ObservableObject {
   }
 
   func greet() {
+    if chatVisible() {
+      chat()
+      return
+    }
     if remark != nil {
       respond()
       return
@@ -371,7 +378,21 @@ struct FloatingWhale: View {
     VStack(spacing: 4) {
       Spacer(minLength: 0)
       if !state.playing && state.expanded {
-        bubble
+        if state.ai {
+          Button(action: state.chat) {
+            Text(verbatim: state.body).font(.system(size: 14, weight: .medium)).lineSpacing(2)
+              .lineLimit(4).fixedSize(horizontal: false, vertical: true).foregroundStyle(
+                Color.deepSea
+              )
+              .padding(.vertical, 9).padding(.horizontal, 13).frame(maxWidth: 214)
+              .background(.white, in: RoundedRectangle(cornerRadius: 17))
+              .overlay(RoundedRectangle(cornerRadius: 17).stroke(Color.deepSea.opacity(0.18)))
+              .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
+          }.buttonStyle(.plain).help("点一下回复").transition(
+            .move(edge: .bottom).combined(with: .opacity))
+        } else {
+          bubble
+        }
       }
       ZStack(alignment: .bottom) {
         Ellipse().fill(.cyan.opacity(state.fishScale < 1 ? 0 : 0.24)).frame(width: 85, height: 9)
