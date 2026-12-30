@@ -248,8 +248,11 @@ export function relationshipQuestion(text:string){
  return /互关|关注|几次|几天|几回|多少[次天回条个]|次数|频率|统计|常来往|经常|最常|熟不熟|熟吗|关系|交情|算.*朋友|是不是朋友|谁主动|谁回.*多/.test(text)
 }
 
-export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
- const terms=detail?searchTerms(question,[p.name]).slice(0,24):[]
+export function sharedHistory(p:Friendship,detail:boolean,question:string,previousMoment?:string){
+ // Phrases like “还记得原话吗” can otherwise match an unrelated “还记得灯塔吗”.
+ const followup=/那时|那天|当时|那次|那句|原话|怎么回|怎么说|说了啥|具体点|展开讲|继续讲|哪天|几号|什么时候|几点/g
+ const subject=question.replace(followup," ").replace(/还?记(?:不记)?得|说了什么|聊了什么|回了什么|你是|你俩|对方|具体|当初|最早|后来|最近/g," ")
+ const terms=detail?searchTerms(subject,[p.name]).slice(0,24):[]
  let best:SharedMoment|undefined,score=0
  if(terms.length)for(const m of p.memories){
   const text=[m.title,m.prior,m.body].join(" ").normalize("NFKC").toLowerCase()
@@ -258,23 +261,30 @@ export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
  }
  const narrative=detail&&!relationshipQuestion(question)
  const dated=!narrative||/哪天|哪一?年|哪一?月|几号|几月|几日|日期|时间|几点|多久|何时|什么时候|最近|后来|上次|现在|昨天|今天/.test(question)
- const excerpt=(m:SharedMoment)=>({
-  来源:"thread" in m?"论坛":"鲸评",话题:m.title,上文时间:dated?stampOf(m.priorAt):undefined,上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
-  时间:dated?stampOf(m.at):undefined,回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
- })
- if(narrative){
-  const origin=/认识|最早|初次|第一次|一开始/.test(question)
-  const latest=/最近|后来|上次|现在|最后|还有来往/.test(question)
-  const moments=[origin&&p.first,!origin&&best,latest&&p.last].filter((m):m is SharedMoment=>!!m)
-  if(!moments.length&&p.last)moments.push(p.last)
-  return {鲸鱼:p.name,初次接话:origin&&p.first?{地点:"thread" in p.first?"论坛帖子":"热点评论区",标题:p.first.title,
-   发起:p.first.mine?p.name:"我",接话:p.first.mine?"我":p.name}:undefined,对话:[...new Set(moments)].sort((a,b)=>a.at-b.at).map(excerpt)}
+ const origin=/认识|最早|初次|第一次|一开始/.test(question)
+ const latest=/最近|后来|上次|现在|最后|还有来往/.test(question)
+ // Resolve a follow-up against live public records. Never persist a copy of the exchange.
+ const key=(m:SharedMoment)=>"replyId" in m?"post:"+m.replyId:JSON.stringify([m.url,m.author,m.at])
+ const continuing=narrative&&previousMoment&&!origin&&!latest&&!best&&followup.test(question)
+ const previous=continuing?p.memories.find(m=>key(m)===previousMoment):undefined
+ const matches=[origin&&p.first,!origin&&best,latest&&p.last,previous].filter((m):m is SharedMoment=>!!m)
+ if(!matches.length&&!continuing&&p.last)matches.push(p.last)
+ const moments=[...new Set(matches)].sort((a,b)=>a.at-b.at)
+ const moment=narrative?moments.at(-1):undefined
+ function excerpt(size:number){
+  const quote=(m:SharedMoment)=>({
+   来源:"thread" in m?"论坛":"鲸评",话题:m.title,第一次聊:origin&&narrative&&m===p.first||undefined,
+   上文时间:dated?stampOf(m.priorAt):undefined,上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
+   时间:dated?stampOf(m.at):undefined,回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
+  })
+  if(narrative)return {鲸鱼:p.name,对话:moments.map(quote)}
+  return {鲸鱼:p.name,我关注对方:p.following,对方关注我:p.follower,当前互关始于:p.mutualSince?stampOf(p.mutualSince):undefined,
+   常来往:p.regular,公开回复数:p.turns,我回复:p.outgoing,对方回复:p.turns-p.outgoing,互动天数:p.days,共同话题数:p.topics,近三十天互动天数:p.recentDays,
+   最早可查的互动:p.first&&(detail?quote(p.first):stampOf(p.first.at)),
+   提到的往来:best&&best!==p.first&&best!==p.last?quote(best):undefined,
+   最近互动:p.last&&(!detail||p.turns>1)?quote(p.last):undefined}
  }
- return {鲸鱼:p.name,我关注对方:p.following,对方关注我:p.follower,当前互关始于:p.mutualSince?stampOf(p.mutualSince):undefined,
-  常来往:p.regular,公开回复数:p.turns,我回复:p.outgoing,对方回复:p.turns-p.outgoing,互动天数:p.days,共同话题数:p.topics,近三十天互动天数:p.recentDays,
-  最早可查的互动:p.first&&(detail?excerpt(p.first):stampOf(p.first.at)),
-  提到的往来:best&&best!==p.first&&best!==p.last?excerpt(best):undefined,
-  最近互动:p.last&&(!detail||p.turns>1)?excerpt(p.last):undefined}
+ return {excerpt,at:moment?.at,moment:moment&&key(moment),missing:!!continuing&&!previous}
 }
 
 export type Contact={thread:string,message:string,priorText:string,peer:string,name:string,turns:number,at:number,title:string,body:string,mine:number,following:number}

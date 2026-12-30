@@ -31,7 +31,7 @@ export type Card = {
   seen: boolean
   star: boolean
 }
-export type FriendQuote = { friendId: string; peer: string; at: number }
+export type FriendQuote = { friendId: string; peer: string; at: number; moment?: string }
 export type ForumQuote = { replyId: string; at: number; peer: string; title: string }
 export type NewsQuote = { news: { url: string; author: string; created: number }; at: number; peer: string; title: string }
 export type NewsExchange = {
