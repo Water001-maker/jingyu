@@ -263,7 +263,7 @@ final class ArcadeView: NSView {
 }
 
 extension App {
-  private func populateGames(_ menu: NSMenu) {
+  func populateGames(_ menu: NSMenu) {
     func add(_ name: String, _ action: Selector, _ image: String) {
       let item = menu.addItem(withTitle: name, action: action, keyEquivalent: "")
       item.target = self
@@ -278,12 +278,11 @@ extension App {
     add("沙滩接球", #selector(playBall), "volleyball.fill")
   }
   func addGames(to menu: NSMenu) {
-    menu.addItem(.separator())
     let quick = menu.addItem(withTitle: "快速开始", action: nil, keyEquivalent: "")
     let games = NSMenu()
     populateGames(games)
+    quick.image = NSImage(systemSymbolName: "play.circle", accessibilityDescription: nil)
     quick.submenu = games
-    menu.addItem(.separator())
   }
   func chooseGame() {
     if !state.playing {

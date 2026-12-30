@@ -280,6 +280,9 @@ extension App {
     root.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
     let list = NSMenu()
     root.submenu = list
+    populateTalk(list)
+  }
+  func populateTalk(_ list: NSMenu) {
     func item(_ name: String, _ selector: Selector?) {
       let option = list.addItem(withTitle: name, action: selector, keyEquivalent: "")
       option.target = self

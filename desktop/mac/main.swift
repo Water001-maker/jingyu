@@ -38,6 +38,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let layout = NSScreen.screens.map { $0.visibleFrame }
     guard displayLayout != layout else { return }
     displayLayout = layout
+    quickMenu.orderOut(nil)
     hideDeck()
     stopSwim(restore: true)
     endBall()
@@ -74,7 +75,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   var anchored = UserDefaults.standard.bool(forKey: "fixedPetLocation")
   var nextRoam = Date().addingTimeInterval(9)
   var nextPeek = Date().addingTimeInterval(110)
-  var menuOpen = false
+  let quickMenu = PetMenuPanel(
+    contentRect: CGRect(origin: .zero, size: PetMenuPanel.size),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  private var trackingMenu = false
+  var menuOpen: Bool {
+    get { trackingMenu || quickMenu.isVisible }
+    set { trackingMenu = newValue }
+  }
   var outsideMonitor: Any?
   var localMonitor: Any?
   var bayParked = false
@@ -255,32 +263,39 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     position(NSPoint(x: p.x + mouse.x - start.x, y: p.y + mouse.y - start.y), screen: screen)
     state.motor.track(from: before, to: panel.frame.origin)
   }
-  func showOptions() { options.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
-  func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+  func menuWillOpen(_ menu: NSMenu) {
+    quickMenu.orderOut(nil)
+    menuOpen = true
+  }
   func menuDidClose(_ menu: NSMenu) { menuOpen = false }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    func item(_ title: String, _ command: Selector) {
-      menu.addItem(withTitle: title, action: command, keyEquivalent: "").target = self
+    if !panel.isVisible {
+      addCommand(menu, "显示伙伴", "eye", #selector(toggle))
+      menu.addItem(.separator())
     }
-    item("打开我的海湾", #selector(openBay))
-    item("看看近况", #selector(checkIn))
     if state.playing {
-      item(state.arcade ? "结束游戏" : "收起沙滩球", #selector(closeBall))
-    }
-    if !state.playing {
-      item("化形与游戏…", #selector(showDeck))
+      addCommand(menu, state.arcade ? "结束游戏" : "收起沙滩球", "stop.circle", #selector(closeBall))
+    } else {
+      addCommand(menu, "和我聊聊…", "bubble.left", #selector(openChat))
+      if talk.enabled && panel.isVisible {
+        addCommand(menu, "看一眼桌面", "desktopcomputer", #selector(lookNow))
+      }
+      addCommand(menu, "化形与游戏…", "gamecontroller", #selector(showDeck))
     }
     addGames(to: menu)
-    if !state.playing { item("和我聊聊…", #selector(openChat)) }
-    if !state.playing && talk.enabled { item("看一眼桌面", #selector(lookNow)) }
-    addTalkMenu(menu)
-    item("立即同步", #selector(refresh))
     menu.addItem(.separator())
-    if !state.playing { item(anchored ? "恢复自由游动" : "固定在这里", #selector(toggleRoaming)) }
-    item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
-    item(panel.isVisible ? "暂时隐藏" : "显示伙伴", #selector(toggle))
-    item("退出鲸语桌宠", #selector(quit))
+    addCommand(menu, "我的海湾", "water.waves", #selector(openBay))
+    addCommand(menu, "看看近况", "info.circle", #selector(checkIn))
+    addTalkMenu(menu)
+    addCommand(menu, "立即同步", "arrow.triangle.2.circlepath", #selector(refresh))
+    menu.addItem(.separator())
+    if !state.playing {
+      addCommand(menu, anchored ? "恢复自由游动" : "固定在这里", anchored ? "pin.slash" : "pin", #selector(toggleRoaming))
+    }
+    addCommand(menu, state.quiet ? "恢复提醒" : "免打扰", state.quiet ? "bell" : "bell.slash", #selector(mute))
+    if panel.isVisible { addCommand(menu, "暂时隐藏", "eye.slash", #selector(toggle)) }
+    addCommand(menu, "退出鲸语桌宠", "power", #selector(quit))
   }
   @objc func quit() {
     endBall()
@@ -373,6 +388,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         let response = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
       {
         if self.state.resident?.id != response.pet?.id {
+          self.quickMenu.orderOut(nil)
           self.forgetDesktop()
           self.closeChat()
           self.chat.disconnect()

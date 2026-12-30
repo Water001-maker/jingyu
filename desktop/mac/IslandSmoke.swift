@@ -237,7 +237,54 @@
       let origin = panel.frame.origin
       let area = panel.screen!.visibleFrame
       panel.setFrameOrigin(CGPoint(x: area.midX - 118, y: area.minY + 20))
-      openChat()
+      for dx in [-1440, 0, 1440] {
+        let bounds = CGRect(x: dx, y: 26, width: 1440, height: 800)
+        for x in [bounds.minX, bounds.midX - 118, bounds.maxX - 236] {
+          for y in [bounds.minY, bounds.midY, bounds.maxY - 230] {
+            let pet = CGRect(x: x, y: y, width: 236, height: 230)
+            let frame = PetMenuPanel.placement(pet: pet, area: bounds)
+            precondition(bounds.contains(frame) && !frame.intersects(pet.insetBy(dx: 47, dy: 0)))
+          }
+        }
+      }
+      quickMenu.alphaValue = 0
+      quickMenu.ignoresMouseEvents = true
+      showOptions()
+      try? await Task.sleep(for: .milliseconds(150))
+      precondition(quickMenu.isVisible && menuOpen && !mayRoam && area.contains(quickMenu.frame))
+      capture(quickMenu, "pet-menu")
+      func clickMenu(x: CGFloat, fromTop y: CGFloat) async {
+        let point = CGPoint(x: x, y: quickMenu.frame.height - y)
+        func event(_ kind: NSEvent.EventType) -> NSEvent {
+          NSEvent.mouseEvent(
+            with: kind, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: quickMenu.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        // Route events to the test panel only, without moving the system pointer.
+        let down = event(.leftMouseDown)
+        NSApp.postEvent(event(.leftMouseUp), atStart: true)
+        quickMenu.sendEvent(down)
+        try? await Task.sleep(for: .milliseconds(150))
+      }
+      let pinned = anchored
+      await clickMenu(x: 154, fromTop: 30)
+      await clickMenu(x: 187, fromTop: 30)
+      precondition(anchored != pinned && state.quiet && quickMenu.isVisible)
+      try? await Task.sleep(for: .milliseconds(100))
+      capture(quickMenu, "pet-menu-quiet")
+      choosePetCommand(.pin)
+      choosePetCommand(.quiet)
+      dismissTransientWindows()
+      precondition(!menuOpen && anchored == pinned && !state.quiet)
+      showOptions()
+      quickMenu.cancelOperation(nil)
+      precondition(!quickMenu.isVisible)
+      showOptions()
+      try? await Task.sleep(for: .milliseconds(100))
+      await clickMenu(x: 48, fromTop: 90)
+      precondition(!menuOpen && chatPanel.isVisible)
+      print("PASS · pixel menu, 27 placements, pin, quiet, click away, escape and chat")
       try? await Task.sleep(for: .milliseconds(500))
       capture(chatPanel, "chat")
       for _ in 0..<12 { chat.append("再去找一片贝壳吧！") }
