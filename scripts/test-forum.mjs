@@ -283,9 +283,12 @@ const say=async question=>{output={text:"收到"};await act(lamp,"talk",{questio
  assert.equal(sea().最近私聊.length,0)
  assert.deepEqual((await home(lamp)).pairs.at(-1).forum,quoted.pair.forum)
  output={text:"沙洲说会带望远镜。"}
- await act(lamp,"talk",{...quote,question:"然后呢？"})
- assert.equal(sea().最近私聊[0].answer,quoted.pair.answer)
- assert.equal(sea().引用讨论.话题,route.title)
+ const stopCount=calls.length
+ const end=await act(lamp,"talk",{...quote,question:"然后呢？"})
+ assert.equal(calls.length,stopCount)
+ assert.equal(end.pair.source,"record")
+ assert.equal(end.pair.forum.title,route.title)
+ assert.match(end.pair.answer,/没找到自己接着回复/)
  sqlite.prepare("INSERT INTO messages(id,author,board,title,body,created,thread,replyTo) VALUES(?,?,1,'',?,?,?,?)")
   .run("nested-quote",lamp,"我去码头等你。",firstReply.created,route.id,firstReply.id)
  output={text:"我说去码头等它。"}
