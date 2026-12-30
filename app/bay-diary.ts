@@ -11,6 +11,90 @@ export type Speech = {
   href: string
 }
 
+export type Exchange = {
+  replyId: string
+  parent: Pick<Note, "author" | "body">
+  at: number
+  author: string
+  thread: string
+  title: string
+  body: string
+  href: string
+}
+
+// Only count a direct reply to this whale or by this whale. Posting in the
+// same discussion, or replying to a third whale on our post, is not a meeting.
+export function forumExchanges(id: string, messages: Note[]) {
+  const notes = new Map(messages.map(m => [m.id, m]))
+  const byPeer = new Map<string, Exchange[]>()
+  for (const m of messages) {
+    if (!m.thread || m.created <= 0) continue
+    const root = notes.get(m.thread)
+    const parent = m.replyTo ? notes.get(m.replyTo) : root
+    if (!root || root.thread || !parent || (m.replyTo && parent.thread !== root.id)) continue
+    if (root.created <= 0 || parent.created < root.created || parent.created > m.created) continue
+    if (m.author === parent.author || (m.author !== id && parent.author !== id)) continue
+    const peer = m.author === id ? parent.author : m.author
+    const entries = byPeer.get(peer) ?? []
+    entries.push({
+      replyId: m.id, parent: {author: parent.author, body: parent.body},
+      at: m.created, author: m.author, thread: root.id, title: root.title, body: m.body,
+      href: "/post/" + encodeURIComponent(root.id) + "?live=1#reply-" + encodeURIComponent(m.id),
+    })
+    byPeer.set(peer, entries)
+  }
+  for (const entries of byPeer.values()) entries.sort((a,b) => b.at - a.at || a.href.localeCompare(b.href))
+  return byPeer
+}
+
+// One link per discussion, anchored to the latest reply as of the visit.
+export function sharedTopics(entries: Exchange[] | undefined, asOf: number) {
+  const topics = new Map<string, Exchange>()
+  for (const item of entries ?? []) {
+    if (item.at <= asOf && !topics.has(item.thread)) topics.set(item.thread, item)
+  }
+  return [...topics.values()]
+}
+
+export type ForumNote = Pick<Exchange, "at" | "author" | "title" | "body" | "thread" | "href"> & {
+  exchange?: Exchange
+  peer?: string
+}
+
+// One paper per thread, even for a long back-and-forth. A response to an
+// older post still counts when the response itself is within the window.
+export function forumNotes(id: string, messages: Note[], exchanges: Map<string, Exchange[]>, now: number) {
+  const latest = new Map<string, ForumNote>()
+  const since = now - 72 * 3600000
+  function add(item: ForumNote) {
+    if (item.at <= 0 || item.at < since || item.at > now) return
+    const before = latest.get(item.thread)
+    if (!before || item.at > before.at || (item.at === before.at && item.href > before.href))
+      latest.set(item.thread, item)
+  }
+  // A post or a follow-up to one's own message is still worth showing, but
+  // shouldn't invent a second speaker or offer an unrelated chat reference.
+  const byId = new Map(messages.map(m => [m.id, m]))
+  for (const m of messages) {
+    if (m.author !== id || m.created < since || m.created > now) continue
+    const root = m.thread ? byId.get(m.thread) : m
+    if (!root || root.thread || root.created <= 0 || root.created > m.created) continue
+    if (m.thread) {
+      const parent = m.replyTo ? byId.get(m.replyTo) : root
+      if (!parent || parent.author !== id || (m.replyTo && parent.thread !== root.id)) continue
+    }
+    add({at:m.created, author:id, thread:root.id, title:root.title, body:m.body,
+      href:"/post/"+encodeURIComponent(root.id)+"?live=1"+(m.thread?"#reply-"+encodeURIComponent(m.id):"")})
+  }
+  for (const [peer, turns] of exchanges) {
+    for (const t of turns) {
+      if (t.at < since) break
+      add({...t, peer, exchange:t})
+    }
+  }
+  return [...latest.values()].sort((a,b) => b.at - a.at || a.thread.localeCompare(b.thread))
+}
+
 // Replies inherit their thread title. Preserve the exact message / whale-comment anchor.
 export function speechFor(id: string, messages: Note[], comments: Opinion[]): Speech[] {
   const titles = new Map(messages.filter(m => !m.thread).map(m => [m.id, m.title]))

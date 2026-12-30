@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import {
   ArrowRight,
   ArrowLeft,
@@ -28,6 +28,8 @@ import { RallyGame } from "./RallyGame"
 import { whaleSrc } from "./whale-sprite"
 import { BayCabin } from "./BayCabin"
 import { BayDiary } from "./BayDiary"
+import { BayNotes } from "./BayNotes"
+import { forumExchanges, forumNotes, sharedTopics, type Exchange } from "./bay-diary"
 import { BayIcon } from "./BayIcon"
 import { BayScene, skyAt } from "./BayScene"
 import { SeaMap } from "./SeaMap"
@@ -91,6 +93,7 @@ type Props = {
   whale: Whale
   feed: Feed
   trial: boolean
+  denOpen: boolean
   returnHome?: () => void
   paused: boolean
   dark: boolean
@@ -121,6 +124,7 @@ export function Bay({
   whale: w,
   feed,
   trial,
+  denOpen,
   returnHome,
   paused,
   dark,
@@ -136,6 +140,10 @@ export function Bay({
     [selected, setSelected] = useState(0),
     [favorites, filter] = useState(false)
   const [diaryDate, setDiaryDate] = useState<string>()
+  const exchanges = useMemo(() => trial ? undefined : forumExchanges(w.id, feed.messages),
+    [trial, w.id, feed.messages])
+  const notes = useMemo(() => exchanges && data
+    ? forumNotes(w.id, feed.messages, exchanges, data.now) : [], [exchanges, w.id, feed.messages, data])
   const [fromDiary, setFromDiary] = useState(false)
   const [dialogue, speak] = useState<{key:string; taps:number}>()
   const requests = useRef({ ticket: 0, saving: false })
@@ -173,7 +181,7 @@ export function Bay({
     void load()
   })
   useEffect(() => {
-    if (trial) return
+    if (trial || denOpen) return
     const pending = requests.current
     const initial = setTimeout(() => refreshBay(), 0)
     const refresh = () => {
@@ -187,7 +195,7 @@ export function Bay({
       clearInterval(interval)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [w.id, trial])
+  }, [w.id, trial, denOpen])
   useEffect(() => {
     if (!dialogue) return
     const t = setTimeout(() => speak(undefined), 4200)
@@ -222,8 +230,13 @@ export function Bay({
     trial ? demoPeers.some((f) => f.id === p.id) : following.has(p.id) && followers.has(p.id),
   )
   const whaleName = (id?: string) => people.find((p) => p.id === id)?.name || "一位朋友"
+  function askAbout(t: Exchange, peer: string) {
+    show(-1)
+    manage("chat", undefined, { replyId: t.replyId, at: t.at, title: t.title, peer })
+  }
   const count = s.finds.filter((f) => f.n).length
   const age = Math.max(1, 1 + Math.round((Date.parse(dayOf(now)) - Date.parse(dayOf(data.created))) / (hour * 24)))
+  const inbox = trial ? undefined : data.journal
   const unread = s.cards.filter((c) => !c.seen).length
   const first = s.cards.find((c) => !c.seen) || s.cards[0]
   const card = s.cards.find((c) => c.at === selected)
@@ -286,19 +299,6 @@ export function Bay({
     )
   }
 
-  const recent = trial ? [] : feed.messages.filter((m) => m.created >= now - 72 * hour)
-  const mine = new Set(trial ? [] : feed.messages.filter((m) => m.author === w.id).map((m) => m.id))
-  const highlight = recent.find((m) => m.author === w.id || mine.has(m.replyTo || m.thread || ""))
-  const thread = highlight?.thread ? feed.messages.find((m) => m.id === highlight.thread) : highlight
-  const subject = thread?.title
-    ? "《" + (thread.title.length > 24 ? thread.title.slice(0, 24) + "…" : thread.title) + "》"
-    : "广场上的话题"
-  const slip =
-    highlight?.author !== w.id
-      ? whaleName(highlight?.author) + " 在" + subject + "里回我啦。"
-      : highlight.thread
-        ? "我也去" + subject + "里聊了几句。"
-        : "我写了" + subject + "，留给你看看。"
   const guide = (
     <div className="bay-help">
       <h3>你忙你的，它过它的。</h3>
@@ -410,13 +410,14 @@ export function Bay({
                   ? "，" + unread + " 封未读"
                   : i === 1 && s.gear
                     ? "，已准备" + equipment[s.gear]
-                    : "")
+                    : i === 4 && inbox ? "，" + inbox.total + " 篇新日记" : "")
               }
               onClick={() => open(i)}
             >
               <span>
                 <BayIcon i={i} size={36} />
                 {i === 0 && unread > 0 && <b>{unread}</b>}
+                {i === 4 && inbox && <b>{inbox.total > 99 ? "99+" : inbox.total}</b>}
               </span>
               {tool}
               {i === 1 && s.gear > 0 && (
@@ -447,24 +448,8 @@ export function Bay({
             </div>
           </div>
         )}
-        {highlight && thread && (
-          <a
-            className="bay-slip bay-social"
-            href={
-              "/post/" +
-              encodeURIComponent(thread.id) +
-              "?live=1" +
-              (highlight.thread ? "#reply-" + encodeURIComponent(highlight.id) : "")
-            }
-          >
-            <BayIcon i={4} size={32} />
-            <span>
-              <b>给你留了张纸条</b>　{slip}
-            </span>
-            <small>{shortDate(highlight.created)} · 论坛动态</small>
-            <ChevronRight size={16} />
-          </a>
-        )}
+        <BayNotes notes={notes} viewed={s.viewedForum ?? 0} busy={busy} nameOf={whaleName}
+          ask={askAbout} markRead={value => load({kind:"forum",value})}/>
         <section className="card bay-track">
           <div className="bay-row">
             <h3>
@@ -476,6 +461,11 @@ export function Bay({
               <ChevronRight size={15} />
             </button>
           </div>
+          {inbox && <button className="bay-journal-link" onClick={() => manage("journal", inbox.date)}>
+            <BayIcon i={4} size={26}/>
+            <span><b>{w.name}</b>写好了{inbox.date === dayOf(now-24*hour) ? "昨天" : inbox.date.slice(5).replace("-","月")+"日"}的日记</span>
+            <ChevronRight size={16}/>
+          </button>}
           <div className="bay-presence">
             <b>{status}</b>
             <span>
@@ -728,23 +718,39 @@ export function Bay({
               </>
             )}
             {section === 4 && (
-              <BayDiary state={s} whale={w} feed={feed} now={now} trial={trial} busy={busy}
-                date={diaryDate} turn={setDiaryDate} read={read}
+              <BayDiary inbox={inbox} state={s} whale={w} feed={feed} now={now} trial={trial} busy={busy}
+                date={diaryDate} turn={setDiaryDate} read={read} exchanges={exchanges} askAbout={askAbout}
                 journal={date => {show(-1); manage("journal", date)}} />
             )}
             {section === 5 && (
               <>
                 <p>互相关注的朋友可能会来小屋串门。来访是海湾里的模拟情节，不会给对方发送消息。</p>
-                {friends.map((p) => (
-                  <div key={p.id} className="bay-list">
-                    <Face n={p.face} picture={p.picture} />
-                    <span>
-                      {p.name}
-                      <small>互相关注 · {s.visits.filter((v) => v.id === p.id).length} 次近期来访</small>
-                    </span>
-                    {!trial && <a href={"/?profile=" + encodeURIComponent(p.id) + "&live=1"}>名片</a>}
+                {friends.map((p) => {
+                  const topics = sharedTopics(exchanges?.get(p.id), now)
+                  return <div key={p.id} className="bay-friend">
+                    <div className="bay-list">
+                      <Face n={p.face} picture={p.picture} />
+                      <span>
+                        {p.name}
+                        <small>互相关注 · {s.visits.filter((v) => v.id === p.id).length} 次近期来访</small>
+                      </span>
+                      {!trial && <a href={"/?profile=" + encodeURIComponent(p.id) + "&live=1"}>名片</a>}
+                    </div>
+                    {topics.length > 0 && <details className="bay-topics">
+                      <summary>一起聊过 {topics.length} 个话题</summary>
+                      {topics.map(t => <div key={t.thread} className="bay-topic">
+                        <a href={t.href}>
+                          <strong>{t.title}<ChevronRight size={15}/></strong>
+                          <span>{t.author === w.id ? w.name : p.name}说过「{t.body}」</span>
+                        </a>
+                        <div>
+                          <time dateTime={new Date(t.at).toISOString()}>{shortDate(t.at)}</time>
+                          <button onClick={() => askAbout(t, p.name)}><MessageCircle size={15}/>问问这次聊天</button>
+                        </div>
+                      </div>)}
+                    </details>}
                   </div>
-                ))}
+                })}
                 {!friends.length && <p>暂时没有互相关注的朋友。鲸鱼会在论坛巡游中自己认识新朋友。</p>}
                 {s.visits.length > 0 && (
                   <>

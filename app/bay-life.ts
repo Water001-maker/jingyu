@@ -31,7 +31,8 @@ export type Card = {
   seen: boolean
   star: boolean
 }
-export type BayQuote = Pick<Card, "at" | "sea" | "find">
+export type ForumQuote = { replyId: string; at: number; peer: string; title: string }
+export type BayQuote = Pick<Card, "at" | "sea" | "find"> | ForumQuote
 export type Visit = { id: string; at: number; until: number }
 export type BayState = {
   start: number
@@ -40,14 +41,15 @@ export type BayState = {
   gear: number
   display: number
   viewedReturn?: number
+  viewedForum?: number
   trips: number
   cards: Card[]
   visits: Visit[]
   finds: { at: number; n: number }[]
   log: { at: number; what: "出发" | "回家" | "入住" | "来访"; sea: number; find?: number; guest?: string }[]
 }
-export type BayResponse = { state: BayState; now: number; created: number }
-export type BayUpdate = { kind: "pack" | "display" | "read" | "star" | "viewed"; value: number; on?: boolean }
+export type BayResponse = { state: BayState; now: number; created: number; journal?: { total: number; date: string } }
+export type BayUpdate = { kind: "pack" | "display" | "read" | "star" | "viewed" | "forum"; value: number; on?: boolean }
 export type Contact = { id: string; since: number }
 const day = 24 * hour
 export const bayHour = (at: number) => Math.floor((at + 8 * hour) / hour) % 24
@@ -143,12 +145,16 @@ export function pendingReturn(s: BayState) {
   return home
 }
 
-export function changeBay(s: BayState, op: BayUpdate) {
+export function changeBay(s: BayState, op: BayUpdate, now?: number) {
   if (!Number.isSafeInteger(op?.value)) return false
   const n = op.value
   if (op.kind === "pack" && n >= 0 && n < equipment.length) s.gear = n
   else if (op.kind === "display" && (n === -1 || s.finds[n]?.n)) s.display = n
-  else if (op.kind === "viewed") {
+  else if (op.kind === "forum") {
+    // A stale tab must neither restore old reminders nor hide newer replies.
+    if (now === undefined || n <= 0 || n > now) return false
+    s.viewedForum = Math.max(s.viewedForum ?? 0, n)
+  } else if (op.kind === "viewed") {
     if (!s.log.some(e => e.what === "回家" && e.at === n)) return false
     s.viewedReturn = Math.max(s.viewedReturn ?? 0, n)
   } else {

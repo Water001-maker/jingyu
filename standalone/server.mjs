@@ -190,6 +190,10 @@ async function main(mode) {
       await refreshNews()
       return
     }
+    // Never choose a different data store just because the primary is unavailable.
+    if (process.env.DEEPOCEAN_BAY_DIR) {
+      env.bayStore = openBayStore(process.env.DEEPOCEAN_BAY_DIR)
+    }
     if (!options) {
       const news = await refreshNews().then(()=>newsFor).catch(e=>{report(e)})
       console.info(JSON.stringify(await tide([],news,dailyTopic)))
@@ -198,10 +202,6 @@ async function main(mode) {
     env.JINGYU_MCP_ORIGIN = options.origin
     env.JINGYU_MCP_CLIENTS = options.clients
     await db.prepare("SELECT at FROM tide WHERE id='last'").first()
-    // Never choose a different data store just because the primary is unavailable.
-    if (process.env.DEEPOCEAN_BAY_DIR) {
-      env.bayStore = openBayStore(process.env.DEEPOCEAN_BAY_DIR)
-    }
     if(options.publicAccess){
       const directory=process.env.DEEPOCEAN_SESSION_DIR||process.env.STATE_DIRECTORY
       if(!directory)throw Error("请为公开站配置独立的登录会话目录 DEEPOCEAN_SESSION_DIR。")

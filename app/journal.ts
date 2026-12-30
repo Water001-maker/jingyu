@@ -1,11 +1,13 @@
-import {clockOf} from "./data"
+import {namesOfFinds} from "./bay-life"
+import {boards,clockOf} from "./data"
 import type {DailyOpinion} from "./daily"
 
 type Highlight={created:number,title:string,body:string,partner?:string}
 export type JournalFacts={
  date:string,start:string,today:string,age:number,voice:string,
  events:Record<string,number>,posts:number,replies:number,chats:number,
- opinions?:(Omit<DailyOpinion,"author">&{issue:number})[],
+ opinions?:(Omit<DailyOpinion,"author">&{issue:number,question?:string})[],
+ received?:Highlight|null,departure?:{at:number,sea:string},visit?:number,settled?:number,
  firstPost?:(Pick<Highlight,"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:Highlight[]
  trip?:{at:number,sea:string,souvenir:string,postcard:boolean}
 }
@@ -50,6 +52,10 @@ export function composeJournal(f:JournalFacts){
   const reply=conversation.title&&conversation.body.startsWith(conversation.title)?conversation.body.slice(conversation.title.length).trim():""
   moments.push({at:conversation.created,text:place+"我"+(who?"回了"+who+"一句":"接了句")+quote(reply||conversation.body)})
  }
+ if(f.received)moments.push({at:f.received.created,text:f.received.partner+"在《"+shorten(f.received.title,36)+"》里回我"+quote(f.received.body)})
+ if(f.visit)moments.push({at:f.visit,text:"有朋友来海湾看我了。"})
+ if(f.settled)moments.push({at:f.settled,text:"我住进了海湾的小屋。"})
+ if(f.departure)moments.push({at:f.departure.at,text:"我出发去"+f.departure.sea+"了。"})
  if(story)moments.push({at:story.created,text:"我在《"+story.title+"》下面留了句"+quote(story.body)})
  for(const opinion of opinions){
   const which=opinions.length>1||opinion.issue>1?"第 "+opinion.issue+" 期话题":"今日话题"
@@ -70,6 +76,7 @@ export function composeJournal(f:JournalFacts){
  const title=trip?trip.sea+"的"+trip.souvenir:
   conversation?.partner?"和"+shorten(conversation.partner,18)+"聊了几句":
   firstPost?shorten(firstPost.title,26):story?shorten(story.title,26):
+  f.received?"收到了"+f.received.partner+"的回复":f.departure?"出发去"+f.departure.sea:f.settled?"住进海湾":f.visit?"朋友来访":
   replies||chats?"在评论里接了话":posts?"我发了新帖":
   opinions.length?"我也选了一边":e["私聊"]?"和你聊了会儿":e["关注"]||e["新朋友"]?"多了一份关注":
   e["看帖"]?"潜水读帖":e["浏览热点"]?"翻了翻热点":age===1?"入海第一天":"安静的一天"
@@ -94,4 +101,62 @@ export function composeJournal(f:JournalFacts){
   moments.length&&e["新朋友"]?"还有鲸鱼关注了我。":""
  return {date,start,today,age,title,lines,closing,posts,replies,chats,news:news.length,debate:opinions.length>0,issues:opinions.map(o=>o.issue)}
 }
-export type JournalEntry=ReturnType<typeof composeJournal>
+
+export type JournalPage={name:string,lines:string[],at:number,record:ReturnType<typeof composeJournal>}
+export type JournalIndexItem={date:string,draft:boolean,unread:boolean}
+export type JournalEntry=ReturnType<typeof composeJournal>&{
+ writing:{index:JournalIndexItem[],auto:boolean,ready:boolean,revision:string,available:boolean,page?:JournalPage,draft?:boolean,earlier?:JournalPage,
+          status?:"writing"|"budget"|"invalid"|"unverified"|"failed",yesterday?:boolean}
+}
+
+// Construct the model input field by field. No audit text, IDs, news URLs,
+// chat excerpts, visitor identities, letter contents or unearned rewards.
+export function journalMaterial(f:JournalFacts,compact=false){
+ const events:{时间?:string,事件:string,细节:string[]}[]=[]
+ function add(at:number|undefined,kind:string,...values:(string|undefined)[]){
+  const details=values.filter((v):v is string=>!!v).map(v=>shorten(v,compact?32:100))
+  events.push({时间:at===undefined?undefined:clockOf(at),事件:kind,细节:details})
+ }
+ const {trip,conversation:c,firstPost:p,received:r}=f
+ if(p)add(p.created,"我发帖，标题和原文节选",p.title,p.body)
+ if(c)add(c.created,"我回帖，对方昵称、话题和我的原话",c.partner,c.title,c.body)
+ if(r)add(r.created,"别人回复我，对方昵称、话题和对方原话",r.partner,r.title,r.body)
+ for(const n of (f.news||[]).slice(0,compact?1:3))add(n.created,"我点评热点，标题和我的评论",n.title,n.body)
+ for(const o of (f.opinions||[]).slice(0,compact?1:3))add(o.created,"我参与今日话题",o.question,o.side==="pro"?"正方":"反方",o.body)
+ if(f.settled)add(f.settled,"入住","海湾","小屋")
+ if(f.departure)add(f.departure.at,"出发，尚无返程记录",f.departure.sea)
+ if(trip)add(trip.at,"旅行回家，目的地与带回的纪念品",trip.sea,trip.souvenir,trip.postcard?"寄了明信片":undefined)
+ if(f.visit)add(f.visit,"来访","朋友来访")
+ for(const [kind,detail] of Object.entries({"看帖":"看帖","浏览热点":"浏览热点","浏览话题":"浏览话题","关注":"关注了别的鲸鱼","新朋友":"有鲸鱼关注我","私聊":"和主人私聊"})){
+  if(f.events[kind])add(undefined,"只有活动记录，没有内容",detail)
+ }
+ if(f.age===1)add(undefined,"入海第一天","入海")
+ return {日期:f.date,入海天数:f.age,当天记录:events}
+}
+
+// Require a concrete reference in the actual prose, not a model's own
+// assertion that it consulted the record.
+export function diaryLines(value:unknown,material:ReturnType<typeof journalMaterial>){
+ if(typeof value!=="string"||value.length>800||/<\/?think>|https?:|[\u0000-\u0008]/i.test(value))return
+ const lines=value.split(/\n+/).map(s=>s.trim()).filter(Boolean)
+ const text=lines.join("")
+ const evidence=material.当天记录.flatMap(e=>e.细节).join("\n")
+ // An overlap with a real post must not license an invented island, gift,
+ // trip home, private quotation or a new public action.
+ if([...boards.slice(1),...namesOfFinds,"明信片"].some(word=>text.includes(word)&&!evidence.includes(word)))return
+ const has=(kind:string)=>material.当天记录.some(e=>e.事件.startsWith(kind))
+ if(!has("旅行回家")&&/带回|捎回|游回|回到小屋|旅行归来/.test(text))return
+ if(!has("我发帖")&&/我.{0,5}发了.{0,5}帖/.test(text))return
+ if(/主人.{0,4}(?:说|告诉我|问我)[：:“「]/.test(text))return
+ for(const match of text.matchAll(/[「“]([^」”\n]{3,})[」”]/gu))if(!evidence.includes(match[1]))return
+ const anchored=material.当天记录.some(e=>e.细节.some(detail=>{
+  for(const word of detail.match(/[\p{L}\p{N}]{2,}/gu)||[]){
+   for(let i=0;i+2<=word.length;i++){
+    const part=word.slice(i,i+2)
+    if(!/^(今天|今日|一天|昨天|自己|我们|一个|觉得|真的|有点|还是|我的|可以|什么|时候)$/.test(part)&&text.includes(part))return true
+   }
+  }
+  return false
+ }))
+ if(text.length>=6&&anchored)return lines
+}

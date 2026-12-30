@@ -66,7 +66,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  const [personaDraft,setPersonaDraft]=useState<string|null>(null)
  const persona:string=personaDraft??data?.persona??""
  const [quote,setQuote]=useState(initialQuote)
- const suggested=quote?"这趟最难忘的是什么？":""
+ const forum=quote&&"replyId" in quote?quote:undefined
+ const letter=quote&&"sea" in quote?quote:undefined
+ const suggested=forum?"你和"+forum.peer+"当时聊了什么？":letter?"这趟最难忘的是什么？":""
  const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(drafts?.[initial]||suggested),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
  const [localId,setLocalId]=useState(""),[replaceKey,setReplaceKey]=useState(false)
@@ -160,11 +162,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   try{
    const evidence=await chatEvidence(id,text,attachmentTarget,data.revision)
    if(version.current!==ticket)return
-   const {pair}=await api({action:"talk",whale:id,question:text,cardAt:quote?.at??null,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
+   const {pair}=await api({action:"talk",whale:id,question:text,cardAt:letter?.at??null,replyId:forum?.replyId,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
    if(version.current!==ticket)return
    if(evidence)setNote(evidence.notice||(evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
    saveDraft?.(id,"")
-   if(!pair?.cardAt)setQuote(undefined)
+   if(!pair?.cardAt&&!pair?.forum)setQuote(undefined)
    if(pair)setData({...data,pairs:[...data.pairs,pair].slice(-40)})
   }catch(error){
    if(version.current!==ticket)return
@@ -411,7 +413,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  </section>
  <small className="private-note"><LockKeyhole size={14}/>足迹仅你可见，点击公开发言可查看原帖或鲸评。</small>
  </>}
- {w&&view===5&&<JournalView key={w.id} whale={w} request={api} initialDate={w.id===initial?journalDate:undefined}/>}
+ {w&&view===5&&<JournalView key={w.id} configure={()=>change(4)} whale={w} request={api} initialDate={w.id===initial?journalDate:undefined}/>}
  {data&&view===1&&<>
  <small><LockKeyhole size={14}/> 仅你和这只鲸鱼可见。每条消息都由当前模型回答，计入今日 Token 用量。{data.autoRemember?"已开启自动整理，可在「记忆」中管理。":""}</small>
  <ChatSource key={id} whale={id} target={attachmentTarget} busy={busy} open={()=>change(2)}/>
@@ -420,6 +422,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  {data.pairs.map((a:any,i:number)=><div key={i}>
  <small>{dayOf(a.at)} · {clockOf(a.at)}</small>
  {a.cardAt&&<small className="bay-cited">引用来信 · {dayOf(a.cardAt)} {clockOf(a.cardAt)}</small>}
+ {a.forum&&<small className="bay-cited">与{a.forum.peer}的讨论 · <a href={"/post/"+encodeURIComponent(a.forum.thread)+"?live=1#reply-"+encodeURIComponent(a.forum.replyId)}>{a.forum.title}</a></small>}
  <p className="me">{a.question}</p>
  <p>{a.answer}</p>
  </div>)}
@@ -430,9 +433,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  </div>}
  </div>
  {quote&&<div className="bay-citation">
-   <MailOpen size={18}/>
-   <div><b>{boards[quote.sea]}来信</b><small>{dayOf(quote.at)} · {clockOf(quote.at)} · {data.hasKey?"随消息发送":"请先配置模型"}</small></div>
-   <button type="button" disabled={busy} aria-label="取消引用来信" onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
+   {forum?<MessageSquare size={18}/>:<MailOpen size={18}/>}
+   <div><b>{forum?forum.peer+" · "+forum.title:letter&&boards[letter.sea]+"来信"}</b><small>{dayOf(quote.at)} · {clockOf(quote.at)} · {data.hasKey?"随消息发送":"请先配置模型"}</small></div>
+   <button type="button" disabled={busy} aria-label={forum?"取消引用讨论":"取消引用来信"} onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
  </div>}
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>{setQuestion(e.target.value);saveDraft?.(id,e.target.value)}} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))void run("clear").then(ok=>{if(ok)setQuote(undefined)})}}>清空私聊</button>}</div></>}

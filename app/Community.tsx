@@ -282,7 +282,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
  </div></header>
  <main className={plaza?"wrap forum":"wrap"}>
- {opening?<div className="bay-loading" role="status"><Face n={0} size={60}/>正在游过来…</div>:bay&&error&&!feed.whales.length?<div role="alert" className="warn">{error} <button onClick={()=>load()}>重试</button></div>:bay?<Bay key={inTrial?"demo":resident.id} whale={inTrial?demos[0]:resident} feed={feed} trial={inTrial} returnHome={preview&&resident?enterBay:undefined} dark={dark} paused={paused} toggleMotion={()=>motion(!paused)} select={chooseWhale} manage={bayManage} goBoard={id=>go(0,id)}/>:
+ {opening?<div className="bay-loading" role="status"><Face n={0} size={60}/>正在游过来…</div>:bay&&error&&!feed.whales.length?<div role="alert" className="warn">{error} <button onClick={()=>load()}>重试</button></div>:bay?<Bay denOpen={panel==="den"} key={inTrial?"demo":resident.id} whale={inTrial?demos[0]:resident} feed={feed} trial={inTrial} returnHome={preview&&resident?enterBay:undefined} dark={dark} paused={paused} toggleMotion={()=>motion(!paused)} select={chooseWhale} manage={bayManage} goBoard={id=>go(0,id)}/>:
  newsId?<NewsDetail id={newsId} siteName={siteName} people={whales} live={live} now={now} like={like} remember={()=>remember()} notify={notify} error={error}/>:
  profile?selected?<Profile key={profile} whale={selected} people={demoWhale?demos:whales} messages={demoWhale?sample:messages}
   bonds={feed.bonds||[]} manage={connect} notify={notify} remember={()=>remember()} stamp={stamp} live={live} demo={!!demoWhale} now={now}/>:

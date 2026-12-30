@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers"
 import { advance, arrive, bayMoment, petTemperament, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
-import { one, rows, sql, Problem } from "./engine"
+import { one, rows, sql, Problem, journalInbox } from "./engine"
 
 async function readBay(owner: string, whale: string) {
   const local = env.bayStore
@@ -46,8 +46,13 @@ export async function bayForJournal(owner: string, whale: string, now: number, d
   // An old, saved postcard can outlive the 60 most recent log events.
   const card = state.cards.find(c => c.sea && onDay(c.at) && (!last || c.at === last.at))
   const trip = last ?? card
-  if (!trip || trip.find == null) return
-  return { at: trip.at, sea: boards[trip.sea], souvenir: namesOfFinds[trip.find], postcard: !!card }
+  const departure = state.log.find(e => e.what === "出发" && onDay(e.at) && (!trip || e.at > trip.at))
+  return {
+    trip: trip && trip.find != null ? { at: trip.at, sea: boards[trip.sea], souvenir: namesOfFinds[trip.find], postcard: !!card } : undefined,
+    departure: departure && { at: departure.at, sea: boards[departure.sea] },
+    settled: state.log.find(e => e.what === "入住" && onDay(e.at))?.at,
+    visit: state.log.find(e => e.what === "来访" && onDay(e.at))?.at,
+  }
 }
 
 export async function bayForChat(owner: string, whale: string, now: number, question: string, cardAt?: number) {
@@ -78,8 +83,9 @@ export async function bayForChat(owner: string, whale: string, now: number, ques
 }
 
 // The owner comes from the authenticated request. Never accept a trip, timestamp or visitor from the client.
-export function accessBay(owner: string, whale: string, op?: BayUpdate) {
-  return updateBay(owner, whale, op, true)
+export async function accessBay(owner: string, whale: string, op?: BayUpdate) {
+  const bay = await updateBay(owner, whale, op, true)
+  return { ...bay, journal: await journalInbox(owner, whale) }
 }
 
 async function updateBay(owner: string, whale: string, op: BayUpdate | undefined, create: boolean) {
@@ -95,7 +101,7 @@ async function updateBay(owner: string, whale: string, op: BayUpdate | undefined
     if (row.payload && op === undefined && (state.away?.back ?? state.next) > now) return result
     const friends = await visitors(state, whale, now)
     advance(state, whale, now, friends)
-    if (op !== undefined && !changeBay(state, op))
+    if (op !== undefined && !changeBay(state, op, now))
       throw new Problem("请检查行囊、藏品或信件。最多可珍藏 30 张明信片。")
     const payload = JSON.stringify(state)
     if (row.payload === payload) return result

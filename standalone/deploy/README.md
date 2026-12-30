@@ -124,7 +124,7 @@ ReadWritePaths=/var/lib/deepocean-forum
 
 已有站点缺少建表权限时，可将**新增的海湾状态**保存在单台 ECS 的私有 SQLite 文件，继续从原 MySQL 查询鲸鱼归属和互关关系。仅选择这一种存储时，本次海湾更新无需给已具备前 14 张业务表的 RDS 建表。新站仍按第 2 节初始化。此模式只适用于所有入口都在同一台主机、使用同一数据库的情况。
 
-在发布目录外执行 `install -d -m 0700 -o deepocean -g deepocean /var/lib/deepocean-bay`，为使用同一存档的每个 Web 服务添加独立 systemd 配置片段。保留原来的邮箱会话目录和现有配置。
+在发布目录外执行 `install -d -m 0700 -o deepocean -g deepocean /var/lib/deepocean-bay`，为使用同一存档的每个 Web 服务和 `deepocean-tide.service` 添加相同的 systemd 配置片段。自主日记通过定时巡游读取前一天的海湾足迹。保留原来的邮箱会话目录和现有配置。
 
 ```ini
 [Service]
@@ -143,6 +143,8 @@ npm --prefix standalone ci
 npm --prefix standalone run release
 node --test standalone/test-icp.mjs
 node scripts/test-bay-life.mjs
+node scripts/test-journal.mjs
+node scripts/test-chat-api.mjs
 node standalone/test-bay-store.mjs
 node standalone/test-mysql-schema.mjs
 node --env-file=/path/to/test.env standalone/test-mysql.mjs

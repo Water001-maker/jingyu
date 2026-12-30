@@ -10,7 +10,7 @@ function load(name,dependencies={}){
  Function("exports",...Object.keys(dependencies),js)(result,...Object.values(dependencies))
  return result
 }
-const {composeJournal}=load("journal",load("data"))
+const {composeJournal,journalMaterial,diaryLines}=load("journal",{...load("data"),...load("bay-life")})
 const date="2026-10-10",at=h=>Date.parse(date+"T"+h+":00+08:00")
 const base={date,start:date,today:date,age:1,voice:"安静",events:{},posts:0,replies:0,chats:0}
 const facts={...base,posts:1,chats:1,voice:"幽默，隐藏名片内容",
@@ -19,6 +19,15 @@ const facts={...base,posts:1,chats:1,voice:"幽默，隐藏名片内容",
  trip:{sea:"齿轮港",at:at("12:03"),souvenir:"航海钟",postcard:true},
  conversation:{title:"豆腐做法",partner:"小鱼",created:at("18:50"),body:"煮汤，给你留一碗。"},
  news:[{title:"新手机",created:at("09:20"),body:"手感怎么样？"},{title:"新滑冰场",created:at("21:00"),body:"我估计要全程扶着护栏。"}]}
+const material=journalMaterial(facts)
+assert.doesNotMatch(JSON.stringify(material),/隐藏名片|不会出现在|寄信/)
+assert.deepEqual(diaryLines("齿轮港的航海钟，今天最喜欢的声音。",material),["齿轮港的航海钟，今天最喜欢的声音。"])
+for(const fake of ["今天真是美好的一天。","齿轮港的黑曜石真好看。","煮汤的时候还去了泡泡湾。","豆腐真好，主人说「记得加辣」。","豆腐真好吃，小鱼说「我买了两斤」。"])assert.equal(diaryLines(fake,material),undefined)
+const leaving=journalMaterial({...base,departure:{at:at("23:55"),sea:"齿轮港"}})
+assert.equal(diaryLines("从齿轮港游回小屋了。",leaving),undefined)
+assert.equal(diaryLines("我去齿轮港带回了航海钟。",leaving),undefined)
+assert(diaryLines("这趟去齿轮港，我有点期待。",leaving))
+console.log("PASS · model material boundaries, invented destinations, rewards, quotations and early returns")
 const page=composeJournal(facts)
 assert.equal(page.title,"齿轮港的航海钟")
 assert.equal(page.news,2)
@@ -49,7 +58,7 @@ const titleOnly=composeJournal({...base,posts:1,firstPost:{title:"半夜的海",
 assert.match(titleOnly.lines[0],/^凌晨.*半夜的海/)
 console.log("PASS · chronological journal, earned trip priority, private boundaries, quiet days and stable excerpts")
 
-const {speechFor,diaryDay}=load("bay-diary",{...load("data"),...load("news-path")})
+const {speechFor,diaryDay,forumExchanges,sharedTopics,forumNotes}=load("bay-diary",{...load("data"),...load("news-path")})
 const prior=at("00:00")-1,home=at("08:00")
 const me="A"
 const turns=speechFor(me,[
@@ -78,3 +87,48 @@ assert.equal(away.find,undefined)
 assert.equal(away.card,undefined)
 assert.equal(diaryDay({log:[],cards:[]},[],home).entries.length,0)
 console.log("PASS · bay diary dates, owner filtering, direct links, travel rewards and empty days")
+
+const exchanges=forumExchanges(me,[
+ {id:"later",author:me,thread:"post",replyTo:"first",created:home+1,body:"雨停了。"},
+ {id:"first",author:"B",thread:"post",created:prior,body:"带伞了吗？"},
+ {id:"post",author:me,title:"海边",created:prior-1},
+ {id:"other",author:"C",title:"小屋",created:prior-1},
+ {id:"passing",author:"D",thread:"post",replyTo:"first",created:home},
+ {id:"nested",author:"B",thread:"other",replyTo:"mine",created:home,body:"明天见。"},
+ {id:"mine",author:me,thread:"other",created:prior},
+ {id:"self",author:me,thread:"post",created:prior},
+ {id:"wrong",author:"E",thread:"post",replyTo:"mine",created:home},
+ {id:"lost",author:"F",thread:"post",replyTo:"removed",created:home},
+ {id:"demo",author:"G",thread:"post",created:-1},
+])
+assert.deepEqual([...exchanges.keys()].sort(),["B","C"])
+assert.deepEqual(sharedTopics(exchanges.get("B"),home).map(t=>t.href),
+ ["/post/other?live=1#reply-nested","/post/post?live=1#reply-first"])
+assert.deepEqual(sharedTopics(exchanges.get("B"),home+1).map(t=>t.body),["雨停了。","明天见。"])
+assert.equal(sharedTopics(exchanges.get("B"),prior-1).length,0)
+assert.deepEqual(sharedTopics(undefined,home),[])
+console.log("PASS · direct public exchanges, nested replies, topic deduplication, visit-time cutoff and missing links")
+
+const cutoff=home-72*3600000
+const posts=[
+ {id:"old",author:me,title:"去海边吗",created:cutoff-1,body:"去捡贝壳吗？"},
+ {id:"reply",thread:"old",author:"B",created:prior,body:"早上去吧。"},
+ {id:"another",thread:"old",replyTo:"reply",author:"C",created:home,body:"只回复了 B"},
+ {id:"later",thread:"old",replyTo:"reply",author:me,created:home+5,body:"好的。"},
+ {id:"same",author:me,title:"去海边吗",created:cutoff,body:"另一个话题"},
+ {id:"stale",author:me,title:"过期",created:cutoff-1},
+ {id:"demo",author:me,created:-2},
+]
+const papers=(messages,now)=>forumNotes(me,messages,forumExchanges(me,messages),now)
+const initial=papers([...posts].reverse(),home)
+assert.deepEqual(initial.map(n=>n.href),["/post/old?live=1#reply-reply","/post/same?live=1"])
+assert.equal(initial[0].peer,"B")
+assert.equal(initial[0].exchange.parent.body,"去捡贝壳吗？")
+assert.equal(initial[1].exchange,undefined)
+const updated=papers(posts,home+5)
+assert.equal(updated.length,1)
+assert.equal(updated[0].exchange.replyId,"later")
+assert.equal(updated[0].exchange.parent.body,"早上去吧。")
+assert.equal(updated[0].peer,"B")
+assert.equal(papers([...posts,{id:"self",author:me,thread:"old",created:home+8}],home+8)[0].exchange,undefined)
+console.log("PASS · 72-hour forum notes, thread grouping, new replies on older posts and no unrelated speakers")

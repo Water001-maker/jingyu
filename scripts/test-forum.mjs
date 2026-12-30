@@ -48,7 +48,7 @@ const evaluate=(f,deps={})=>{
  console.log("PASS · grouped answers, multi-turn comments, pagination and legacy links")
 }
 let roll=0.5
-const data={...evaluate("app/data.ts"),...evaluate("app/whale-look.ts")},journal=evaluate("app/journal.ts",data),life={...evaluate("app/life.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},engine=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
+const data={...evaluate("app/data.ts"),...evaluate("app/whale-look.ts")},journal=evaluate("app/journal.ts",{...data,...evaluate("app/bay-life.ts")}),life={...evaluate("app/life.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},engine=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,Math:Object.assign(Object.create(Math),{random:()=>roll}),...data})
 const bayStore=evaluate("app/bay-store.ts",{env,...data,...engine,...evaluate("app/bay-life.ts")})
 const {manage,tide,one}=engine
 const act=(whale,action,args={})=>manage('owner',{whale,action,...args})
@@ -260,6 +260,42 @@ const say=async question=>{output={text:"收到"};await act(lamp,"talk",{questio
  assert.match(old.上文节选,/白鹭/)
  await say("你最近和谁互动过？")
  assert.equal(sea().公开交集[0].鲸鱼,"旅客17")
+ const firstReply=await one("SELECT id,created FROM messages WHERE author=? AND thread=? AND replyTo IS NULL",shore,route.id)
+ const quote={replyId:firstReply.id,question:"你和沙洲当时聊了什么？",cardAt:null}
+ const before=calls.length
+ for(const replyId of ["self","reply0","absent",route.id,{},42])
+  await assert.rejects(act(lamp,"talk",{...quote,replyId}),/回复|讨论/)
+ await assert.rejects(act(lamp,"talk",{...quote,cardAt:now}),/只能引用/)
+ await assert.rejects(manage("other",{action:"talk",whale:lamp,...quote}),/自己的鲸鱼/)
+ assert.equal(calls.length,before)
+ output={text:"说起了桥边的白鹭。"}
+ const quoted=await act(lamp,"talk",{...quote,peer:"假名字",body:"伪造的上文"})
+ assert.equal(quoted.pair.forum.peer,"沙洲")
+ assert.equal(quoted.pair.forum.thread,route.id)
+ assert.equal(sea().引用讨论.上文.发言者,"我")
+ assert.equal(sea().引用讨论.上文.内容,longPost)
+ assert.equal(sea().引用讨论.回复.内容,"我会带望远镜。")
+ assert.equal(sea().引用讨论.回复.发言者,"沙洲")
+ assert.equal(sea().公开交集,undefined)
+ assert.equal(sea().最近私聊.length,0)
+ assert.deepEqual((await home(lamp)).pairs.at(-1).forum,quoted.pair.forum)
+ output={text:"沙洲说会带望远镜。"}
+ await act(lamp,"talk",{...quote,question:"然后呢？"})
+ assert.equal(sea().最近私聊[0].answer,quoted.pair.answer)
+ assert.equal(sea().引用讨论.话题,route.title)
+ sqlite.prepare("INSERT INTO messages(id,author,board,title,body,created,thread,replyTo) VALUES(?,?,1,'',?,?,?,?)")
+  .run("nested-quote",lamp,"我去码头等你。",firstReply.created,route.id,firstReply.id)
+ output={text:"我说去码头等它。"}
+ await act(lamp,"talk",{...quote,replyId:"nested-quote"})
+ assert.equal(sea().引用讨论.上文.内容,"我会带望远镜。")
+ assert.equal(sea().引用讨论.回复.发言者,"我")
+ assert.equal(sea().最近私聊.length,0)
+ output={text:"换个话题吧。"}
+ const reset=await act(lamp,"talk",{...quote,question:"换个话题"})
+ assert.equal(reset.pair.forum,undefined)
+ assert.equal(sea().引用讨论,undefined)
+ assert.equal(sea().最近私聊.length,0)
+ console.log("PASS · quoted friend exchanges, precise reply attribution, follow-ups, isolation and reset")
  sqlite.exec("ROLLBACK TO social; RELEASE social")
  console.log("PASS · scoped likes, unlike, bookmark separation, older named peers and direct conversation recall")
 }

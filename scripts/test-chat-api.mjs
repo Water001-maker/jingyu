@@ -83,11 +83,11 @@ await assert.rejects(inspectSource({...file("huge.md",""),getFile:async()=>({siz
 console.log("PASS · file updates, directory additions, JSON, JSONL, redaction, limits and revocation")
 
 const data={...load("app/data.ts"),...load("app/whale-look.ts")}
-const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",data),
+const bayLife=load("app/bay-life.ts")
+const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",{...data,...bayLife}),
  ...load("app/social.ts"),bayForChat:(...args)=>bayStore.bayForChat(...args),bayForJournal:(...args)=>bayStore.bayForJournal(...args),
  ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
 let userId="test-owner"
-const bayLife=load("app/bay-life.ts")
 const bayStore=load("app/bay-store.ts",{...data,...engine,...bayLife})
 const {POST}=load("app/api/sea/route.ts",{...bayStore,...engine,getChatGPTUser:async()=>({userId})})
 const server=createServer(async(req,res)=>{
@@ -308,6 +308,16 @@ try{
  assert.equal(returned.state.finds[returned.state.cards[0].find].n,1)
  const value=returned.state.cards[0].at
  assert.equal((await pet()).pet.returned.at,value)
+ await post("bay",{whale:reader,update:{kind:"forum",value:now+1}},400)
+ await post("bay",{whale:other,update:{kind:"forum",value:now}},400)
+ const readThrough=now-100
+ await bay({kind:"forum",value:readThrough})
+ await bay({kind:"forum",value:readThrough-100})
+ const acknowledged=(await bay()).state
+ assert.equal(acknowledged.viewedForum,readThrough)
+ assert.equal(acknowledged.cards[0].seen,false)
+ assert.equal((await pet()).pet.returned.at,value)
+ console.log("PASS · forum read cursor is owner-scoped, monotonic and separate from homecoming and mail")
  assert.equal((await pet(value)).pet.returned,undefined)
  assert.equal((await pet(value)).pet.returned,undefined)
  assert.equal((await bay()).state.viewedReturn,value)
@@ -608,6 +618,155 @@ try{
  assert.equal(calls.length,count+1)
  assert.deepEqual(records(),prior)
  console.log("PASS · historical activity kept as evidence only, model failure saves no fallback")
+
+ {
+ // A real owner route and real scheduler, with a simulated Beijing midnight.
+ rejectModel=false
+ now=midnight+100*86400000-120000
+ const author=await join("潮声手记")
+ const beforeSetup=await post("journal",{whale:author})
+ assert.equal(beforeSetup.writing.ready,false)
+ await post("journalAuto",{whale:author,on:true,revision:beforeSetup.writing.revision},400)
+ await configure(author)
+ const persona="对声音很敏感，喜欢听雨落在不同材质上，偶尔写短诗。"
+ await post("profile",{whale:author,name:"潮声手记",face:1,voice:"惜字如金",persona})
+ await post("note",{whale:author,text:"私人内容绝不能写进日记"})
+ await seedChat(author,"secret-conversation",{question:"绝密问题",answer:"主人秘密",source:"model"})
+ const readDiary=date=>post("journal",{whale:author,date})
+ const journalDay=data.dayOf(now),boundary=Date.parse(journalDay+"T00:00:00+08:00")+86400000
+ const revision=(await readDiary()).writing.revision
+ const auto=on=>post("journalAuto",{whale:author,revision,on})
+ const write=date=>post("journalWrite",{whale:author,date,revision})
+ const n=calls.length
+ add.run("first-note",author,"听雨","屋檐上的雨声很好听。",now++,null)
+ add.run("peer-note",other,"","像不像沙锤？",now++,"first-note")
+ add.run("other-note",other,"不要拿走","无关对话",now++,null)
+ assert.equal((await readDiary()).writing.auto,false)
+ await post("journalAuto",{whale:author,revision:"stale",on:true},400)
+ await post("journalWrite",{whale:other,revision},400)
+ await post("journalWrite",{whale:author,revision,date:"2999-01-01"},400)
+ await Promise.all([auto(true),auto(true)])
+ assert.equal((await readDiary()).writing.auto,true)
+ assert.equal((await post("home",{whale:author})).enabled,false)
+ await engine.tide()
+ assert.equal(calls.length,n)
+ replyPrefix="屋檐上的雨声，想多听一会儿。"
+ await Promise.all([write(journalDay),write(journalDay)])
+ assert.equal(calls.length,n+1)
+ const draft=await readDiary()
+ assert(draft.writing.draft&&draft.writing.page.lines[0].includes(replyPrefix))
+ assert.deepEqual(draft.writing.index,[{date:journalDay,draft:true,unread:false}])
+ assert.equal(await engine.journalInbox(userId,author),undefined)
+ assert.match(draft.lines.join(""),/沙锤/)
+ const prompt=calls.at(-1).input.messages
+ const details=JSON.parse(prompt[1].content)
+ assert.equal(details.名片.鱼设,persona)
+ assert.equal(details.名片.性格,"惜字如金")
+ assert.equal(details.情境.日期,journalDay)
+ assert.match(prompt[1].content,/沙锤/)
+ assert.doesNotMatch(prompt[1].content,/绝密问题|主人秘密|私人内容|无关对话|mock-only|fake-test/)
+ add.run("late-note",author,"","还是更像鼓点。",boundary-1,"first-note")
+ add.run("new-day",author,"零点后的新帖","第二天的内容",boundary,null)
+ now=boundary+50
+ replyPrefix="我听着雨声，还是觉得像鼓点。"
+ await Promise.all([engine.tide(),engine.tide()])
+ assert.equal(calls.length,n+2)
+ const final=await readDiary(journalDay)
+ assert.equal(final.writing.draft,false)
+ assert.deepEqual(final.writing.earlier,draft.writing.page)
+ assert.deepEqual(final.writing.index,[{date:journalDay,draft:false,unread:true}])
+ assert.deepEqual(await engine.journalInbox(userId,author),{total:1,date:journalDay})
+ assert.equal(await engine.journalInbox("wrong-owner",author),undefined)
+ await assert.rejects(engine.manage("wrong-owner",{action:"journalSeen",whale:author,date:journalDay}))
+ await post("journalSeen",{whale:author,date:"invalid"},400)
+ await post("journalSeen",{whale:author,date:data.dayOf(now)})
+ assert.equal((await readDiary()).writing.index[0].unread,true)
+ assert.deepEqual(final.writing.page.lines,[calls.at(-1).text])
+ assert.match(calls.at(-1).input.messages[1].content,/鼓点/)
+ assert.doesNotMatch(calls.at(-1).input.messages[1].content,/第二天的内容/)
+ assert.equal((await readDiary()).writing.yesterday,true)
+ assert.equal((await post("home",{whale:author})).used,calls.at(-1).total_tokens)
+ await write(journalDay)
+ await engine.tide()
+ assert.equal(calls.length,n+2)
+ assert(!JSON.stringify(db.prepare("SELECT * FROM keepsakes WHERE whale=?").all(author)).includes("鼓点"))
+ const noteId="journal:auto:"+author
+ await post("forget",{whale:author,noteId},400)
+ await post("note",{whale:author,noteId,text:"覆盖"},400)
+ await post("clear",{whale:author})
+ assert.equal((await post("home",{whale:author})).notes.length,1)
+ assert.deepEqual((await readDiary(journalDay)).writing.page,final.writing.page)
+ console.log("PASS · journal opt-in, persona, owner-only encrypted pages, concurrency, independent patrol, saved draft and full-day rollover")
+
+ const secondDay=data.dayOf(now)
+ replyPrefix="我去看了一场棒球赛。"
+ now+=86400000
+ await engine.tide()
+ assert.equal((await readDiary(secondDay)).writing.status,"unverified")
+ assert.equal((await readDiary()).writing.index.length,1)
+ await engine.tide()
+ assert.equal(calls.length,n+3)
+ db.prepare("UPDATE prefs SET budget=1000 WHERE whale=?").run(author)
+ assert.equal((await write(secondDay)).writing.status,"budget")
+ db.prepare("UPDATE prefs SET budget=12000 WHERE whale=?").run(author)
+ assert.equal(calls.length,n+3)
+ replyPrefix="想把第二天的内容留在这里。"
+ const retry=await write(secondDay)
+ assert(retry.writing.page.lines[0].includes(replyPrefix))
+ assert.deepEqual(retry.writing.index.map(d=>d.unread),[false,true])
+ assert.equal(calls.length,n+4)
+ now+=86400000
+ await engine.tide()
+ assert.equal(calls.length,n+4,"Quiet day should not call the model")
+ assert.equal((await auto(false)).writing.auto,false)
+ add.run("off-note",author,"已经关闭","不写了",now++,null)
+ now+=86400000
+ await engine.tide()
+ assert.equal(calls.length,n+4)
+ await auto(true)
+ await configure(author)
+ assert.equal((await readDiary()).writing.auto,false)
+ await post("profile",{whale:author,name:"改名之后",face:1,voice:"爱说话",persona:"不同的鱼设"})
+ assert.deepEqual((await readDiary(journalDay)).writing.page,final.writing.page)
+ console.log("PASS · journal unsupported output, quota, manual retry, quiet day, opt-out, connection reset and stable signature")
+ const inbox=async()=> (await post("bay",{whale:author})).journal
+ assert.deepEqual(await inbox(),{total:1,date:journalDay})
+ assert(!JSON.stringify(await post("companion",{whale:author})).includes("journal"))
+ assert.equal((await readDiary(journalDay)).writing.index[1].unread,true)
+ const seen=()=>post("journalSeen",{whale:author,date:journalDay})
+ await Promise.all([seen(),seen()])
+ assert.equal(await inbox(),undefined)
+ const reread=await readDiary(journalDay)
+ assert.deepEqual(reread.writing.page,final.writing.page)
+ assert.deepEqual(reread.writing.earlier,draft.writing.page)
+ assert.equal(reread.writing.index[1].unread,false)
+ assert.equal(calls.length,n+4)
+ console.log("PASS · owner-only diary index, no preview leakage, selective and idempotent read receipts without model calls")
+
+ // Only the standalone companion has this trip, and the user never opens it.
+ const travellerId=await join("蓄雨小鲸")
+ await configure(travellerId)
+ const travelDay=data.dayOf(now)
+ now=Date.parse(travelDay+"T23:00:00+08:00")
+ const away=bayLife.arrive(now)
+ const archive={revision:1,payload:JSON.stringify(away)}
+ env.bayStore={read:id=>{assert.equal(id,travellerId);return archive},save:()=>assert.fail("Journal must not modify the bay")}
+ try{
+  const initial=await post("journal",{whale:travellerId})
+  await post("journalAuto",{whale:travellerId,revision:initial.writing.revision,on:true})
+  now+=3600000
+  bayLife.advance(away,travellerId,now,[])
+  const reward=bayLife.namesOfFinds[away.log.find(e=>e.what==="回家").find]
+  replyPrefix="悄悄把"+reward+"带回家了。"
+  await engine.tide()
+  const saved=await post("journal",{whale:travellerId,date:travelDay})
+  assert.equal(saved.writing.page.lines[0],calls.at(-1).text)
+  assert(calls.at(-1).input.messages[1].content.includes(reward))
+  assert(!calls.at(-1).input.messages[1].content.includes(travellerId))
+  assert.equal(JSON.parse(archive.payload).trips,0)
+ }finally{delete env.bayStore}
+ console.log("PASS · offline whale journal projects earned rewards from the standalone bay without mutating it")
+ }
 }finally{
  server.close()
  await once(server,"close")

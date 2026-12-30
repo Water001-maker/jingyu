@@ -1,17 +1,20 @@
 "use client"
 import { useEffect, useMemo, useState } from "react"
-import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Footprints, Mail, MessagesSquare } from "lucide-react"
+import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Footprints, Mail, MessageCircle, MessagesSquare } from "lucide-react"
 import { BayIcon } from "./BayIcon"
 import { BayScene, skyAt } from "./BayScene"
-import { diaryDay, speechFor, type Speech } from "./bay-diary"
-import { namesOfFinds, weatherAt, type BayState, type Card } from "./bay-life"
+import { diaryDay, speechFor, type Exchange, type Speech } from "./bay-diary"
+import { namesOfFinds, weatherAt, type BayState, type BayResponse, type Card } from "./bay-life"
 import { boards, clockOf, demos, type Feed, type Whale } from "./data"
 import type { Opinion } from "./news-discovery"
 
 type Props = {
+  inbox?: BayResponse["journal"]
   state: BayState
   whale: Whale
   feed: Feed
+  exchanges?: Map<string, Exchange[]>
+  askAbout: (item: Exchange, peer: string) => void
   now: number
   trial: boolean
   busy: boolean
@@ -39,7 +42,7 @@ function SpeechList({ entries }: { entries: Speech[] }) {
   </div>
 }
 
-export function BayDiary({ state, whale, feed, now, trial, busy, date, turn, read, journal }: Props) {
+export function BayDiary({ inbox, state, whale, feed, exchanges, askAbout, now, trial, busy, date, turn, read, journal }: Props) {
   const [news,setNews] = useState<Opinion[]>()
   const [failed,setFailed] = useState(false)
   const [retry,setRetry] = useState(0)
@@ -76,6 +79,11 @@ export function BayDiary({ state, whale, feed, now, trial, busy, date, turn, rea
         <BookOpen size={15}/>鲸鱼日记<ChevronRight size={13}/>
       </button>}
     </div>
+    {inbox && !trial && <button className="bay-journal-link" onClick={()=>journal(inbox.date)}>
+      <BookOpen size={17}/>
+      <span>收到 {inbox.total} 篇新日记 · 读 {inbox.date.slice(5).replace("-","月")}日这篇</span>
+      <ChevronRight size={16}/>
+    </button>}
     <div className="bd-cover">
       <div className="bd-copy">
         <div>{whale.name} · {trial?"体验海湾":"累计旅行 "+state.trips+" 次"}</div>
@@ -100,13 +108,20 @@ export function BayDiary({ state, whale, feed, now, trial, busy, date, turn, rea
     </> : <>
       <ol className="bd-trail">
         {day.log.map(e=>{
+          const prior = e.what === "来访" && e.guest && names.has(e.guest)
+            ? exchanges?.get(e.guest)?.find(t => t.at <= e.at) : undefined
           const card=state.cards.find(c=>c.at===e.at&&c.sea===e.sea&&(e.what==="回家"||e.what==="入住"))
           const text=e.what==="出发"?"从小屋出发，游向"+boards[e.sea]:
             e.what==="回家"?"从"+boards[e.sea]+"带回"+namesOfFinds[e.find!]:
             e.what==="来访"?(names.get(e.guest??"")||"一位朋友")+" 来小屋做客":"搬进海湾小屋，写下第一封信"
           return <li key={e.at+e.what} data-kind={e.what}>
             <time>{clockOf(e.at)}</time><i/>
-            <div>{text}{card && <button disabled={busy} onClick={()=>read(card)}><Mail size={14}/>{card.sea?"看明信片":"读信"}<ChevronRight size={13}/></button>}</div>
+            <div>{text}{card && <button disabled={busy} onClick={()=>read(card)}><Mail size={14}/>{card.sea?"看明信片":"读信"}<ChevronRight size={13}/></button>}
+              {prior && e.guest && <>
+                <a className="bd-visit-topic" href={prior.href}>来访前聊过《{prior.title}》<ArrowUpRight size={14}/></a>
+                <button disabled={busy} onClick={()=>askAbout(prior,names.get(e.guest!)!)}><MessageCircle size={14}/>问问这次聊天</button>
+              </>}
+            </div>
           </li>
         })}
       </ol>

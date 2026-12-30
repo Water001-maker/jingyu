@@ -746,6 +746,21 @@
   color: var(--blue);
   font-size: 14px;
 }
+.bay-friend { min-width:0; border:1px solid var(--edge); border-radius:14px; }
+.bay-modal .bay-friend .bay-list { border:0; }
+.bay-topics { margin:0 12px; border-top:1px solid var(--edge); font-size:14px; }
+.bay-topics summary { color:var(--blue); padding:10px 0; cursor:pointer; }
+.bay-topic { padding:10px 12px 6px; margin-bottom:10px; border-radius:10px; background:var(--wash); overflow-wrap:anywhere; }
+.bay-topic a { display:grid; gap:4px; text-decoration:none; }
+.bay-topic>div { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; margin-top:4px; }
+.bay-topic button { display:flex; align-items:center; gap:5px; color:var(--blue); font-size:13px; min-height:34px; font-weight:600; }
+.bay-topic button:hover { text-decoration:underline; }
+.bay-topics strong { color:var(--text); line-height:1.5; }
+.bay-topics span { color:var(--sub); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.bay-topics time { color:var(--soft); font-size:12px; }
+.bd-visit-topic { width:100%; color:var(--blue); font-size:13px; text-decoration:none; }
+.bay-topics svg, .bd-visit-topic svg { vertical-align:middle; }
+.bay-topics a:hover strong, .bd-visit-topic:hover { color:var(--blue); text-decoration:underline; }
 @media (min-width: 796px) and (max-width: 1080px) {
   .site-shell header .top {
     gap: 9px;
@@ -1132,17 +1147,45 @@
     color: var(--text);
   }
 }
-.bay-slip.bay-social {
-  background: var(--wash);
+.bay-social {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 10px clamp(12px, 2vw, 20px);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--paper);
   color: var(--text);
-  border-color: var(--edge);
+  font-size: 14px;
 }
-.bay-social small {
-  color: var(--sub);
+.bay-social :is(.paper-head,.paper-actions,.paper-pages,button) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.bay-social:hover span {
-  color: var(--blue);
+.bay-social button { min-height:36px; color:var(--blue); font-size:13px; font-weight:600; }
+.bay-social button:not(:disabled):hover, .paper-title:hover { text-decoration:underline; }
+.paper-head { flex-wrap:wrap; }
+.paper-head button, .paper-pages { margin-left:auto; }
+.paper-count { border-radius:6px; padding:2px 7px; background:var(--wash); color:var(--blue); font-size:12px; }
+.paper-content { border-top:1px solid var(--edge); padding-top:10px; margin-top:6px; overflow-wrap:anywhere; }
+.paper-title { font-weight:650; font-size:16px; text-decoration:none; color:var(--text); }
+.paper-title svg { vertical-align:middle; margin-left:4px; color:var(--blue); }
+.paper-content p {
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  margin:6px 0;
+  line-height:1.65;
+  color:var(--sub);
+  white-space:pre-wrap;
 }
+.paper-content p b { color:var(--blue); margin-right:9px; }
+.paper-actions { flex-wrap:wrap; color:var(--soft); font-size:12px; font-variant-numeric:tabular-nums; }
+.paper-ask { padding:0 10px; background:var(--wash); border-radius:10px; }
+.paper-pages button { justify-content:center; width:32px; border-radius:8px; }
+.paper-pages button:not(:disabled):hover { background:var(--wash); }
+.paper-pages button:disabled { opacity:.35; }
 
 .bay-room {
   width: 100%;
@@ -1180,7 +1223,8 @@
   color: var(--blue);
   font-size: 14px;
 }
-.bay-citation > div { flex: 1; }
+.bay-citation > div { flex: 1; min-width: 0; }
+.bay-citation b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .den .bay-citation small { display: block; line-height: 1.5; font-size: 12px; }
 .bay-citation button { height: 34px; width: 34px; color: var(--sub); }
 .bay-listeners {
@@ -1253,3 +1297,21 @@
 @media (max-width:795px) {
   .bay-ball { right: 46px; bottom: 10px; height: 28px; font-size:12px; padding: 0 9px; gap:4px; }
 }
+
+.bay-journal-link {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  width:100%;
+  margin:0 0 12px;
+  padding:11px 12px;
+  background:var(--wash);
+  border-radius:12px;
+  font-size:14px;
+  color:var(--blue);
+  text-align:left;
+}
+.bay-track .bay-journal-link { margin-top:14px; }
+.bay-journal-link span { flex:1; overflow-wrap:anywhere; }
+.bay-journal-link b { margin-right:4px; }
+.bay-journal-link:hover { box-shadow:inset 0 0 0 1px var(--blue); }
