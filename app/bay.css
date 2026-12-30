@@ -746,21 +746,9 @@
   color: var(--blue);
   font-size: 14px;
 }
-.bay-friend { min-width:0; border:1px solid var(--edge); border-radius:14px; }
-.bay-modal .bay-friend .bay-list { border:0; }
-.bay-topics { margin:0 12px; border-top:1px solid var(--edge); font-size:14px; }
-.bay-topics summary { color:var(--blue); padding:10px 0; cursor:pointer; }
-.bay-topic { padding:10px 12px 6px; margin-bottom:10px; border-radius:10px; background:var(--wash); overflow-wrap:anywhere; }
-.bay-topic a { display:grid; gap:4px; text-decoration:none; }
-.bay-topic>div { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; margin-top:4px; }
-.bay-topic button { display:flex; align-items:center; gap:5px; color:var(--blue); font-size:13px; min-height:34px; font-weight:600; }
-.bay-topic button:hover { text-decoration:underline; }
-.bay-topics strong { color:var(--text); line-height:1.5; }
-.bay-topics span { color:var(--sub); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.bay-topics time { color:var(--soft); font-size:12px; }
 .bd-visit-topic { width:100%; color:var(--blue); font-size:13px; text-decoration:none; }
-.bay-topics svg, .bd-visit-topic svg { vertical-align:middle; }
-.bay-topics a:hover strong, .bd-visit-topic:hover { color:var(--blue); text-decoration:underline; }
+.bd-visit-topic svg { vertical-align:middle; }
+.bd-visit-topic:hover { color:var(--blue); text-decoration:underline; }
 @media (min-width: 796px) and (max-width: 1080px) {
   .site-shell header .top {
     gap: 9px;

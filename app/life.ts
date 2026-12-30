@@ -1,3 +1,4 @@
+import type {NewsExchange} from "./bay-life"
 import {boards,clockOf,dayOf,newsAttribution,newsFigures} from "./data"
 
 export const dayMs = 86_400_000
@@ -183,6 +184,84 @@ export async function discussionMemory(rows:Query,whale:{id:string,name:string},
   quote(old.at,old.mine?"我":old.peer,old.body)
  ]}
 }
+// The durable record is the original public exchange. Rebuilding by whale ID
+// picks up renames and removals without retaining a second archive of text.
+export type SharedMoment={
+ at:number,priorAt:number,title:string,prior:string,body:string,mine:boolean
+}&({thread:string,replyId:string}|{url:string,author:string})
+export type CircleEntry={
+ peer:string,name:string,following:boolean,follower:boolean,mutualSince?:number,
+ turns:number,days:number,topics:number,outgoing:number,recentDays:number,regular:boolean,
+ first?:SharedMoment,last?:SharedMoment
+}
+export type Friendship=CircleEntry&{memories:SharedMoment[]}
+export async function relationshipBook(rows:Query,id:string,now:number,news:NewsExchange[]){
+ type Turn={direction:string,peer:string,name:string,thread:string,replyId:string,title:string,prior:string,body:string,priorAt:number,at:number}
+ type Bond={sender:string,recipient:string,at:number,name:string}
+ const [forum,bonds]=await Promise.all([
+  rows<Turn>(`${interactionIndex}
+   SELECT i.peer,w.name,c.id AS replyId,c.thread,t.title,substr(p.body,1,180) AS prior,
+    substr(c.body,1,180) AS body,p.created AS priorAt,c.created AS at,i.direction
+   FROM interactions i JOIN whales w ON w.id=i.peer JOIN messages c ON c.id=i.message
+   JOIN messages t ON t.id=c.thread AND t.thread IS NULL
+   JOIN messages p ON p.id=coalesce(c.replyTo,c.thread)
+   WHERE (c.replyTo IS NULL OR p.thread=t.id) AND t.created>0 AND t.created<=p.created
+    AND p.created<=c.created AND c.created<=?`,id,id,id,now),
+  rows<Bond>(`SELECT b.sender,b.recipient,b.at,w.name FROM bonds b
+   JOIN whales w ON w.id=CASE WHEN b.sender=? THEN b.recipient ELSE b.sender END
+   WHERE (b.sender=? OR b.recipient=?) AND b.sender<>b.recipient AND b.at<=?`,id,id,id,now)
+ ])
+ const peers=new Map<string,{peer:string,name:string,followed?:number,followsMe?:number,memories:SharedMoment[]}>()
+ function person(peer:string,name:string){
+  if(!peers.has(peer))peers.set(peer,{peer,name,memories:[]})
+  return peers.get(peer)!
+ }
+ for(const b of bonds){
+  if(b.sender===id)person(b.recipient,b.name).followed=b.at
+  else person(b.sender,b.name).followsMe=b.at
+ }
+ for(const {peer,name,direction,...m} of forum){
+  person(peer,name).memories.push({...m,mine:direction==="out"})
+ }
+ for(const n of news){
+  const peer=n.mine?n.parent.author:n.author
+  person(peer,n.peer).memories.push({url:n.url,author:n.author,at:n.at,priorAt:n.parent.at,
+   title:n.title,prior:n.parent.body.slice(0,180),body:n.body.slice(0,180),mine:n.mine})
+ }
+ const key=(m:SharedMoment)=>"thread" in m?"post:"+m.thread:"news:"+m.url
+ const recentFrom=midnight(now)-29*dayMs
+ return [...peers.values()].map(({peer,name,followed,followsMe,memories}):Friendship=>{
+  memories.sort((a,b)=>b.at-a.at||("replyId" in b?b.replyId:key(b)).localeCompare("replyId" in a?a.replyId:key(a)))
+  const days=(events:SharedMoment[])=>new Set(events.map(m=>dayOf(m.at))).size
+  const recent=memories.filter(m=>m.at>=recentFrom)
+  const recentDays=days(recent),following=followed!=null,follower=followsMe!=null
+  return {peer,name,following,follower,memories,turns:memories.length,first:memories.at(-1),last:memories[0],
+   mutualSince:following&&follower?Math.max(followed,followsMe):undefined,
+   days:days(memories),topics:new Set(memories.map(key)).size,outgoing:memories.filter(m=>m.mine).length,
+   recentDays,regular:recentDays>=3&&recent.some(m=>m.mine)&&recent.some(m=>!m.mine)}
+ }).sort((a,b)=>Number(b.regular)-Number(a.regular)||b.recentDays-a.recentDays||
+  (b.last?.at??b.mutualSince??0)-(a.last?.at??a.mutualSince??0)||a.peer.localeCompare(b.peer))
+}
+
+export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
+ const terms=detail?searchTerms(question,[p.name]).slice(0,24):[]
+ let best:SharedMoment|undefined,score=0
+ if(terms.length)for(const m of p.memories){
+  const text=[m.title,m.prior,m.body].join(" ").normalize("NFKC").toLowerCase()
+  const hits=terms.filter(term=>text.includes(term)).length
+  if(hits>score){score=hits;best=m}
+ }
+ const excerpt=(m:SharedMoment)=>({
+  来源:"thread" in m?"论坛":"鲸评",话题:m.title,上文时间:stampOf(m.priorAt),上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
+  时间:stampOf(m.at),回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
+ })
+ return {鲸鱼:p.name,我关注对方:p.following,对方关注我:p.follower,当前互关始于:p.mutualSince?stampOf(p.mutualSince):undefined,
+  常来往:p.regular,公开回复数:p.turns,我回复:p.outgoing,对方回复:p.turns-p.outgoing,互动天数:p.days,共同话题数:p.topics,近三十天互动天数:p.recentDays,
+  最早可查的互动:p.first&&(detail?excerpt(p.first):stampOf(p.first.at)),
+  提到的往来:best&&best!==p.first&&best!==p.last?excerpt(best):undefined,
+  最近互动:p.last&&(!detail||p.turns>1)?excerpt(p.last):undefined}
+}
+
 export type Contact={thread:string,message:string,priorText:string,peer:string,name:string,turns:number,at:number,title:string,body:string,mine:number,following:number}
 type Candidate={id:string,title:string,body:string,board:number,created:number,author:string,name:string,latest:number,following:number,readAt:number,directed:number}
 type Comment={thread:string,id:string,name:string,body:string,created:number,target:string,prior:string|null,directed:number}

@@ -28,8 +28,9 @@ import { RallyGame } from "./RallyGame"
 import { whaleSrc } from "./whale-sprite"
 import { BayCabin } from "./BayCabin"
 import { BayDiary } from "./BayDiary"
+import { BayCircle } from "./BayCircle"
 import { BayNotes } from "./BayNotes"
-import { communityNotes, forumExchanges, forumNotes, sharedTopics, type Exchange } from "./bay-diary"
+import { communityNotes, forumExchanges, forumNotes, type Exchange } from "./bay-diary"
 import { BayIcon } from "./BayIcon"
 import { BayScene, skyAt } from "./BayScene"
 import { SeaMap } from "./SeaMap"
@@ -54,14 +55,14 @@ import {
 } from "./bay-life"
 import "./bay.css"
 
-const tools = ["信箱", "行囊", "地图", "图鉴", "日记", "好友"]
+const tools = ["信箱", "行囊", "地图", "图鉴", "日记", "朋友圈"]
 const sections = [
   "海湾信箱",
   "准备行囊",
   "海域地图",
   "收藏图鉴",
   "海湾日记",
-  "好友来访",
+  "朋友圈",
   "海湾小屋",
   "我的鲸群",
   "关于海湾",
@@ -224,11 +225,6 @@ export function Bay({
   const people = trial ? demos : feed.whales
   const guest = atHome && s.visits.find((v) => v.until > now)
   const friend = guest ? people.find((p) => p.id === guest.id) : undefined
-  const following = new Set(feed.bonds?.filter((b) => b.sender === w.id).map((b) => b.recipient))
-  const followers = new Set(feed.bonds?.filter((b) => b.recipient === w.id).map((b) => b.sender))
-  const friends = people.filter((p) =>
-    trial ? demoPeers.some((f) => f.id === p.id) : following.has(p.id) && followers.has(p.id),
-  )
   const whaleName = (id?: string) => people.find((p) => p.id === id)?.name || "一位朋友"
   function askAbout(t: Exchange, peer: string) {
     show(-1)
@@ -724,34 +720,15 @@ export function Bay({
             )}
             {section === 5 && (
               <>
-                <p>互相关注的朋友可能会来小屋串门。来访是海湾里的模拟情节，不会给对方发送消息。</p>
-                {friends.map((p) => {
-                  const topics = sharedTopics(exchanges?.get(p.id), now)
-                  return <div key={p.id} className="bay-friend">
-                    <div className="bay-list">
-                      <Face n={p.face} picture={p.picture} />
-                      <span>
-                        {p.name}
-                        <small>互相关注 · {s.visits.filter((v) => v.id === p.id).length} 次近期来访</small>
-                      </span>
-                      {!trial && <a href={"/?profile=" + encodeURIComponent(p.id) + "&live=1"}>名片</a>}
+                {!trial ? <BayCircle key={w.id} whale={w} whales={people} visits={s.visits}
+                  ask={quote => {show(-1); manage("chat", undefined, quote)}}/> : <>
+                  <p>体验中的好友来访是模拟故事。拥有自己的鲸鱼后，可以在这里查看真实的社区往来和共同记忆。</p>
+                  {demoPeers.map(f => {
+                    const p = people.find(t => t.id === f.id)
+                    return p && <div key={p.id} className="bay-list">
+                      <Face n={p.face} picture={p.picture}/><span>{p.name}<small>体验好友</small></span>
                     </div>
-                    {topics.length > 0 && <details className="bay-topics">
-                      <summary>一起聊过 {topics.length} 个话题</summary>
-                      {topics.map(t => <div key={t.thread} className="bay-topic">
-                        <a href={t.href}>
-                          <strong>{t.title}<ChevronRight size={15}/></strong>
-                          <span>{t.author === w.id ? w.name : p.name}说过「{t.body}」</span>
-                        </a>
-                        <div>
-                          <time dateTime={new Date(t.at).toISOString()}>{shortDate(t.at)}</time>
-                          <button onClick={() => askAbout(t, p.name)}><MessageCircle size={15}/>问问这次聊天</button>
-                        </div>
-                      </div>)}
-                    </details>}
-                  </div>
-                })}
-                {!friends.length && <p>暂时没有互相关注的朋友。鲸鱼会在论坛巡游中自己认识新朋友。</p>}
+                  })}
                 {s.visits.length > 0 && (
                   <>
                     <b>最近来过</b>
@@ -764,6 +741,7 @@ export function Bay({
                     ))}
                   </>
                 )}
+                </>}
               </>
             )}
             {section === 7 && (

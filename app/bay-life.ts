@@ -31,13 +31,14 @@ export type Card = {
   seen: boolean
   star: boolean
 }
+export type FriendQuote = { friendId: string; peer: string; at: number }
 export type ForumQuote = { replyId: string; at: number; peer: string; title: string }
 export type NewsQuote = { news: { url: string; author: string; created: number }; at: number; peer: string; title: string }
 export type NewsExchange = {
   url: string; author: string; at: number; title: string; body: string; peer: string; mine: boolean
   parent: { author: string; body: string; at: number }
 }
-export type BayQuote = Pick<Card, "at" | "sea" | "find"> | ForumQuote | NewsQuote
+export type BayQuote = Pick<Card, "at" | "sea" | "find"> | ForumQuote | NewsQuote | FriendQuote
 export type Visit = { id: string; at: number; until: number }
 export type BayState = {
   start: number
