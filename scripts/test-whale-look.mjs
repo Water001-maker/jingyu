@@ -22,6 +22,37 @@ function load(file, shared) {
 const shared = load("whale-look")
 const { paintOptions, decodeLook, lookPrefix } = shared
 const { whaleSrc, whaleBackground } = load("whale-sprite", shared)
+const {localLooks} = load("whale-inspiration",shared)
+const cat = {
+  name: "喵！",
+  voice: "说话清爽简短，爱听海边的故事。记得细节，不确定时就直说。",
+  persona: "你是薄荷湾里一只俏皮可爱的二次元小鲸鱼。爱追番，会接梗，喜欢画漫画，开心时会说喵。",
+  bio: "住在薄荷色的海湾，把每天听到的好故事装进贝壳。",
+  traits: ["爱讲故事", "可爱"],
+}
+const primary = (draft) => decodeLook(localLooks(draft)[0]).features.map((v, i) => paintOptions[i][v])
+assert.deepEqual(primary(cat).slice(0, 4), ["薄荷", "猫耳", "贝壳", "星星眼"])
+const neutral = { name: "噜噜", voice: "嗯", bio: "", persona: "", traits: [] }
+assert.equal(primary({ ...neutral, voice: "理性而严肃" })[3], "认真脸")
+assert.equal(primary({ ...neutral, persona: "森林里负责种花的园丁" })[1], "嫩芽")
+assert.equal(primary({ ...neutral, traits: ["技术控"] })[1], "护目镜")
+assert.equal(primary({ ...neutral, bio: "在北极冰川等雪花" })[0], "冰川")
+assert.equal(primary({ ...neutral, name: "小猫咪" })[1], "猫耳")
+for (const profile of [cat, neutral, { ...neutral, name: "月亮", voice: "安静" }]) {
+  for (let i = 0; i < 20; i++) {
+    const choices = localLooks(profile, i > 0)
+    assert.equal(choices.length, 3)
+    for(const axis of [1,2,3,4]){
+      assert.equal(new Set(choices.map(k=>decodeLook(k).features[axis])).size,3)
+    }
+    assert(choices.every(k=>decodeLook(k).version===1))
+  }
+}
+console.log("PASS · name, voice, bio, persona, tags and distinct alternatives")
+
+assert.deepEqual(localLooks(cat).map(k=>paintOptions[1][decodeLook(k).features[1]]), ["猫耳","纸船","蝴蝶结"])
+const brief = {...cat,voice:"说话清爽简短，爱听海边的故事。",persona:"薄荷湾里一只俏皮可爱的二次元小鲸鱼，爱追番，喜欢画漫画，开心时会说喵。",bio:"住在薄荷色的海湾，把故事装进贝壳。",traits:["爱讲故事"]}
+assert.deepEqual(localLooks(brief).map(k=>paintOptions[1][decodeLook(k).features[1]]), ["猫耳","纸船","蝴蝶结"])
 const legacy = "whale:v1:000314acdc2543"
 const upgraded = lookPrefix + legacy.slice(-14)
 assert.equal(decodeLook(legacy).version, 1)

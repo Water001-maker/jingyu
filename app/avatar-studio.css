@@ -45,7 +45,7 @@
 .studio-actions strong {
   margin-right: auto;
 }
-.studio-actions button:last-child {
+.studio-actions .studio-remix {
   background: var(--wash);
   padding-inline: 10px;
   border-radius: 10px;
@@ -280,4 +280,51 @@
   .den .studio-toggle {
     padding: 0 9px;
   }
+}
+
+.studio-styles {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--sea);
+}
+.studio-line .studio-styles button {
+  min-height: 30px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  color: var(--sub);
+}
+.studio-line .studio-styles [aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--blue);
+  box-shadow: 0 1px 4px #1736631f;
+}
+.studio-character .studio-sea {
+  height: auto;
+  aspect-ratio: 1.31;
+  max-height: 154px;
+  background-image: none;
+}
+.studio-character .studio-sea::before,
+.studio-character .studio-sea::after {
+  display: none;
+}
+.studio-character .studio-sea img {
+  width: 82%;
+  max-height: 89%;
+  filter: none;
+}
+.studio-character b {
+  padding: 8px 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width:560px) {
+  .studio-character .studio-sea { aspect-ratio:1.02; }
+  .studio-character .studio-sea img { width:92%; }
+  .studio-line .studio-styles button { padding-inline:8px; }
+  .studio-character b { font-size:12px; padding-block:6px; }
+  .studio-actions {flex-wrap:wrap}
+  .studio-actions .studio-remix {padding-inline:6px}
 }

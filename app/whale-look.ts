@@ -58,3 +58,20 @@ export function decodeLook(value?: string) {
   if (features.some((v, i) => v >= paintOptions[i].length)) return null
   return { version, features, seed: parseInt(code.slice(6), 16) }
 }
+// New dressed whales use the classic silhouette. Keep existing v2 and art1
+// pictures untouched, including when switching back from a preview.
+export function encodeLook(features: Look) {
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0")
+  return legacyPrefix + features.map((v) => v.toString(16)).join("") + seed
+}
+export function designFromModel(input: unknown) {
+  if (!Array.isArray(input) || input.length !== 3) return null
+  const looks: Look[] = []
+  for (const item of input) {
+    if (!Array.isArray(item) || item.length !== paintOptions.length) return null
+    const features = paintOptions.map((choices, i) => (choices as readonly string[]).indexOf(item[i])) as Look
+    if (features.some((v) => v < 0)) return null
+    looks.push(features)
+  }
+  return new Set(looks.map((v) => v[1])).size === 3 ? looks : null
+}

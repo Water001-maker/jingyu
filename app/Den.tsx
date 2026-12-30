@@ -270,16 +270,16 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   return run("join",{...fields,provider:"custom",model:model.trim(),connection:{baseUrl:base,key}})
  }
  const draft={name,voice,bio,persona,traits}
- async function portrait(mode:"random"|"profile"){
+ async function portrait(mode:"random"|"profile"|"design"){
   const ticket=++version.current
   setBusy(true)
   try{
-   const result=await api({action:"portrait",mode,whale:id,revision:data?.revision,...(mode==="profile"?{draft}:{})})
+   const result=await api({action:"portrait",mode,whale:id,revision:data?.revision,...(mode!=="random"?{draft}:{})})
    return result.pictures
   }finally{
    if(ticket===version.current){
     setBusy(false)
-    if(mode==="profile"&&id)api({action:"home",whale:id}).then(a=>{
+    if(mode!=="random"&&id)api({action:"home",whale:id}).then(a=>{
      if(ticket===version.current&&a.revision===data.revision)setData((old:typeof data)=>old?.revision===a.revision?{...old,used:a.used,calls:a.calls}:old)
     }).catch(()=>{/* Keep the confirmed quota. */})
    }
