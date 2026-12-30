@@ -30,7 +30,9 @@ globalThis.fetch = async (url,options) => {
       const scene=JSON.parse(payload.messages[1].content).情境
       if(chat||input.includes("never relay this")||scene.场景!=="编程")throw Error("desktop scope")
       const reply=scene.主人最新消息==="在调试"&&scene.最近对话[0]?.内容==="写代码呀？"
-      return Response.json({choices:[{message:{content:JSON.stringify({text:reply?"我陪你找线索。":"写代码呀？"})}}],usage:{total_tokens:110}})
+      if(payload.response_format||payload.thinking?.type!=="disabled")throw Error("unexpected desktop model options")
+      const content=reply?'```json\n{"text":"我陪你找线索。"}\n```':"写代码呀？"
+      return Response.json({choices:[{message:{content}}],usage:{total_tokens:110}})
     }
     const portrait = payload.messages[0].content.includes("像素小鲸鱼")
     if (portrait && (chat || payload.messages.length!==2 || !input.includes("薄荷湾的夜猫子"))) throw new Error("Wrong design context")
