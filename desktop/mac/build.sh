@@ -6,7 +6,7 @@ trap 'rm -rf "$dir"' EXIT
 app="$dir/鲸语桌宠.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dir/Whale.iconset" outputs
 cp desktop/mac/Info.plist "$app/Contents/"
-cp public/blue-spout.png "$app/Contents/Resources/"
+cp desktop/mac/Art/*.png public/blue-spout.png "$app/Contents/Resources/"
 node --input-type=module - "$dir/Whale.iconset" <<'JS'
 import sharp from "sharp"
 for(const n of [16,32,128,256,512])for(const scale of [1,2]){

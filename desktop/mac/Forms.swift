@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum PetForm: String, CaseIterable {
-  case whale, cat, dog, sailor
+  case whale, cat, dog, sailor, courier
   var name: String {
     switch self {
     case .whale: "小鱼"
     case .cat: "小猫"
     case .dog: "小狗"
     case .sailor: "小人"
+    case .courier: "信使"
     }
   }
   static var saved: PetForm {
@@ -26,6 +27,7 @@ enum PetForm: String, CaseIterable {
   @MainActor func portrait(
     step: Int = 0, blink: Bool = false, wag: Bool = false, layer: Layer = .whole
   ) -> NSImage {
+    if self == .courier { return CourierPose.idle.image }
     let key = Frame(
       layer: layer, form: self, step: layer == .head ? 0 : step,
       blink: layer == .body ? false : blink, wag: layer == .head ? false : wag)

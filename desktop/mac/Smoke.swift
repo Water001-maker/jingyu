@@ -18,6 +18,13 @@
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try! bitmap.representation(using: .png, properties: [:])!.write(
           to: URL(fileURLWithPath: "outputs/desktop-preview.png"))
+        letter.alphaValue = 0
+        letter.ignoresMouseEvents = true
+        state.onLetter()
+        precondition(
+          letter.isVisible && !state.saving && state.resident?.returned?.at == r.returned?.at)
+        letter.cancelOperation(nil)
+        precondition(!letter.isVisible && !state.saving)
         state.greet()
         precondition(state.line == r.greeting)
         state.greet()

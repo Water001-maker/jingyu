@@ -7,6 +7,7 @@ extension Companion {
     case .cat: .kitten
     case .dog: .puppy
     case .sailor: .sailor
+    case .courier: Illustration(portrait: CourierPose.idle.image)
     }
   }
   func portrait(_ form: PetForm) -> NSImage {

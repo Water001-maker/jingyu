@@ -116,7 +116,8 @@ struct PlayDeck: View {
         } label: {
           VStack(spacing: 1) {
             Image(nsImage: state.portrait(f))
-              .resizable().interpolation(state.illustrated ? .high : .none).scaledToFit().frame(
+              .resizable().interpolation(state.illustrated || f == .courier ? .high : .none)
+              .scaledToFit().frame(
                 width: 55, height: 43)
             Text(f.name).font(.system(size: 12, weight: .bold))
           }.frame(maxWidth: .infinity).frame(height: 73)
@@ -144,7 +145,7 @@ struct PlayDeck: View {
       }
     } label: {
       HStack(spacing: 9) {
-        if state.illustrated {
+        if state.illustrated || state.form == .courier {
           let symbol = [
             "hare.fill", "sparkles", "seal.fill", "scope", "baseball.fill",
             "water.waves", "volleyball.fill", "dice.fill",
@@ -164,8 +165,8 @@ struct PlayDeck: View {
         }.lineLimit(1)
         Spacer(minLength: 0)
       }.padding(.horizontal, 10).frame(height: 54)
-    }.buttonStyle(ReefButton(tint: hover == i + 4 ? .seafoam : tint))
-      .onHover { hover = $0 ? i + 4 : nil }
+    }.buttonStyle(ReefButton(tint: hover == i + PetForm.allCases.count ? .seafoam : tint))
+      .onHover { hover = $0 ? i + PetForm.allCases.count : nil }
   }
   var body: some View {
     VStack(spacing: 0) {
@@ -178,17 +179,25 @@ struct PlayDeck: View {
         }.buttonStyle(.plain).accessibilityLabel("关闭")
       }.padding(.horizontal, 19).padding(.bottom, 9).frame(height: 68)
         .foregroundColor(.white).background {
-          if state.illustrated { Twilight() } else { Island() }
+          if state.illustrated || state.form == .courier { Twilight() } else { Island() }
         }
       VStack(spacing: 10) {
         HStack {
           heading("化形", "sparkles")
-          Picker("画风", selection: $state.illustrated) {
-            Text("二次元").tag(true)
-            Text("像素").tag(false)
-          }.pickerStyle(.segmented).labelsHidden().frame(width: 142)
-            .help("切换桌宠画风，保留海湾原头像")
-            .onChange(of: state.illustrated) { _ in state.celebrate() }
+          if state.form == .courier {
+            Button(action: state.onLetter) {
+              Label("归航来信", systemImage: "envelope.open.fill")
+                .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12)
+                .frame(height: 24).background(Color.seafoam, in: Capsule())
+            }.buttonStyle(.plain)
+          } else {
+            Picker("画风", selection: $state.illustrated) {
+              Text("二次元").tag(true)
+              Text("像素").tag(false)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 142)
+              .help("切换桌宠画风，保留海湾原头像")
+              .onChange(of: state.illustrated) { _ in state.celebrate() }
+          }
         }
         forms
         heading("一起玩", "gamecontroller.fill").padding(.top, 6)
@@ -247,6 +256,7 @@ extension App {
   @objc func showDeck() {
     closeChat()
     guard !state.playing, let screen = panel.screen ?? NSScreen.main else { return }
+    if letter.isVisible { letter.orderOut(nil) }
     if deck.isVisible {
       hideDeck()
       return
@@ -269,6 +279,7 @@ extension App {
     deck.orderFrontRegardless()
   }
   func hideDeck() {
+    if letter.isVisible { letter.orderOut(nil) }
     if deck.isVisible {
       deck.orderOut(nil)
       nextRoam = Date().addingTimeInterval(12)

@@ -50,6 +50,7 @@ final class Companion: ObservableObject {
   var avatar: NSImage?
   var image: NSImage { avatar ?? fallback }
   var onOpen: () -> Void = {}
+  var onLetter: () -> Void = {}
   var onAck: (Resident) -> Void = { _ in }
   var move: (Bool) -> Void = { _ in }
   var menu: () -> Void = {}
@@ -354,6 +355,11 @@ struct FloatingWhale: View {
             Label(state.resident == nil ? "打开鲸语" : "回海湾", systemImage: "house.fill")
           }
           Spacer()
+          if state.form == .courier || state.resident?.returned != nil {
+            Button(action: state.onLetter) {
+              Image(systemName: "envelope.fill").frame(width: 22, height: 22)
+            }.accessibilityLabel("归航来信").help("看归航来信")
+          }
           if state.resident?.returned != nil && !state.offline {
             Button(state.saving ? "同步中…" : "看过了", action: state.acknowledge).disabled(state.saving)
           } else {
@@ -403,7 +409,14 @@ struct FloatingWhale: View {
         Ellipse().fill(.cyan.opacity(state.fishScale < 1 ? 0 : 0.24)).frame(width: 85, height: 9)
           .blur(radius: 2)
         Group {
-          if state.illustrated {
+          if state.form == .courier {
+            CourierView(
+              motor: state.motor, asleep: state.resident?.asleep == true && !state.playing,
+              carrying: !state.playing
+                && (state.resident?.returned != nil && state.expanded || state.invitation),
+              waving: !state.playing && (state.expanded || state.moving || state.sparkle != nil),
+              running: state.running, reduced: reduced)
+          } else if state.illustrated {
             IllustratedPet(
               motor: state.motor, art: state.art(state.form), form: state.form,
               asleep: state.resident?.asleep == true, reduced: reduced, running: state.running)

@@ -10,6 +10,7 @@ extension App {
     }
     localMonitor = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
       guard let self, let target = event.window else { return event }
+      if target !== self.letter && self.letter.isVisible { self.letter.orderOut(nil) }
       if target !== self.quickMenu && self.quickMenu.isVisible { self.quickMenu.orderOut(nil) }
       if target === self.window {
         self.dismissTransientWindows(keepingBay: true)
@@ -36,6 +37,7 @@ extension App {
   }
 
   func dismissTransientWindows(keepingBay: Bool = false) {
+    if letter.isVisible { letter.orderOut(nil) }
     if quickMenu.isVisible { quickMenu.orderOut(nil) }
     guard !menuOpen, !state.moving, NSApp.modalWindow == nil, window.attachedSheet == nil else {
       return

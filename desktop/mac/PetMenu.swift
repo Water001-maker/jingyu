@@ -114,7 +114,8 @@ private struct PetMenu: View {
       } label: {
         HStack(spacing: 6) {
           Image(nsImage: state.portrait(state.form))
-            .resizable().interpolation(state.illustrated ? .high : .none).scaledToFit().frame(
+            .resizable().interpolation(state.illustrated || state.form == .courier ? .high : .none)
+            .scaledToFit().frame(
               width: 44, height: 40)
           VStack(alignment: .leading, spacing: 2) {
             Text(state.resident?.name ?? "鲸语").font(.system(size: 15, weight: .bold))
@@ -140,7 +141,7 @@ private struct PetMenu: View {
       choose(command)
     } label: {
       VStack(spacing: 4) {
-        if state.illustrated {
+        if state.illustrated || state.form == .courier {
           let symbol =
             command == .chat
             ? "bubble.left.and.text.bubble.right.fill"
@@ -263,6 +264,7 @@ extension App {
       } else if command == .talk {
         populateTalk(list)
       } else {
+        addCommand(list, "归航来信", "envelope.open.fill", #selector(showLetter))
         addCommand(list, "看看近况", "info.circle", #selector(checkIn))
         addCommand(list, "立即同步", "arrow.triangle.2.circlepath", #selector(refresh))
         list.addItem(.separator())

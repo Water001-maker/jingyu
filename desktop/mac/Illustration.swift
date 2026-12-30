@@ -7,6 +7,11 @@ struct Illustration {
   let portrait: NSImage
   let pieces: [String: NSImage]
 
+  init(portrait: NSImage) {
+    self.portrait = portrait
+    pieces = [:]
+  }
+
   init(_ layers: [(String, String)], definitions: String = "") {
     func render(_ paths: String) -> NSImage {
       let svg = #"""

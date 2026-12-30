@@ -114,9 +114,47 @@
         v.layoutSubtreeIfNeeded()
         let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
         v.cacheDisplay(in: v.bounds, to: rep)
+        if window === letter {
+          precondition(
+            rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 3)!.alphaComponent > 0.95,
+            "Letter illustration missing")
+        }
         try! rep.representation(using: .png, properties: [:])!.write(
           to: URL(fileURLWithPath: "outputs/" + name + ".png"))
       }
+      precondition(Bundle.main.image(forResource: "Letter") != nil)
+      for pose in CourierPose.allCases {
+        guard let frame = pose.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+          fatalError()
+        }
+        let pixels = NSBitmapImageRep(cgImage: frame)
+        precondition(frame.width == frame.height && frame.width >= 256)
+        precondition(pixels.colorAt(x: 0, y: 0)!.alphaComponent == 0)
+        precondition(pixels.colorAt(x: frame.width / 2, y: frame.height / 2)!.alphaComponent > 0.75)
+      }
+      let motion = SwimPose()
+      precondition(
+        CourierPose.select(
+          time: 4.72, motion: motion, asleep: false, carrying: false, waving: false, running: false,
+          reduced: false) == .blink)
+      precondition(
+        CourierPose.select(
+          time: 0, motion: motion, asleep: false, carrying: true, waving: true, running: false,
+          reduced: true) == .home)
+      transform(.courier)
+      try? await Task.sleep(for: .milliseconds(720))
+      capture(deck, "courier-deck")
+      capture(panel, "courier-idle")
+      letter.alphaValue = 0
+      letter.ignoresMouseEvents = true
+      state.onLetter()
+      try? await Task.sleep(for: .milliseconds(260))
+      precondition(letter.isVisible && !deck.isVisible && !mayRoam && !canComment)
+      capture(letter, "courier-letter")
+      dismissTransientWindows()
+      precondition(!letter.isVisible && !state.saving)
+      print(
+        "PASS · courier sprites, blink and return, letter scene, click away, no acknowledgement")
       let original = state.image
       state.illustrated = false
       precondition(
@@ -155,7 +193,7 @@
       NSColor(red: 0.94, green: 0.98, blue: 1, alpha: 1).setFill()
       NSBezierPath(roundedRect: CGRect(origin: .zero, size: sheet.size), xRadius: 22, yRadius: 22)
         .fill()
-      for (index, form) in PetForm.allCases.enumerated() {
+      for (index, form) in PetForm.allCases.filter({ $0 != .courier }).enumerated() {
         let image = form == .whale ? Illustration.whale(.init()).portrait : state.portrait(form)
         image.draw(in: CGRect(x: index * 154 + 17, y: 18, width: 144, height: 114))
       }

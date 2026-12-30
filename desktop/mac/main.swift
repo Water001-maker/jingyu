@@ -78,9 +78,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   let quickMenu = PetMenuPanel(
     contentRect: CGRect(origin: .zero, size: PetMenuPanel.size),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let letter = PetMenuPanel(
+    contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+    defer: false)
   private var trackingMenu = false
   var menuOpen: Bool {
-    get { trackingMenu || quickMenu.isVisible }
+    get { trackingMenu || quickMenu.isVisible || letter.isVisible }
     set { trackingMenu = newValue }
   }
   var outsideMonitor: Any?
@@ -116,6 +119,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     panel.isReleasedWhenClosed = false
     panel.contentView = NSHostingView(rootView: FloatingWhale(state: state))
     state.onOpen = { [weak self] in self?.openBay() }
+    state.onLetter = { [weak self] in self?.showLetter() }
     state.onAck = { [weak self] r in self?.sync(r) }
     state.menu = { [weak self] in self?.showOptions() }
     state.move = { [weak self] moving in self?.drag(moving) }
@@ -265,6 +269,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   }
   func menuWillOpen(_ menu: NSMenu) {
     quickMenu.orderOut(nil)
+    letter.orderOut(nil)
     menuOpen = true
   }
   func menuDidClose(_ menu: NSMenu) { menuOpen = false }
@@ -277,6 +282,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     if state.playing {
       addCommand(menu, state.arcade ? "结束游戏" : "收起沙滩球", "stop.circle", #selector(closeBall))
     } else {
+      addCommand(menu, "归航来信", "envelope.open", #selector(showLetter))
       addCommand(menu, "和我聊聊…", "bubble.left", #selector(openChat))
       if talk.enabled && panel.isVisible {
         addCommand(menu, "看一眼桌面", "desktopcomputer", #selector(lookNow))
@@ -291,9 +297,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     addCommand(menu, "立即同步", "arrow.triangle.2.circlepath", #selector(refresh))
     menu.addItem(.separator())
     if !state.playing {
-      addCommand(menu, anchored ? "恢复自由游动" : "固定在这里", anchored ? "pin.slash" : "pin", #selector(toggleRoaming))
+      addCommand(
+        menu, anchored ? "恢复自由游动" : "固定在这里", anchored ? "pin.slash" : "pin",
+        #selector(toggleRoaming))
     }
-    addCommand(menu, state.quiet ? "恢复提醒" : "免打扰", state.quiet ? "bell" : "bell.slash", #selector(mute))
+    addCommand(
+      menu, state.quiet ? "恢复提醒" : "免打扰", state.quiet ? "bell" : "bell.slash", #selector(mute))
     if panel.isVisible { addCommand(menu, "暂时隐藏", "eye.slash", #selector(toggle)) }
     addCommand(menu, "退出鲸语桌宠", "power", #selector(quit))
   }
@@ -389,6 +398,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       {
         if self.state.resident?.id != response.pet?.id {
           self.quickMenu.orderOut(nil)
+          self.letter.orderOut(nil)
           self.forgetDesktop()
           self.closeChat()
           self.chat.disconnect()
@@ -431,6 +441,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       syncing = false
       state.saving = false
       closeChat()
+      letter.orderOut(nil)
       forgetDesktop()
       chat.disconnect()
       state.clear()
