@@ -153,15 +153,17 @@ try {
   const status=await manage("desktopStatus")
   assert.deepEqual(status,{model:"deepseek-flash",revision,hasKey:true})
   const request={revision,scene:"code",question:"",history:[]}
-  for(const bad of [{whale:peer},{revision:"old"},{scene:"arbitrary OCR"},{question:"sk-fixtureonly123"},{history:Array(7).fill({})}]){
+  for(const bad of [{whale:peer},{revision:"old"},{scene:"arbitrary OCR"},{cues:["arbitrary OCR"]},{cues:Array(8).fill("left")},{cues:{}},{question:"sk-fixtureonly123"},{history:Array(7).fill({})}]){
     assert.equal((await api({action:"desktopTalk",whale:id,...request,...bad})).status,400)
   }
   const hello=await manage("desktopTalk",{...request,raw:"never relay this"})
   assert.equal(hello.text,"写代码呀？")
   const next=await manage("desktopTalk",{...request,question:"在调试",history:[{role:"assistant",text:hello.text}]})
   assert.equal(next.text,"我陪你找线索。")
+  const friend=await manage("desktopTalk",{...request,scene:"companion",cues:["pink","left","design"],title:"never relay this"})
+  assert.equal(friend.text,"左边的粉色小伙伴，你好呀！")
   const after=await manage("home")
-  assert.equal(after.used,home.used+220)
+  assert.equal(after.used,home.used+330)
   assert.deepEqual(after.pairs,home.pairs)
   console.log("PASS · desktop labels, role history, ownership, revision, metering and isolation")
   const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",

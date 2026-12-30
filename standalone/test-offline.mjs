@@ -28,10 +28,11 @@ globalThis.fetch = async (url,options) => {
     if (chat !== input.includes("蓝橘子")) throw new Error("Wrong private memory scope")
     if(payload.messages[0].content.includes("桌宠")){
       const scene=JSON.parse(payload.messages[1].content).情境
-      if(chat||input.includes("never relay this")||scene.场景!=="编程")throw Error("desktop scope")
+      const friend=scene.桌面线索?.join("/")==="粉色小伙伴/在你左边/设计画面"&&scene.场景.includes("小伙伴")
+      if(chat||input.includes("never relay this")||(!friend&&scene.场景!=="编程"))throw Error("desktop scope")
       const reply=scene.主人最新消息==="在调试"&&scene.最近对话[0]?.内容==="写代码呀？"
       if(payload.response_format||payload.thinking?.type!=="disabled")throw Error("unexpected desktop model options")
-      const content=reply?'```json\n{"text":"我陪你找线索。"}\n```':"写代码呀？"
+      const content=friend?"左边的粉色小伙伴，你好呀！":reply?'```json\n{"text":"我陪你找线索。"}\n```':"写代码呀？"
       return Response.json({choices:[{message:{content}}],usage:{total_tokens:110}})
     }
     const portrait = payload.messages[0].content.includes("像素小鲸鱼")
