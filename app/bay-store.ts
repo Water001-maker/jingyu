@@ -48,6 +48,7 @@ export async function bayForJournal(owner: string, whale: string, now: number, d
   const trip = last ?? card
   const departure = state.log.find(e => e.what === "出发" && onDay(e.at) && (!trip || e.at > trip.at))
   return {
+    postcard: card ? { at: card.at, sea: card.sea, find: card.find } : undefined,
     trip: trip && trip.find != null ? { at: trip.at, sea: boards[trip.sea], souvenir: namesOfFinds[trip.find], postcard: !!card } : undefined,
     departure: departure && { at: departure.at, sea: boards[departure.sea] },
     settled: state.log.find(e => e.what === "入住" && onDay(e.at))?.at,

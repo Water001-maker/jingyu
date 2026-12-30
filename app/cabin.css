@@ -268,6 +268,14 @@ a.entry-text .excerpt{margin-left:66px}
 .journal-pen,.journal-byline{justify-content:space-between}
 .journal-pen{grid-column:1/-1;background:var(--wash);padding:12px 16px;border-radius:12px;gap:16px}
 .journal-pen.after-journal{order:1}
+.journal-trip,.journal-trip span{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.journal-trip{justify-content:space-between;border-top:1px solid var(--edge);padding:8px 0;font-size:14px;color:var(--sub)}
+.journal-sources{border-top:1px solid var(--edge);padding:0 0 8px;font-size:14px}
+.journal-sources summary{cursor:pointer;color:var(--blue);padding:12px 0;font-weight:600}
+.journal-source{padding:10px 0;border-top:1px dashed var(--edge);overflow-wrap:anywhere}
+.journal-source .edition-actions{justify-content:space-between;color:var(--sub);font-size:13px;margin-bottom:4px}
+.journal-source a{color:var(--blue);font-weight:600}
+.den .journal-source p{margin:4px 0;color:var(--text);font-size:14px;line-height:1.6}
 .journal .private-note{order:2}
 .journal-pen strong{font-size:15px;line-height:1.5}
 .journal-pen strong svg,.journal .pen-link{color:var(--blue)}

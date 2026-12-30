@@ -1,14 +1,15 @@
-import {namesOfFinds} from "./bay-life"
+import {namesOfFinds,type Card} from "./bay-life"
 import {boards,clockOf} from "./data"
 import type {DailyOpinion} from "./daily"
 
-type Highlight={created:number,title:string,body:string,partner?:string}
+type Highlight={id?:string,thread?:string,exchange?:number,created:number,title:string,body:string,partner?:string}
 export type JournalFacts={
  date:string,start:string,today:string,age:number,voice:string,
  events:Record<string,number>,posts:number,replies:number,chats:number,
  opinions?:(Omit<DailyOpinion,"author">&{issue:number,question?:string,choice?:string})[],
  received?:Highlight|null,departure?:{at:number,sea:string},visit?:number,settled?:number,
- firstPost?:(Pick<Highlight,"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:Highlight[]
+ firstPost?:(Pick<Highlight,"id"|"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:(Highlight&{url?:string})[]
+ postcard?:Pick<Card,"at"|"sea"|"find">
  trip?:{at:number,sea:string,souvenir:string,postcard:boolean}
 }
 
@@ -102,10 +103,33 @@ export function composeJournal(f:JournalFacts){
  return {date,start,today,age,title,lines,closing,posts,replies,chats,news:news.length,debate:opinions.length>0,issues:opinions.map(o=>o.issue)}
 }
 
+// Build navigation from current public records, never from generated prose.
+// Keep it outside the sealed edition and the model's input.
+type JournalSource={at:number,title:string,text:string}&(
+ |{kind:"发帖",thread:string}
+ |{kind:"回帖"|"收到回复",thread:string,replyId:string,peer?:string}
+ |{kind:"鲸评",url:string}
+ |{kind:"今日话题",issue:number,choice?:string}
+)
+export function journalSources(f:JournalFacts){
+ const result:JournalSource[]=[]
+ const p=f.firstPost
+ if(p?.id)result.push({kind:"发帖",thread:p.id,at:p.created,title:p.title,text:shorten(p.body||"",72)})
+ for(const [kind,m] of [["回帖",f.conversation],["收到回复",f.received]] as const){
+  if(m?.thread&&m.id)result.push({kind,thread:m.thread,replyId:m.id,peer:m.exchange?m.partner:undefined,
+   at:m.created,title:m.title,text:shorten(m.body,72)})
+ }
+ for(const n of f.news||[])if(n.url)result.push({kind:"鲸评",url:n.url,at:n.created,title:n.title,text:shorten(n.body,72)})
+ for(const o of f.opinions||[])result.push({kind:"今日话题",issue:o.issue,choice:o.choice,at:o.created,
+  title:o.question||"第 "+o.issue+" 期",text:shorten(o.body,72)})
+ return result.sort((a,b)=>a.at-b.at)
+}
+
 type JournalEdition={name:string,lines:string[],at:number,record:ReturnType<typeof composeJournal>}
 export type JournalPage=JournalEdition&{versions?:JournalEdition[]}
 export type JournalIndexItem={date:string,draft:boolean,unread:boolean}
 export type JournalEntry=ReturnType<typeof composeJournal>&{
+ sources:JournalSource[],postcard?:JournalFacts["postcard"]
  writing:{index:JournalIndexItem[],unverifiedAt:number[],auto:boolean,ready:boolean,revision:string,available:boolean,page?:JournalPage,draft?:boolean,earlier?:JournalPage,
           status?:"writing"|"budget"|"invalid"|"unverified"|"failed",yesterday?:boolean}
 }

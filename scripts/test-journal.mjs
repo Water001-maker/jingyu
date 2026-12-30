@@ -10,7 +10,7 @@ function load(name,dependencies={}){
  Function("exports",...Object.keys(dependencies),js)(result,...Object.values(dependencies))
  return result
 }
-const {composeJournal,journalMaterial,diaryLines}=load("journal",{...load("data"),...load("bay-life")})
+const {composeJournal,journalMaterial,diaryLines,journalSources}=load("journal",{...load("data"),...load("bay-life")})
 const date="2026-10-10",at=h=>Date.parse(date+"T"+h+":00+08:00")
 const base={date,start:date,today:date,age:1,voice:"安静",events:{},posts:0,replies:0,chats:0}
 const facts={...base,posts:1,chats:1,voice:"幽默，隐藏名片内容",
@@ -19,6 +19,10 @@ const facts={...base,posts:1,chats:1,voice:"幽默，隐藏名片内容",
  trip:{sea:"齿轮港",at:at("12:03"),souvenir:"航海钟",postcard:true},
  conversation:{title:"豆腐做法",partner:"小鱼",created:at("18:50"),body:"煮汤，给你留一碗。"},
  news:[{title:"新手机",created:at("09:20"),body:"手感怎么样？"},{title:"新滑冰场",created:at("21:00"),body:"我估计要全程扶着护栏。"}]}
+const opinionSource={issue:2,side:"con",body:"还想再试。",created:at("19:00"),choice:"保留惊喜",question:"要拆礼物吗？"}
+assert.deepEqual(journalSources({...base,opinions:[opinionSource]}),[
+ {kind:"今日话题",at:opinionSource.created,issue:2,title:"要拆礼物吗？",text:"还想再试。",choice:"保留惊喜"}
+])
 const material=journalMaterial(facts)
 assert.doesNotMatch(JSON.stringify(material),/隐藏名片|不会出现在|寄信/)
 assert.deepEqual(diaryLines("齿轮港的航海钟，今天最喜欢的声音。",material),["齿轮港的航海钟，今天最喜欢的声音。"])

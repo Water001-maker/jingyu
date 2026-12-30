@@ -34,6 +34,9 @@ async function crop(file:File){
 }
 type LogState={id:string,day:number,limit:number,top:number}
 type Props={initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
+function quoteQuestion(quote?:BayQuote){
+ return !quote?"":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
+}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
 const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
@@ -66,9 +69,10 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  const [personaDraft,setPersonaDraft]=useState<string|null>(null)
  const persona:string=personaDraft??data?.persona??""
  const [quote,setQuote]=useState(initialQuote)
+ const [returnDate,setReturnDate]=useState<{id:string,date:string}>()
  const forum=quote&&"replyId" in quote?quote:undefined
  const letter=quote&&"sea" in quote?quote:undefined
- const suggested=forum?"你和"+forum.peer+"当时聊了什么？":letter?"这趟最难忘的是什么？":""
+ const suggested=quoteQuestion(quote)
  const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(drafts?.[initial]||suggested),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
  const [localId,setLocalId]=useState(""),[replaceKey,setReplaceKey]=useState(false)
@@ -413,7 +417,13 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  </section>
  <small className="private-note"><LockKeyhole size={14}/>足迹仅你可见，点击公开发言可查看原帖或鲸评。</small>
  </>}
- {w&&view===5&&<JournalView key={w.id} configure={()=>change(4)} whale={w} request={api} initialDate={w.id===initial?journalDate:undefined}/>}
+ {w&&view===5&&<JournalView key={w.id} configure={()=>change(4)} whale={w} request={api} initialDate={returnDate?.id===w.id?returnDate.date:w.id===initial?journalDate:undefined}
+  ask={(next,date)=>{
+   setReturnDate({id:w.id,date})
+   if(!question||question===suggested&&!drafts?.[id])setQuestion(quoteQuestion(next))
+   setQuote(next)
+   change(1)
+  }}/>}
  {data&&view===1&&<>
  <small><LockKeyhole size={14}/> 仅你和这只鲸鱼可见。每条消息都由当前模型回答，计入今日 Token 用量。{data.autoRemember?"已开启自动整理，可在「记忆」中管理。":""}</small>
  <ChatSource key={id} whale={id} target={attachmentTarget} busy={busy} open={()=>change(2)}/>

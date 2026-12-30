@@ -1,8 +1,10 @@
 "use client"
 import {whaleSrc} from "./whale-sprite"
 import {useEffect,useState,useRef} from "react"
-import {BookOpen,ChevronLeft,ChevronRight,RefreshCw,LockKeyhole,Waves,Feather,History,RotateCcw} from "lucide-react"
-import {clockOf,dayOf,type Whale} from "./data"
+import {BookOpen,ChevronLeft,ChevronRight,RefreshCw,LockKeyhole,Waves,Feather,History,RotateCcw,Mail} from "lucide-react"
+import {boards,clockOf,dayOf,type Whale} from "./data"
+import {namesOfFinds,type BayQuote} from "./bay-life"
+import {newsPath} from "./news-path"
 import type {JournalEntry,JournalPage} from "./journal"
 
 function nextDate(date:string,delta:number){
@@ -52,14 +54,36 @@ function EditionTools({page,busy,rewrite,save,unverifiedAt}:{page:JournalPage,bu
  </div>
 }
 
+function Discussions({entry,whale,ask,busy}:{entry:JournalEntry,whale:string,ask:Props["ask"],busy:boolean}){
+ const {sources}=entry
+ if(!sources?.length)return null
+ return <details className="journal-sources">
+  <summary>当天的相关讨论 · {sources.length}</summary>
+  {sources.map(item=>{
+   const href="thread" in item?"/post/"+encodeURIComponent(item.thread)+"?live=1"+("replyId" in item?"#reply-"+encodeURIComponent(item.replyId):""):
+    item.kind==="鲸评"?newsPath(item,{author:whale,created:item.at}):"/?daily=1&day="+entry.date+"&issue="+item.issue
+   const quote="replyId" in item&&item.peer?{peer:item.peer,replyId:item.replyId,at:item.at,title:item.title}:undefined
+   return <div key={href} className="journal-source">
+    <div className="edition-actions">
+     <span>{clockOf(item.at)} · {item.kind}{item.kind==="今日话题"?" · 第 "+item.issue+" 期":quote?" · 与"+quote.peer:""}</span>
+     {quote&&<button className="pen-link" disabled={busy} onClick={()=>ask(quote,entry.date)}>问问它</button>}
+    </div>
+    <a href={href} target="_blank" rel="noopener noreferrer">{item.title} ↗</a>
+    <p>{item.kind==="今日话题"&&item.choice&&<b>选了「{item.choice}」 </b>}{item.text}</p>
+   </div>
+  })}
+ </details>
+}
+
 type Props={
+ ask:(quote:BayQuote,date:string)=>void,
  initialDate?:string,whale:Whale,configure:()=>void,
  request:{
   (input:{action:"journalSeen",whale:string,date:string}):Promise<{id:string}>
   (input:object):Promise<JournalEntry>
  }
 }
-export function JournalView({whale,request,initialDate,configure}:Props){
+export function JournalView({whale,request,initialDate,configure,ask}:Props){
  const [date,setDate]=useState<string|undefined>(initialDate),[entry,setEntry]=useState<JournalEntry>()
  const [error,setError]=useState(""),[revision,refresh]=useState(0),[waiting,setWaiting]=useState(true)
  const [action,setAction]=useState(""),[reading,setReading]=useState<"page"|"record"|"earlier">("page")
@@ -100,6 +124,7 @@ export function JournalView({whale,request,initialDate,configure}:Props){
   }catch(e){setFailure(e instanceof Error?e.message:"请稍后再试。")}
   finally{pending.current=false;setAction("")}
  }
+ const postcard=entry?.postcard
  const earlier=reading==="earlier"&&writing?.earlier
  const authored=reading==="record"?null:earlier||page
  const index=writing?.index??[]
@@ -178,8 +203,13 @@ export function JournalView({whale,request,initialDate,configure}:Props){
     </>}
     <div className="diary-stats">
      {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats],["鲸评",entry.news]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
-     {entry.issues?.map(issue=><a key={issue} href={"/?daily=1&day="+entry.date+"&issue="+issue}>查看第 {issue} 期</a>)}
+     {entry.issues?.filter(issue=>!entry.sources?.some(s=>s.kind==="今日话题"&&s.issue===issue)).map(issue=><a key={issue} href={"/?daily=1&day="+entry.date+"&issue="+issue}>查看第 {issue} 期</a>)}
     </div>
+    {postcard&&<div className="journal-trip">
+     <span><Mail size={16}/>{clockOf(postcard.at)} · {boards[postcard.sea]}来信 · {namesOfFinds[postcard.find]}</span>
+     <button className="pen-link" disabled={busy||composing} onClick={()=>ask(postcard,entry.date)}>问问这趟旅行</button>
+    </div>}
+    <Discussions key={entry.date} entry={entry} whale={whale.id} ask={ask} busy={busy||composing}/>
    </div>
    {writing&&<div className="journal-status" role="status">{action==="journalRewrite"?"正在写新稿，原稿会保留…":composing?messages.writing:writing.status?messages[writing.status]:
     !writing.available&&!page?"这天还没有可写的足迹，跳过生成，不消耗 Token。":

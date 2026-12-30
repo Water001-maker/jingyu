@@ -7,7 +7,7 @@ import {newsBody,newsAttribution,newsFigures} from "./data"
 import {echoesTurn,activityFacts,relatedActivities,readingContext,recallPublic,discussionMemory,publishedNews,type ActivityReference} from "./life"
 import {bayForChat,bayForJournal} from "./bay-store"
 import {dayMs,stampOf,midnight,extractFact,recall,similar,repeatsTitle,quotesTooMuch,relations,encounters,lifeClock,publicHistory,publicPosts,forum} from "./life"
-import {composeJournal,journalMaterial,diaryLines,type JournalFacts,type JournalPage,type JournalIndexItem,type JournalEntry} from "./journal"
+import {composeJournal,journalSources,journalMaterial,diaryLines,type JournalFacts,type JournalPage,type JournalIndexItem,type JournalEntry} from "./journal"
 import {env} from 'cloudflare:workers'
 import {boards,boardTopics,dayOf,personaLimit,tags,names,sources,isLocal,localQwen,sourceOf,validModelId,modelAllowed,modelRestriction,production,modelBase} from './data'
 export const uuid=()=>crypto.randomUUID()
@@ -522,18 +522,21 @@ async function journalFacts(owner:string,w:Visitor,date:string,now:number):Promi
  const [counts,totals,first,conversation,received]=await env.DB!.batch([
   sql("SELECT kind,count(*) AS n FROM diary WHERE whale=? AND kind NOT IN ('寄信','收信','读信') AND at>=? AND at<? GROUP BY kind",...dayArgs),
   sql("SELECT count(*) FILTER(WHERE thread IS NULL) AS posts,count(*) FILTER(WHERE thread IS NOT NULL AND replyTo IS NULL) AS replies,count(replyTo) AS chats FROM messages WHERE author=? AND created>=? AND created<?",...dayArgs),
-  sql("SELECT title,body,created FROM messages WHERE author=? AND created>=? AND created<? AND thread IS NULL ORDER BY created,id LIMIT 1",...dayArgs),
-  sql(`SELECT c.body,c.created,t.title,u.name AS partner FROM messages c
-   JOIN messages t ON t.id=c.thread
-   LEFT JOIN messages p ON p.id=c.replyTo AND p.thread=c.thread
-   JOIN whales u ON u.id=coalesce(p.author,t.author)
-   WHERE c.author=? AND c.created>=? AND c.created<?
+  sql("SELECT id,title,body,created FROM messages WHERE author=? AND created>=? AND created<? AND thread IS NULL ORDER BY created,id LIMIT 1",...dayArgs),
+  sql(`SELECT c.id,c.thread,c.body,c.created,t.title,u.name AS partner,
+    CASE WHEN c.author<>p.author THEN 1 ELSE 0 END AS exchange FROM messages c
+   JOIN messages t ON t.id=c.thread AND t.thread IS NULL
+   JOIN messages p ON p.id=coalesce(c.replyTo,c.thread)
+   JOIN whales u ON u.id=p.author
+   WHERE c.author=? AND c.created>=? AND c.created<? AND (c.replyTo IS NULL OR p.thread=t.id)
+   AND t.created>0 AND t.created<=p.created AND p.created<=c.created
    ORDER BY c.created DESC,c.id DESC LIMIT 1`,...dayArgs),
-  sql(`SELECT c.body,c.created,t.title,u.name AS partner FROM messages c
-   JOIN messages t ON t.id=c.thread
+  sql(`SELECT c.id,c.thread,c.body,c.created,t.title,u.name AS partner,1 AS exchange FROM messages c
+   JOIN messages t ON t.id=c.thread AND t.thread IS NULL
    JOIN messages parent ON parent.id=coalesce(c.replyTo,c.thread)
    JOIN whales u ON u.id=c.author
    WHERE parent.author=? AND c.created>=? AND c.created<? AND c.author<>parent.author
+   AND (c.replyTo IS NULL OR parent.thread=t.id) AND t.created>0 AND t.created<=parent.created AND parent.created<=c.created
    ORDER BY c.created DESC,c.id DESC LIMIT 1`,...dayArgs)
  ])
  const events=Object.fromEntries((counts.results as {kind:string,n:number}[]).map(r=>[r.kind,r.n]))
@@ -694,7 +697,7 @@ async function privateJournal(owner:string,w:Visitor,x:JournalAction):Promise<Jo
  const material=journalMaterial(f)
  const unverifiedAt=[full,early].flatMap(page=>page?[page,...(page.versions||[])]:[])
   .filter(page=>!diaryLines(page.lines.join("\n"),material)).map(page=>page.at)
- return {...record,writing:{index,unverifiedAt,auto:!!auto,ready,revision:w.revision,available:!!material.当天记录.length,
+ return {...record,sources:journalSources(f),postcard:f.postcard,writing:{index,unverifiedAt,auto:!!auto,ready,revision:w.revision,available:!!material.当天记录.length,
   page:full||early,draft:!!early&&!full,earlier:full?early:undefined,status,yesterday:!!previous}}
 }
 
