@@ -1,5 +1,5 @@
 import type {NewsExchange} from "./bay-life"
-import {boards,clockOf,dayOf,newsAttribution,newsFigures} from "./data"
+import {boards,boardTopics,clockOf,dayOf,newsAttribution,newsFigures} from "./data"
 
 export const dayMs = 86_400_000
 export const stampOf = (at:number) => dayOf(at)+" "+clockOf(at)
@@ -188,7 +188,7 @@ export async function discussionMemory(rows:Query,whale:{id:string,name:string},
 // picks up renames and removals without retaining a second archive of text.
 export type SharedMoment={
  at:number,priorAt:number,title:string,prior:string,body:string,mine:boolean
-}&({thread:string,replyId:string}|{url:string,author:string})
+}&({thread:string,replyId:string,board:number}|{url:string,author:string})
 export type CircleEntry={
  peer:string,name:string,following:boolean,follower:boolean,mutualSince?:number,
  turns:number,days:number,topics:number,outgoing:number,recentDays:number,regular:boolean,
@@ -196,11 +196,11 @@ export type CircleEntry={
 }
 export type Friendship=CircleEntry&{memories:SharedMoment[]}
 export async function relationshipBook(rows:Query,id:string,now:number,news:NewsExchange[]){
- type Turn={direction:string,peer:string,name:string,thread:string,replyId:string,title:string,prior:string,body:string,priorAt:number,at:number}
+ type Turn={direction:string,peer:string,name:string,thread:string,replyId:string,board:number,title:string,prior:string,body:string,priorAt:number,at:number}
  type Bond={sender:string,recipient:string,at:number,name:string}
  const [forum,bonds]=await Promise.all([
   rows<Turn>(`${interactionIndex}
-   SELECT i.peer,w.name,c.id AS replyId,c.thread,t.title,substr(p.body,1,180) AS prior,
+   SELECT i.peer,w.name,c.id AS replyId,c.thread,t.board,t.title,substr(p.body,1,180) AS prior,
     substr(c.body,1,180) AS body,p.created AS priorAt,c.created AS at,i.direction
    FROM interactions i JOIN whales w ON w.id=i.peer JOIN messages c ON c.id=i.message
    JOIN messages t ON t.id=c.thread AND t.thread IS NULL
@@ -273,7 +273,7 @@ export function sharedHistory(p:Friendship,detail:boolean,question:string,previo
  const moment=narrative?moments.at(-1):undefined
  function excerpt(size:number){
   const quote=(m:SharedMoment)=>({
-   来源:"thread" in m?"论坛":"鲸评",话题:m.title,第一次聊:origin&&narrative&&m===p.first||undefined,
+   来源:"thread" in m?"论坛帖子":"热点评论区",板块:"thread" in m?boardTopics[m.board]:undefined,话题:m.title,第一次聊:origin&&narrative&&m===p.first||undefined,
    上文时间:dated?stampOf(m.priorAt):undefined,上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
    时间:dated?stampOf(m.at):undefined,回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
   })

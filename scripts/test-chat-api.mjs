@@ -565,6 +565,8 @@ try{
  assert.equal(story.对话.length,1)
  assert.equal(story.对话[0].第一次聊,true)
  assert.equal(story.对话[0].话题,"初见海鸥")
+ assert.equal(story.对话[0].来源,"论坛帖子")
+ assert.equal(story.对话[0].板块,"日常闲聊")
  assert.equal(asked.pair.friendQuote.at,old+1000)
  assert.doesNotMatch(prompt,/初次接话|认识的开始|发起|接话者/)
  assert.equal(story.对话[0].上文作者,"新名字海潮")
@@ -599,6 +601,8 @@ try{
  const dated=JSON.parse(calls.at(-1).input.messages[1].content).情境.引用讨论.共同记忆.对话
  assert.equal(dated[0].时间.slice(0,10),data.dayOf(old+1000))
  assert.match(dated.at(-1).回复,/问问续航/)
+ assert.equal(dated.at(-1).来源,"热点评论区")
+ assert.equal(dated.at(-1).板块,undefined)
  await post("talk",{...askFriend,question:"你俩互关了吗？聊过几次？"})
  const stats=JSON.parse(calls.at(-1).input.messages[1].content).情境.引用讨论.共同记忆
  assert.equal(stats.公开回复数,5)
