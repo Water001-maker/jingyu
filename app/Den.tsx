@@ -1,8 +1,9 @@
 "use client"
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
 import {flushSync} from "react-dom"
-import {Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
-import {tags,validModelId,modelBase,modelAllowed,sources,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
+import {MailOpen,Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
+import type {BayQuote} from "./bay-life"
+import {boards,tags,validModelId,modelBase,modelAllowed,sources,personaLimit,voices,isLocal,clockOf,dayOf,type Feed,type Whale} from "./data"
 import {LifeStatus,Notebook,PublicContacts} from "./LifePanels"
 import {JournalView} from "./JournalView"
 import {newsPath} from "./news-path"
@@ -32,11 +33,11 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
+type Props={initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
 const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
-export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,joined}:Props){
+export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,joined,initialQuote,drafts,saveDraft}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -64,7 +65,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  const [name,setName]=useState(""),[face,setFace]=useState(0),[pic,setPic]=useState(""),[voice,setVoice]=useState(""),[bio,setBio]=useState(""),[traits,setTraits]=useState<string[]>([])
  const [personaDraft,setPersonaDraft]=useState<string|null>(null)
  const persona:string=personaDraft??data?.persona??""
- const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(""),[day,setDay]=useState(resume?.day??0)
+ const [quote,setQuote]=useState(initialQuote)
+ const suggested=quote?"这趟最难忘的是什么？":""
+ const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(drafts?.[initial]||suggested),[day,setDay]=useState(resume?.day??0)
  const [baseUrl,setBaseUrl]=useState("")
  const [localId,setLocalId]=useState(""),[replaceKey,setReplaceKey]=useState(false)
  // Chat always follows the last saved connection, never a draft in the API tab.
@@ -82,8 +85,8 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   setModel(a&&!a.restricted&&a.baseUrl?a.model:"")
   if(password.current)password.current.value=""
  }
- function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("");setQuestion("")}
- function switchTo(next:string){version.current++;setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
+ function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("")}
+ function switchTo(next:string){version.current++;setQuote(undefined);setQuestion(drafts?.[next]||"");setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  x=a?.card??x
@@ -157,9 +160,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   try{
    const evidence=await chatEvidence(id,text,attachmentTarget,data.revision)
    if(version.current!==ticket)return
-   const {pair}=await api({action:"talk",whale:id,question:text,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
+   const {pair}=await api({action:"talk",whale:id,question:text,cardAt:quote?.at??null,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
    if(version.current!==ticket)return
    if(evidence)setNote(evidence.notice||(evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
+   saveDraft?.(id,"")
+   if(!pair?.cardAt)setQuote(undefined)
    if(pair)setData({...data,pairs:[...data.pairs,pair].slice(-40)})
   }catch(error){
    if(version.current!==ticket)return
@@ -414,6 +419,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  {!data.pairs.length&&!pending&&<p>还没有对话。和它聊聊你们的第一段回忆吧。</p>}
  {data.pairs.map((a:any,i:number)=><div key={i}>
  <small>{dayOf(a.at)} · {clockOf(a.at)}</small>
+ {a.cardAt&&<small className="bay-cited">引用来信 · {dayOf(a.cardAt)} {clockOf(a.cardAt)}</small>}
  <p className="me">{a.question}</p>
  <p>{a.answer}</p>
  </div>)}
@@ -423,8 +429,13 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  <small role="status">鲸鱼在想…</small>
  </div>}
  </div>
- {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
- <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))run("clear")}}>清空私聊</button>}</div></>}
+ {quote&&<div className="bay-citation">
+   <MailOpen size={18}/>
+   <div><b>{boards[quote.sea]}来信</b><small>{dayOf(quote.at)} · {clockOf(quote.at)} · {data.hasKey?"随消息发送":"请先配置模型"}</small></div>
+   <button type="button" disabled={busy} aria-label="取消引用来信" onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
+ </div>}
+ {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>{setQuestion(e.target.value);saveDraft?.(id,e.target.value)}} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
+ <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))void run("clear").then(ok=>{if(ok)setQuote(undefined)})}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
  <PublicContacts key={"contacts-"+id} people={data.people||[]} memory/>
  <LocalMemory key={id} whale={id} busy={busy} target={attachmentTarget} local={isLocal(data.provider)} />

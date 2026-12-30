@@ -6,7 +6,7 @@ const source = readFileSync(new URL("../app/bay-life.ts", import.meta.url), "utf
 const js = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText
-const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, minute, hour, letter, namesOfFinds } =
+const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, bayMoment, minute, hour, letter, namesOfFinds } =
   await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"))
 const day = 24 * hour,
   morning = Date.parse("2026-01-02T09:00:00+08:00")
@@ -123,3 +123,27 @@ assert(offline.trips < 24 * 121 && offline.log.length <= 60 && offline.visits.le
 assert.equal(new Set(offline.cards.map((c) => c.at)).size, 90)
 assert.equal(new Set(offline.log.map((e) => e.what + e.at)).size, offline.log.length)
 console.log("PASS · night, weather, 30 days online vs offline, bounded 10-year absence and star cap")
+
+for (const gear of [1,4]) {
+  const state=arrive(morning)
+  update(state,"pack",gear)
+  assert.equal(bayMoment(state,"resident",morning).action,"pack")
+  const at=state.next
+  advance(state,"resident",at,[])
+  const middle=at+14*minute
+  const moment=bayMoment(state,"resident",middle)
+  assert.equal(moment.action,gear===1?"camera":"book")
+  assert.notEqual(moment.greeting,moment.again)
+  assert.notEqual(moment.greeting,bayMoment(state,"resident",middle,"安静慢热").greeting)
+  assert.deepEqual(moment,bayMoment(state,"resident",middle))
+  assert(!JSON.stringify(moment).includes(namesOfFinds[state.away.find]))
+  const home=state.away.back
+  advance(state,"resident",home,[])
+  assert.equal(bayMoment(state,"resident",home).action,"return")
+  assert.notEqual(moment.key,bayMoment(state,"resident",home).key)
+  const card=state.cards[0]
+  assert.match(letter(card),gear===1?/终于拍到/:/小鱼念了你装的故事书/)
+  assert(!letter({...card,scene:undefined}).includes("终于拍到"))
+  assert.equal(bayMoment(state,"resident",morning+14*hour).action,"sleep")
+}
+console.log("PASS · contextual touch, personality, deterministic props, linked letters and sleep")

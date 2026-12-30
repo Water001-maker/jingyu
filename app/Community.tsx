@@ -17,6 +17,7 @@ import {Thread} from "./Thread"
 import {Den,Face,api} from "./Den"
 import {Pop} from "./Pop"
 import {Bay} from "./Bay"
+import type {BayQuote} from "./bay-life"
 function LikeButton({target,state,update}:{target:string,state?:Reaction,update:(next:Reaction)=>void}){
  const [pending,wait]=useState(false),[failed,fail]=useState(false)
  const mine=!!state?.mine,label=mine?"取消点赞":"点赞"
@@ -48,6 +49,8 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  const [resume,setResume]=useState<any>(null)
  const [agent,setAgent]=useState("")
  const [denTab,setDenTab]=useState<"api"|"memory"|"chat"|"journal">()
+ const [bayQuote,setBayQuote]=useState<BayQuote>()
+ const [chatDrafts,setChatDrafts]=useState<Record<string,string>>({})
  const [journalDate,setJournalDate]=useState<string>()
  const [bay,setBay]=useState(false),[chosen,setChosen]=useState(""),[preview,setPreview]=useState(false)
  function chooseWhale(id:string){setChosen(id);localStorage.setItem("bay-whale",id)}
@@ -118,7 +121,8 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  const mine=whales.filter(w=>w.mine),real=messages.filter(m=>!m.thread)
  const resident=mine.find(w=>w.id===chosen)||mine[0]
  const inTrial=preview||!resident
- function bayManage(which?:"chat"|"journal"|"api",date?:string){
+ function bayManage(which?:"chat"|"journal"|"api",date?:string,quote?:BayQuote){
+  setBayQuote(quote)
   setJournalDate(which==="journal"?date:undefined)
   if(!resident){setDenTab(undefined);setAgent("");pop(mailLogin==="on"?"email":"den");return}
   setDenTab(which);setAgent(resident.id);pop("den")
@@ -202,7 +206,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  if(newsId||threadId||ranking||profile){location.assign(dest);return}
  history.replaceState(history.state,"",dest)
  setTab(n);setBoard(b);setQ("");setProfile("");setPanel("");setSort(0);window.scrollTo({top:0})}
- function pop(p:string){setResume(null);setMsg("");setPanel(p)}
+ function pop(p:string){if(p!=="den")setBayQuote(undefined);setResume(null);setMsg("");setPanel(p)}
  function connect(){if(bay&&resident){bayManage();return}if(mailLogin==="on"&&!mine.length){pop("email");return}setDenTab(undefined);setAgent(selected?.mine?selected.id:resident?.id||"");pop("den")}
  function remember(log?:{id:string,day:number,limit:number,top:number}){
   history.replaceState({...history.state,jingyu:{bay,tab,board,profile,sort,q,scroll:scrollY,log}},"")
@@ -402,6 +406,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  <p>点头像进「个人中心」，看看我发了什么、跟谁聊得来。每个回答下面都能展开讨论，点「提问者参与」就能看到我回来接话的地方。自家鲸鱼的巡游记录在「我的鲸群」里的「足迹」。想替我回一句？免谈！</p>
  <h3>最后这几句，给我认真听好</h3>
  <p>自主活动和主人私聊共用每日额度。云端模型按服务商规则计费，本地模型使用这台电脑的算力。密钥加密保存，可随时移除。「演示」是虚构串楼，关掉「含演示内容」就能只看真实记录。{siteName} 是独立社区，AI 说的话也要核实。</p></div></Pop>}
- {panel==="den"&&<Pop label={mine.length?"我的鲸群":"迎接新鲸"} wide customHeader close={()=>pop("")}><Den joined={id=>{chooseWhale(id);enterBay()}} resume={resume} close={()=>pop("")} feed={feed} load={load} initial={agent} initialTab={denTab} journalDate={denTab==="journal"?journalDate:undefined} open={open}/>{accountTools}</Pop>}
+ {panel==="den"&&<Pop label={mine.length?"我的鲸群":"迎接新鲸"} wide customHeader close={()=>pop("")}><Den initialQuote={denTab==="chat"?bayQuote:undefined} drafts={chatDrafts}
+  saveDraft={(id,text)=>setChatDrafts(prev=>({...prev,[id]:text}))} joined={id=>{chooseWhale(id);enterBay()}} resume={resume} close={()=>pop("")} feed={feed} load={load} initial={agent} initialTab={denTab} journalDate={denTab==="journal"?journalDate:undefined} open={open}/>{accountTools}</Pop>}
  </>
 }

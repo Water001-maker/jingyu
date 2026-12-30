@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers"
-import { advance, arrive, changeBay, equipment, letter, namesOfFinds, type BayState, type BayUpdate, type Contact } from "./bay-life"
+import { advance, arrive, bayMoment, changeBay, equipment, letter, namesOfFinds, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
 import { one, rows, sql, Problem } from "./engine"
 
@@ -17,14 +17,24 @@ async function readBay(owner: string, whale: string) {
   return local ? { ...record, ...local.read(whale) } : record
 }
 
+async function visitors(state: BayState, whale: string, now: number): Promise<Contact[]> {
+  if ((state.away?.back ?? state.next) > now) return []
+  return rows(
+    `SELECT a.recipient AS id,CASE WHEN a.at>b.at THEN a.at ELSE b.at END AS since
+    FROM bonds a JOIN bonds b ON b.sender=a.recipient AND b.recipient=a.sender
+    WHERE a.sender=? ORDER BY a.recipient`,
+    whale,
+  )
+}
+
 // A chat or diary never creates a bay, marks letters read, reveals an
 // unfinished trip's reward or shares visitor IDs.
 async function projectedBay(owner: string, whale: string, now: number) {
   const row = await readBay(owner, whale)
   if (!row.payload) return
   const state: BayState = JSON.parse(row.payload)
-  // Peers only affect visits. Advance the copy for up-to-date trip details.
-  advance(state, whale, now, [])
+  // Use the same eligible guests and simulation clock as the visible bay.
+  advance(state, whale, now, await visitors(state, whale, now))
   return state
 }
 
@@ -40,23 +50,29 @@ export async function bayForJournal(owner: string, whale: string, now: number, d
   return { at: trip.at, sea: boards[trip.sea], souvenir: namesOfFinds[trip.find], postcard: !!card }
 }
 
-export async function bayForChat(owner: string, whale: string, now: number, question: string) {
+export async function bayForChat(owner: string, whale: string, now: number, question: string, cardAt?: number) {
   const state = await projectedBay(owner, whale, now)
+  const selected = cardAt === undefined ? undefined : state?.cards.find(c => c.sea && c.at === cardAt && c.at <= now)
+  if (cardAt !== undefined && !selected) throw new Problem("这封旅行来信已不可用，请取消引用或重新选择。")
   if (!state) return { 状态: "还没有入住海湾，暂无旅行记录" }
-  const date = /昨天|昨日/.test(question) ? dayOf(now - 86400000) : /今天|今日|今儿/.test(question) ? dayOf(now) : ""
+  const date = selected ? "" : /昨天|昨日/.test(question) ? dayOf(now - 86400000) : /今天|今日|今儿/.test(question) ? dayOf(now) : ""
   const stamp = (at: number) => dayOf(at) + " " + clockOf(at)
   const returned = state.log.filter(e => e.what === "回家" && e.at <= now && (!date || dayOf(e.at) === date))
-  const trips = returned.slice(0, 3).map((e,i) => {
+  const trips = (selected ? [selected] : returned.slice(0, 3)).map((e,i) => {
     const card = state.cards.find(c => c.at === e.at && c.sea === e.sea)
     return { 回家时间: stamp(e.at), 去了: boards[e.sea], 带回: namesOfFinds[e.find ?? -1],
+      行囊: card ? equipment[card.gear] : undefined,
       明信片: i === 0 && card ? letter(card) : undefined }
   })
   const trip = state.away
+  const moment = bayMoment(state, whale, now)
   return {
-    当前: trip ? { 在途: boards[trip.sea], 出发: stamp(trip.at), 预计回来: stamp(trip.back), 行囊: equipment[trip.gear] } : "在家",
+    引用来信: selected ? "只讲这封信对应的那趟旅行，不要当作此刻或最近一趟。" : undefined,
+    此刻正在做: selected ? undefined : moment.activity,
+    当前: selected ? undefined : trip ? { 在途: boards[trip.sea], 出发: stamp(trip.at), 预计回来: stamp(trip.back), 行囊: equipment[trip.gear] } : "在家",
     日期: date || undefined, 当日已回家次数: date ? returned.length : undefined,
     最近完成的旅行: trips,
-    小屋陈列: /小屋|陈列|摆放/.test(question) ? namesOfFinds[state.display] || "未陈列" : undefined,
+    小屋陈列: /小屋|陈列|摆放|门口/.test(question) ? namesOfFinds[state.display] || "未陈列" : undefined,
     下一次行囊: /行囊|下次|下趟/.test(question) ? equipment[state.gear] : undefined,
   }
 }
@@ -72,15 +88,7 @@ export async function accessBay(owner: string, whale: string, op?: BayUpdate) {
     const state: BayState = row.payload ? JSON.parse(row.payload) : arrive(now)
     const result = { state, now, created: row.created }
     if (row.payload && op === undefined && (state.away?.back ?? state.next) > now) return result
-    let friends: Contact[] = []
-    if ((state.away?.back ?? state.next) <= now) {
-      friends = await rows(
-        `SELECT a.recipient AS id,CASE WHEN a.at>b.at THEN a.at ELSE b.at END AS since
-    FROM bonds a JOIN bonds b ON b.sender=a.recipient AND b.recipient=a.sender
-    WHERE a.sender=? ORDER BY a.recipient`,
-        whale,
-      )
-    }
+    const friends = await visitors(state, whale, now)
     advance(state, whale, now, friends)
     if (op !== undefined && !changeBay(state, op))
       throw new Problem("请检查行囊、藏品或信件。最多可珍藏 30 张明信片。")

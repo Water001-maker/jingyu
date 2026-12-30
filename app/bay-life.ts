@@ -21,6 +21,7 @@ export type Trip = {
   weather: number
 }
 export type Card = {
+  scene?: 1
   at: number
   sea: number
   verse: number
@@ -30,6 +31,7 @@ export type Card = {
   seen: boolean
   star: boolean
 }
+export type BayQuote = Pick<Card, "at" | "sea" | "find">
 export type Visit = { id: string; at: number; until: number }
 export type BayState = {
   start: number
@@ -113,7 +115,7 @@ export function advance(s: BayState, id: string, now: number, peers: Contact[]) 
     f.n++
     if (s.display === -1 && s.trips === 1) s.display = find
     if (s.trips === 1 || gear === 1 || gear === 4 || roll(id + "mail" + back, 100) < 65) {
-      s.cards.unshift({ at: back, sea, find, gear, verse, weather, star: false, seen: false })
+      s.cards.unshift({ at: back, sea, find, gear, verse, weather, star: false, seen: false, scene: 1 })
       if (s.cards.length > 90) {
         const last = s.cards.map((c) => !c.star && !!c.sea).lastIndexOf(true)
         if (last > 0) s.cards.splice(last, 1)
@@ -148,6 +150,7 @@ export function changeBay(s: BayState, op: BayUpdate) {
   }
   return true
 }
+const subjects = ["泡泡", "灯塔", "水车", "水母", "火山", "海星"]
 const atSea = [
   ["在追一串汽水泡泡", "想把彩虹藏进贝壳", "跟泡泡一起浮上水面"],
   ["在和灯塔对暗号", "在数礁石上的海鸟", "在听远处的钟声"],
@@ -166,18 +169,28 @@ export function bayStatus(s: BayState, id: string, now: number) {
       "在给相机擦镜头",
       "用望远镜找新岛屿",
       "在偷吃你装的点心",
-      "在给海鸟念故事",
+      "在给小鱼翻故事书",
       "在给朋友挑回礼",
     ]
     const activity =
       elapsed < 10 * minute && gear
         ? preparing[gear]
-        : atSea[sea - 1][(verse + Math.floor(elapsed / (25 * minute))) % 3]
+        : gear === 1 && elapsed < 35 * minute
+          ? "在等" + subjects[sea - 1] + "入镜"
+          : gear === 4 && elapsed < 35 * minute
+            ? "在给小鱼讲故事"
+            : atSea[sea - 1][(verse + Math.floor(elapsed / (25 * minute))) % 3]
     return ["正在旅行", activity]
   }
   if (guest) return ["朋友来访", "和朋友一起看海"]
   const h = bayHour(now)
   if (h < 6 || h >= 22) return ["在家睡觉", "在梦里数星星"]
+  const home = s.log.find(e => e.what === "回家")
+  if (home?.find != null && now - home.at < 25 * minute) {
+    const name = namesOfFinds[home.find]
+    return ["旅行归来", s.display === home.find ? "在门口欣赏" + name : "在擦刚带回的" + name]
+  }
+  if (s.gear && s.next - now <= 15 * minute) return ["准备出门", "在检查行囊里的" + equipment[s.gear]]
   if (weatherAt(id, now) === 2) return ["在家休息", "在听雨滴敲打屋顶"]
   const light =
     h >= 19 ? "在等灯塔亮起来" : h >= 17 ? "在看晚霞飘过小屋" : h === 6 ? "在等第一缕阳光" : "正在小屋前晒太阳"
@@ -236,6 +249,14 @@ const endings = [
 ]
 export function letter(c: Card) {
   if (!c.sea) return "小屋的钥匙藏在贝壳下面了。等我出门，就把一路上的小事写下来，寄回这里给你看。"
+  // Unversioned cards keep the exact wording they had when delivered.
+  if (c.scene === 1 && (c.gear === 1 || c.gear === 4)) {
+    const line = lines[c.sea - 1][c.verse]
+    const story = c.gear === 1
+      ? "我举着你装的相机等了好久，终于拍到了" + subjects[c.sea - 1] + "。" + line
+      : "我给小鱼念了你装的故事书，它们非要我再编一个结尾。" + line + endings[c.sea - 1]
+    return story + "回家的路上还捡到了" + namesOfFinds[c.find] + "，带给你。"
+  }
   return (
     lines[c.sea - 1][c.verse] +
     (c.gear === 4 ? endings[c.sea - 1] : c.gear === 1 ? "用你给的相机留住了这一刻。" : "") +
@@ -243,4 +264,45 @@ export function letter(c: Card) {
     namesOfFinds[c.find] +
     "，放在小屋里等你。"
   )
+}
+
+// The same activity drives the scenery, touch response and private chat.
+// No inference or writes on a tap. A trip never reveals its future souvenir.
+export function bayMoment(s: BayState, id: string, now: number, voice = "") {
+  const [status, activity] = bayStatus(s, id, now)
+  const trip = s.away
+  const quiet = /安静|慢热|内向|害羞|沉稳|腼腆/.test(voice)
+  const start = trip?.at ?? s.next
+  const key = [start, status, activity, s.display, s.gear].join(":")
+  const scene = (action: string, greeting: string, again: string, shy?: string) =>
+    ({ key, status, activity, action, greeting: quiet && shy ? shy : greeting, again })
+  if (status === "在家睡觉") return scene("sleep", "呼……", "Zzz…")
+  if (status === "朋友来访") return scene("visit", "来呀，一起吹海风！", "给你也留了个位置。", "要一起看海吗？")
+  if (trip) {
+    const sea = trip.sea - 1
+    if (trip.gear === 1 && now - trip.at < 35 * minute)
+      return scene("camera", "嘘，等" + subjects[sea] + "入镜！", "拍好了给你看。", "镜头借我再用一会儿。")
+    if (trip.gear === 4 && now - trip.at < 35 * minute)
+      return scene("book", "讲到最精彩的地方啦！", "结尾留着，回家讲给你。", "轻一点，故事还没讲完。")
+    if (now - trip.at < 10 * minute && trip.gear)
+      return scene("pack", "你装的" + equipment[trip.gear] + "带上啦！", "回家再讲给你听。")
+    const lines = [
+      ["泡泡碰到鼻尖啦！", "啵，又破了一颗。"],
+      ["灯塔在跟我打招呼！", "我也朝它眨了眨眼。"],
+      ["听，齿轮咔哒咔哒。", "像不像钟表走路？"],
+      ["小水母亮起来啦！", "我跟着它游一小段。"],
+      ["这里的水暖乎乎的！", "尾巴尖也暖了。"],
+      ["沙滩上有小脚印！", "一路通到椰子树下。"],
+    ][sea]
+    return scene("swim", lines[0], lines[1], "我在这儿，听得见。")
+  }
+  if (status === "旅行归来") {
+    const find = s.log.find(e => e.what === "回家")?.find ?? s.display
+    return scene("return", "快看我的" + namesOfFinds[find] + "！",
+      s.display === find ? "摆在门口，回家就能看见。" : "要把它摆在门口吗？", "给你留了" + namesOfFinds[find] + "。")
+  }
+  if (status === "准备出门") return scene("pack", equipment[s.gear] + "，带好啦！", "我再数一遍行李。")
+  if (activity.includes("雨")) return scene("rain", "听，雨在敲小屋。", "嗒，嗒嗒。")
+  if (s.display >= 0 && roll(key, 2)) return scene("shelf", "门口的" + namesOfFinds[s.display] + "，好看吗？", "刚刚又看了一眼。")
+  return scene("rest", "嘿，要一起看海吗？", "再摸一下就要打呼噜了。", "我往旁边挪一点。")
 }

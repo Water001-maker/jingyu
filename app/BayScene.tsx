@@ -1,6 +1,7 @@
 "use client"
 import { whaleSrc } from "./whale-sprite"
 import { memo, useEffect, useRef } from "react"
+import { BayIcon } from "./BayIcon"
 import { Island } from "./Islands"
 import { bayHour } from "./bay-life"
 
@@ -310,6 +311,8 @@ export const BayScene = memo(function BayScene({
   sea = 0,
   guest,
   guestPicture,
+  gear,
+  souvenir,
   sky,
   weather,
   still = false,
@@ -319,6 +322,8 @@ export const BayScene = memo(function BayScene({
   sea?: number
   guest?: number
   guestPicture?: string
+  gear?: number
+  souvenir?: number
   sky: string
   weather: number
   still?: boolean
@@ -356,6 +361,16 @@ export const BayScene = memo(function BayScene({
         <i />
         <i />
         <i />
+        {!!gear && <span className="bay-held"><BayIcon gear i={gear} /></span>}
+        {souvenir !== undefined && <span className="bay-held"><BayIcon i={souvenir + 6} /></span>}
+        {gear === 4 && <svg className="bay-listeners" viewBox="0 0 32 18" shapeRendering="crispEdges">
+          {[0, 1].map(i => <g key={i} transform={i ? "translate(16 1)" : "translate(1 9)"}>
+            <path fill="#194371" d="M0 1h2v1h2V1h2V0h5v1h2v1h1v4h-2v1H6V6H4V5H2v1H0z"/>
+            <path fill={i ? "#ff907a" : "#ffe272"} d="M1 2h1v1h3V2h2V1h4v1h1v1h1v2h-2v1H7V5H5V4H2v1H1z"/>
+            <path fill="#fffef2" d="M7 1h2v1H7zM9 5h2v1H9z"/>
+            <path fill="#173560" d="M10 3h1v1h-1z"/>
+          </g>)}
+        </svg>}
       </div>
       {guest !== undefined && (
         <div className="bay-swim visiting">

@@ -206,7 +206,7 @@ export async function wrongAddressee(body:string,target:string){
  const named=await one("SELECT name FROM whales WHERE name=? OR (instr(?,name)=1 AND substr(?,length(name)+1,1) IN ('你','您')) ORDER BY length(name) DESC LIMIT 1",greeting??"",first,first)
  return !!named&&named.name!==target
 }
-type ChatTurn={question:string,answer:string,source?:string,reference?:ActivityReference}
+type ChatTurn={question:string,answer:string,source?:string,reference?:ActivityReference,cardAt?:number}
 type ChatContext={我的海湾旅行记录?:Awaited<ReturnType<typeof bayForChat>>,最近私聊?:ChatTurn[],主人说:string,时间:unknown,记忆:string,公开经历?:unknown,公开交集?:unknown,今日足迹?:ReturnType<typeof relatedActivities>["facts"],相关原帖?:unknown}
 function localDialogue(identity:{昵称:string},input:ChatContext){
  const {最近私聊=[],主人说,今日足迹,相关原帖,...facts}=input
@@ -222,7 +222,7 @@ function localDialogue(identity:{昵称:string},input:ChatContext){
   const inventory=/带回|纪念品|藏品/.test(主人说)&&!/明信片|风景|路上|看[见到]|好玩|经历|有趣|发生/.test(主人说)
   const evidence=inventory?{...facts,我的海湾旅行记录:{...trip,
    最近完成的旅行:trip.最近完成的旅行?.map(({去了,带回,回家时间})=>({去了,带回,回家时间}))}}:facts
-  const recap=latest&&trip.当前==="在家"?"上次回家：我去了"+latest.去了+"，带回了"+latest.带回+"。":""
+  const recap=latest&&trip.引用来信?"信里那趟去了"+latest.去了+"，带回了"+latest.带回+"。":latest&&trip.当前==="在家"?"上次回家：我去了"+latest.去了+"，带回了"+latest.带回+"。":""
   turns.push({role:"user",content:"你是海湾里的小鲸鱼。你的名片："+JSON.stringify(identity)+
    "\n仅供核实的个人记录："+JSON.stringify(evidence)+"\n"+recap+"\n主人问："+主人说})
   return turns
@@ -305,7 +305,7 @@ function requestFor(w:Visitor,prompt:string,context:unknown){
  const turns=prompt===newsPrompt?readerTurns(w,(context as ReaderContext).story,(context as ReaderContext).retry):
   dialogue?localDialogue(identity,dialogue):[{role:"user",content:input}]
  const citations=dialogue&&dialogue.今日足迹&&w.provider==="local-ds"&&w.output>=300
- const guide=chatInput?.我的海湾旅行记录?"根据海湾记录用第一人称直接回答。地名和藏品名照原样写。不要复述提问、指令或整段明信片。不要编造别的经历。":
+ const guide=chatInput?.我的海湾旅行记录?"根据海湾记录用第一人称直接回答。引用来信时只谈信里的那次经历，区分当时与此刻。问现在时优先说正在做的事。地名和藏品名照原样写。不要复述提问、指令或整段明信片。不要编造别的经历。":
   chatInput&&!chatInput.今日足迹?"结合上文回答主人最新的问题。":
   citations?"如果涉及个人经历，用 sources 数组引用相关记录中的原文，其余问题可留空数组。":!menu&&prompt===roamPrompt?
    ((context as LocalForum).公开往来?recallGuide:"")+"\n"+briefing():""
@@ -681,10 +681,19 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  // The private bay is a separate fictional world. Only bring a compact,
  // server-derived snapshot into a trip question or its immediate follow-up.
  const travel=/海湾|出游|旅行|旅游|出远门|明信片|纪念品|行囊|藏品|小屋|带回|[游去]了?哪|去了什么地方|回来没|回家了没/
- const recentTrip=!changed.test(question)&&previous.at(-1)?.at>=now-1800000&&travel.test(history.at(-1)?.question||"")
- const tripQuestion=!/论坛|帖子|发帖|新闻|热点|热搜|鲸评|报道/.test(question)&&
-  (travel.test(question)||recentTrip&&/然后呢|好玩吗|看[到见]|收获|什么样|下次|干了什么|那里|那边|什么时候|回来/.test(question))
- const bay=tripQuestion?await bayForChat(owner,id,now,question):undefined
+ const inBayNow=!/当时|那时|那天|昨天|上次|之前|那趟|那会|刚才/.test(question)&&
+  /(?:^|你|现在|此刻|这会儿|眼下|[，, ])正?在(?:干嘛|做什么|干什么|干啥|忙什么|忙啥|做啥)|你现在在哪|你睡了吗|小屋门口/.test(question)
+ const leaving=changed.test(question)||/论坛|帖子|发帖|新闻|热点|热搜|鲸评|报道/.test(question)
+ const prev=history.at(-1)
+ const recent=previous.at(-1)?.at>=now-1800000
+ const continuing=/然后呢|后来呢|接着呢|还有呢|继续讲|好玩吗|看[到见]|收获|什么样|下次|干了什么|那里|那边|什么时候|回来|带回|那次|那趟|这趟|这封信/
+ if(x.cardAt!==undefined&&x.cardAt!==null&&!int(x.cardAt,1,now))fail("请选择有效的旅行来信。")
+ // null explicitly clears the reference. Older clients can omit the field.
+ const inferred=recent&&continuing.test(question)?prev?.cardAt:undefined
+ const cardAt=leaving||inBayNow?undefined:x.cardAt===undefined?inferred:x.cardAt??undefined
+ const tripQuestion=!leaving&&(cardAt!==undefined||inBayNow||travel.test(question)||
+  recent&&!prev?.cardAt&&travel.test(prev?.question||"")&&continuing.test(question))
+ const bay=tripQuestion?await bayForChat(owner,id,now,question,cardAt):undefined
  const casual=!!bay||!dayQuery&&!related.targeted&&!related.topic&&!followup
  const focus=!casual&&(dayQuery||related.targeted||!!prior||!!related.topic)
  // Old automatic summaries are never presented as assistant turns. Their
@@ -701,6 +710,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   focus||casual?null:publicHistory(rows,id,now)
  ])
  const conversation=history.filter((pair,i)=>{
+  if(pair.cardAt!==cardAt)return false
   if(i<since||pair.source==="activity"||focus&&previous[i].at<start)return false
   if(!pair.source&&/今天|今日|今儿/.test(pair.question))return false
   return !history.slice(i+1).some(next=>next.question===pair.question&&similar(next.answer,pair.answer))
@@ -744,7 +754,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   const askedFind=/带回.{0,3}(?:什么|啥|哪)|什么(?:纪念品|藏品)/.test(question)
   const tripMismatch=(text:string)=>!!bay&&(
    /仅供核实的个人记录|我的海湾旅行记录|根据海湾记录用|用第一人称直接回答|地名和藏品名照原样写|主人问[:：]|不要复述提问/.test(text)||
-   trip&&bay.当前==="在家"&&(askedWhere&&!text.includes(trip.去了)||askedFind&&trip.带回&&(
+   trip&&(bay.引用来信||bay.当前==="在家"&&!inBayNow)&&(askedWhere&&!text.includes(trip.去了)||askedFind&&trip.带回&&(
     !text.includes(trip.带回)||bay.最近完成的旅行?.length===1&&(text.match(/带回/g)?.length??0)>1)))
   if(isLocal(w.provider)&&(repeats(answer)||tripMismatch(answer))){
    // One local retry with no stale answer to imitate. Normal quota still applies.
@@ -756,7 +766,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  catch(e){if(e instanceof ModelIssue&&e.kind==="invalid")await pauseConnection(w,e.message);throw e}
  if(!answer)fail("鲸鱼这次没回答，请稍后再试。")
  if(repeats(answer))fail("模型重复了之前的回答，未写入聊天记录。可以换个问法再试。")
- const pair={question,answer,source:"model",provider:w.provider,model:w.model}
+ const pair={question,answer,source:"model",provider:w.provider,model:w.model,...(cardAt!==undefined?{cardAt}:{})}
  const at=now
  const work=[
   sql("INSERT INTO private_chat VALUES(?,?,?,?)",cid,id,at,await seal(JSON.stringify({...pair,reference}),id+":chat:"+cid)),

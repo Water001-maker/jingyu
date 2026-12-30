@@ -328,6 +328,9 @@ try{
  const onWay=await talk(traveller,"今天去哪儿旅行？")
  assert(onWay.payload.includes(island)&&onWay.payload.includes("相机"))
  assert(!onWay.payload.includes(souvenir))
+ const current=await talk(traveller,"你现在在干嘛？")
+ assert(current.payload.includes(bayLife.bayMoment((await post("bay",{whale:traveller})).state,traveller,now).activity))
+ assert(!current.payload.includes(souvenir))
  assert(!JSON.stringify(await post("journal",{whale:traveller})).includes(souvenir))
  now=trip.back+1
  const back=await talk(traveller,"你今天去了哪里，带回了什么？")
@@ -351,6 +354,42 @@ try{
  }finally{delete env.bayStore}
  assert((await post("bay",{whale:traveller})).state.cards.some(c=>c.find===trip.find&&!c.seen))
  console.log("PASS · private trip recall, clock catch-up, unrevealed rewards, owner isolation and topic switch")
+ // A retained card survives eviction from the trip log. Pin by server time,
+ // ignore client-authored claims and never spend tokens for an invalid card.
+ await post("bay",{whale:traveller,update:{kind:"star",value:trip.back,on:true}})
+ const originalTime=now
+ now+=45*86400000
+ const oldState=(await post("bay",{whale:traveller})).state
+ assert(!oldState.log.some(e=>e.at===trip.back))
+ const oldCard=oldState.cards.find(c=>c.at===trip.back)
+ assert(oldCard.star)
+ const priorBay=getBay()
+ const invalidCount=calls.length
+ for(const cardAt of [trip.back+1,"bad",entered.state.start,now+800000,0,[]])
+   await post("talk",{whale:traveller,question:"这封信呢？",cardAt},400)
+ await post("talk",{whale:other,question:"这趟旅行呢？",cardAt:trip.back},400)
+ await post("talk",{whale:reader,question:"这趟旅行呢？",cardAt:trip.back},400)
+ assert.equal(calls.length,invalidCount)
+ const firstTurn=await post("talk",{whale:traveller,question:"最难忘的是什么？",cardAt:trip.back,find:"虚假藏品",sea:"虚假地点"})
+ assert.equal(firstTurn.pair.cardAt,trip.back)
+ const payloadNow=()=>JSON.stringify(calls.at(-1).input)
+ assert(payloadNow().includes(bayLife.letter(oldCard)))
+ assert(payloadNow().includes(island)&&payloadNow().includes("引用来信"))
+ assert.doesNotMatch(payloadNow(),/虚假藏品|虚假地点|此刻正在做/)
+ for(const question of ["后来呢？","然后呢？"]){
+   const next=await post("talk",{whale:traveller,question})
+   assert.equal(next.pair.cardAt,trip.back)
+   assert(payloadNow().includes(bayLife.letter(oldCard)))
+ }
+ assert.deepEqual(getBay(),priorBay)
+ await post("talk",{whale:traveller,question:"换个话题，看看论坛",cardAt:trip.back})
+ assert.doesNotMatch(payloadNow(),/引用来信|我的海湾旅行记录|最难忘的是什么/)
+ await post("talk",{whale:traveller,question:"当时你在做什么？",cardAt:trip.back})
+ assert(payloadNow().includes(bayLife.letter(oldCard)))
+ await post("talk",{whale:traveller,question:"后来呢？",cardAt:null})
+ assert.doesNotMatch(payloadNow(),/引用来信|我的海湾旅行记录/)
+ now=originalTime
+ console.log("PASS · retained letter after 45 days, owner validation, no charge on invalid references, follow-up and cancel")
  const reporter=await join("看报小鲸")
  await configure(reporter)
  const fakeNews=(url,body)=>{

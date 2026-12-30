@@ -32,7 +32,7 @@ import { boards, clockOf, dayOf, demos, type Feed, type Whale } from "./data"
 import {
   advance,
   arrive,
-  bayStatus,
+  bayMoment,
   changeBay,
   equipment,
   hour,
@@ -41,6 +41,7 @@ import {
   namesOfFinds,
   weatherAt,
   weatherNames,
+  type BayQuote,
   type BayResponse,
   type BayUpdate,
   type Card,
@@ -89,7 +90,7 @@ type Props = {
   dark: boolean
   toggleMotion: () => void
   select: (id: string) => void
-  manage: (tab?: "chat" | "journal" | "api", date?: string) => void
+  manage: (tab?: "chat" | "journal" | "api", date?: string, quote?: BayQuote) => void
   goBoard: (n: number) => void
 }
 function Postcard({ card, whale }: { card: Card; whale: Whale }) {
@@ -130,7 +131,7 @@ export function Bay({
     [favorites, filter] = useState(false)
   const [diaryDate, setDiaryDate] = useState<string>()
   const [fromDiary, setFromDiary] = useState(false)
-  const [dialogue, speak] = useState(0)
+  const [dialogue, speak] = useState<{key:string; taps:number}>()
   const [lastLook, setLastLook] = useState<number | null>(null)
   const seenKey = "bay-visit:" + w.id
   const firstLook = useRef(true)
@@ -190,7 +191,7 @@ export function Bay({
   }, [w.id, trial])
   useEffect(() => {
     if (!dialogue) return
-    const t = setTimeout(() => speak(0), 4200)
+    const t = setTimeout(() => speak(undefined), 4200)
     return () => clearTimeout(t)
   }, [dialogue])
   if (!data)
@@ -210,7 +211,9 @@ export function Bay({
   const actual = weatherAt(w.id, now)
   const weather = sky === "night" && actual === 3 ? 0 : actual
   const Weather = sky === "night" && weather === 0 ? Moon : [Sun, CloudSun, CloudRain, Rainbow][weather]
-  const [status, activity] = bayStatus(s, w.id, now)
+  const moment = bayMoment(s, w.id, now, w.voice)
+  const {status, activity, action} = moment
+  const taps = dialogue?.key === moment.key ? dialogue.taps : 0
   const people = trial ? demos : feed.whales
   const guest = atHome && s.visits.find((v) => v.until > now)
   const friend = guest ? people.find((p) => p.id === guest.id) : undefined
@@ -239,6 +242,8 @@ export function Bay({
     .sort((a, b) => b.at - a.at)
   const latest = s.log.find((e) => e.what === "回家" && lastLook && e.at > lastLook)
   const returnFind = discoveries[0]?.i ?? latest?.find
+  const returnTime = discoveries[0]?.at ?? latest?.at
+  const returnCard = s.cards.find(c => c.at === returnTime && c.find === returnFind && c.sea)
   const found = boards.slice(1).map((_, i) => s.finds.slice(i * 3, i * 3 + 3).filter((f) => f.n).length)
   const shelf = s.finds
     .map((f, i) => ({ ...f, i }))
@@ -246,13 +251,8 @@ export function Bay({
     .sort((a, b) => b.at - a.at)
     .map((f) => f.i)
   if (s.display >= 0) shelf.unshift(...shelf.splice(shelf.indexOf(s.display), 1))
-  const messages = [
-    status === "在家睡觉" ? "呼……明天见。" : away ? "海风把你的声音送来啦！" : "给你留了个靠海的位置。",
-    "嘘，听听浪花在说什么。",
-    away ? "等我回家，给你看一样好东西。" : "小屋的钥匙还在贝壳下面。",
-    s.gear ? "下一趟，我会带上" + equipment[s.gear] + "。" : "我想去看看没去过的岛。",
-  ]
   function open(i: number) {
+    speak(undefined)
     if (i === 4) setDiaryDate(undefined)
     show(i)
     setSelected(0)
@@ -271,7 +271,7 @@ export function Bay({
     copy.now = next + 1
     advance(copy.state, w.id, copy.now, demoPeers)
     setData(copy)
-    speak(0)
+    speak(undefined)
   }
   function logRow(e: (typeof s.log)[number]) {
     const where = boards[e.sea]
@@ -355,12 +355,14 @@ export function Bay({
         </div>
       )}
       <div className="bay-stage">
-        <div className="bay-landscape" data-sky={sky}>
+        <div className="bay-landscape" data-sky={sky} data-action={action} data-tapped={taps > 0}>
           <BayScene
             sea={sea}
             weather={weather}
             face={w.face}
             picture={w.picture}
+            gear={["book", "camera", "pack"].includes(action) ? (away?.gear ?? s.gear) : undefined}
+            souvenir={action === "return" ? s.log.find(e => e.what === "回家")?.find : undefined}
             guest={friend?.face}
             guestPicture={friend?.picture}
             sky={sky}
@@ -386,10 +388,10 @@ export function Bay({
           <button
             className="bay-touch"
             aria-label={"和" + w.name + "打招呼"}
-            onClick={() => speak((n) => (n % messages.length) + 1)}
+            onClick={() => speak({key:moment.key, taps:taps+1})}
           />
           <div className="bay-bubble" aria-live="polite">
-            {dialogue ? messages[dialogue - 1] : note}
+            {taps ? (taps === 1 ? moment.greeting : moment.again) : note}
           </div>
           <button className="bay-pause" aria-label={paused ? "播放海景" : "暂停海景"} onClick={toggleMotion}>
             {paused ? <Play size={15} /> : <Pause size={15} />}
@@ -431,7 +433,7 @@ export function Bay({
       </div>
       <div className="bay-bottom">
         {returnFind !== undefined && (
-          <button className="bay-slip bay-return" onClick={() => open(3)}>
+          <div className="bay-slip bay-return">
             <BayIcon i={returnFind + 6} size={32} />
             <span>
               <b>{trial ? "旅行归来" : "你离开后"}</b>　{w.name}去了一趟{boards[Math.floor(returnFind / 3) + 1]}，
@@ -439,9 +441,11 @@ export function Bay({
               {namesOfFinds[returnFind]}
               {discoveries.length > 1 ? "，一共发现了 " + discoveries.length + " 种新藏品" : ""}。
             </span>
-            <small>去图鉴看看</small>
-            <ChevronRight size={16} />
-          </button>
+            <div className="bay-return-links">
+              {returnCard && <button onClick={()=>read(returnCard)}><MailOpen size={15}/>读这封信</button>}
+              <button onClick={()=>open(3)}>看图鉴<ChevronRight size={15}/></button>
+            </div>
+          </div>
         )}
         {highlight && thread && (
           <a
@@ -514,7 +518,7 @@ export function Bay({
             onClick={() => {
               setData(demoStart())
               setLastLook(null)
-              speak(0)
+              speak(undefined)
               setError("")
             }}
           >
@@ -551,6 +555,14 @@ export function Bay({
                     </button>
                   </div>
                   <Postcard card={card} whale={w} />
+                  {!trial && card.sea > 0 && (
+                    <button className="primary bay-ask" disabled={busy} onClick={()=>{
+                      show(-1)
+                      manage("chat",undefined,{at:card.at,sea:card.sea,find:card.find})
+                    }}>
+                      <MessageCircle size={17}/>问问这趟旅行
+                    </button>
+                  )}
                   {card.find >= 0 && (
                     <button
                       className="bay-list"
