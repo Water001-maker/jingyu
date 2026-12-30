@@ -1,4 +1,6 @@
 import AppKit
+import CoreML
+import OSLog
 import ScreenCaptureKit
 import Vision
 
@@ -106,19 +108,68 @@ enum ScreenTopic: String, CaseIterable, Sendable {
     case .task: "完成一件也值得庆祝，送你一颗星！"
     }
   }
-  static func recognize(_ image: CGImage) -> Self? {
-    autoreleasepool {
-      let request = VNRecognizeTextRequest()
-      request.recognitionLevel = .accurate
-      request.usesLanguageCorrection = false
-      request.recognitionLanguages = ["zh-Hans", "en-US"]
-      do { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) } catch {
-        return nil
+  enum RecognitionError: Error { case unavailable }
+
+  // The screen grab can be backed by a wide-gamut IOSurface. Give Vision
+  // an opaque, ordinary sRGB bitmap for a CPU retry, without writing a file.
+  static func bitmap(_ image: CGImage) throws -> CGImage {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let context = CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { throw RecognitionError.unavailable }
+    let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(rect)
+    context.draw(image, in: rect)
+    guard let copy = context.makeImage() else { throw RecognitionError.unavailable }
+    return copy
+  }
+  static func readText(_ image: CGImage, cpu: Bool, fast: Bool = false) throws -> String {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = fast ? .fast : .accurate
+    request.usesLanguageCorrection = false
+    request.recognitionLanguages = fast ? ["en-US"] : ["zh-Hans", "en-US"]
+    if cpu {
+      if #available(macOS 14, *) {
+        for (stage, devices) in try request.supportedComputeStageDevices {
+          for device in devices {
+            if case .cpu = device {
+              request.setComputeDevice(device, for: stage)
+              break
+            }
+          }
+        }
+      } else {
+        request.usesCPUOnly = true
       }
-      let lines = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-      let text = lines.joined(separator: "\n")
-      guard !privateText(text) else { return nil }
-      if let topic = classify(text) { return topic }
+    }
+    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+      ?? ""
+  }
+  static func recognize(_ image: CGImage, cpuOnly: Bool = false) throws -> Self? {
+    try autoreleasepool {
+      let log = Logger(subsystem: "fun.deepocean.jingyu.pet", category: "conversation")
+      let first = cpuOnly ? nil : try? readText(image, cpu: false)
+      if let first, privateText(first) { return nil }
+      if let first, let match = classify(first) { return match }
+      if first?.isEmpty != false {
+        log.notice("Retrying local recognition on CPU")
+        do {
+          let retry = try readText(bitmap(image), cpu: true)
+          if privateText(retry) { return nil }
+          if let match = classify(retry) { return match }
+        } catch {
+          // Accurate OCR may fail to initialize on both the default device
+          // and the CPU. Only use a recognized, filtered topic on this path.
+          log.notice("Using fast local recognition")
+          guard let fallback = try? readText(image, cpu: true, fast: true),
+            !fallback.isEmpty
+          else { throw RecognitionError.unavailable }
+          return classify(fallback)
+        }
+      }
       let visual = VNClassifyImageRequest()
       try? VNImageRequestHandler(cgImage: image, options: [:]).perform([visual])
       let foods: Set<String> = [
@@ -205,7 +256,8 @@ final class ScreenTalk {
     let image = try await SCScreenshotManager.captureImage(
       contentFilter: SCContentFilter(desktopIndependentWindow: win), configuration: config)
     guard !Task.isCancelled, permitted() else { return nil }
-    let topic = await Task.detached(priority: .utility) { ScreenTopic.recognize(image) }.value
+    let topic = try await Task.detached(priority: .utility) { try ScreenTopic.recognize(image) }
+      .value
     return topic.map { (id, $0) }
   }
 }
@@ -362,9 +414,16 @@ extension App {
               })
             guard !Task.isCancelled else { return }
             self?.talk.screenStatus = result == nil ? "未匹配或已跳过" : "已识别场景"
+            self?.chat.log.notice("Local inspection finished, matched: \(result != nil)")
+          } catch is ScreenTopic.RecognitionError {
+            guard !Task.isCancelled else { return }
+            self?.talk.screenStatus = "本机识别失败，将自动重试"
+            self?.chat.log.error("Local OCR failed")
+            result = nil
           } catch {
             guard !Task.isCancelled else { return }
             self?.talk.screenStatus = "截图失败，请检查授权"
+            self?.chat.log.error("Window capture failed")
             result = nil
           }
           guard !Task.isCancelled, let self else { return }

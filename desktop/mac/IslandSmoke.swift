@@ -97,7 +97,13 @@
         withAttributes: [.font: NSFont.systemFont(ofSize: 38), .foregroundColor: NSColor.black])
       test.unlockFocus()
       let frame = test.cgImage(forProposedRect: nil, context: nil, hints: nil)!
-      precondition(ScreenTopic.recognize(frame) == .design)
+      precondition((try? ScreenTopic.recognize(frame)) == .design)
+      precondition((try? ScreenTopic.recognize(frame, cpuOnly: true)) == .design)
+      for _ in 0..<3 {
+        let fast = try? ScreenTopic.readText(frame, cpu: true, fast: true)
+        precondition(fast.flatMap(ScreenTopic.classify) == .design)
+      }
+      print("PASS · repeated CPU and fast local OCR, synthetic design window")
       // Trigger the same scheduler as an ordinary desktop timer, with no user input.
       // The invisible test panel is never made interactive.
       talk.setEnabled(false)
