@@ -25,6 +25,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let site = URL(string: "https://101.37.15.189")!
   #endif
   let state = Companion()
+  let talk = ScreenTalk()
   let stage = ArcadeView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
   var displayedStatus = ""
   private var displayLayout: [CGRect] = []
@@ -33,6 +34,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let layout = NSScreen.screens.map { $0.visibleFrame }
     guard displayLayout != layout else { return }
     displayLayout = layout
+    hideDeck()
     stopSwim(restore: true)
     endBall()
   }
@@ -41,6 +43,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let arcadeButton = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 112, height: 42),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let deck = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 378, height: 490),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let arena = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
@@ -103,6 +108,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
     state.chooseGame = { [weak self] in self?.chooseGame() }
+    state.later = { [weak self] in self?.snoozeTalk() }
+    prepareDeck()
     arena.contentView = stage
     arena.ignoresMouseEvents = true
     for control in [arcadeBar, arcadeButton] {
@@ -125,7 +132,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     ballPanel.ignoresMouseEvents = true
     ballPanel.contentView = ballView
     ballView.setAccessibilityElement(true)
-    ballView.setAccessibilityLabel("沙滩球，移动鼠标让鲸鱼游到球下方")
+    ballView.setAccessibilityLabel("沙滩球，移动鼠标到球下方")
     updateDisplays()
     NotificationCenter.default.addObserver(
       self, selector: #selector(updateDisplays),
@@ -216,6 +223,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     let mouse = NSEvent.mouseLocation
     if dragOrigin == nil {
+      hideDeck()
       if returnTask != nil {
         returnTask?.cancel()
         returnTask = nil
@@ -244,12 +252,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     if state.playing {
       item(state.arcade ? "结束游戏" : "收起沙滩球", #selector(closeBall))
     }
+    if !state.playing {
+      item("化形与游戏…", #selector(showDeck))
+    }
     addGames(to: menu)
+    addTalkMenu(menu)
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
     if !state.playing { item(anchored ? "恢复自由游动" : "固定在这里", #selector(toggleRoaming)) }
     item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
-    item(panel.isVisible ? "暂时隐藏" : "显示鲸鱼", #selector(toggle))
+    item(panel.isVisible ? "暂时隐藏" : "显示伙伴", #selector(toggle))
     item("退出鲸语桌宠", #selector(quit))
   }
   @objc func quit() {
@@ -258,8 +270,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     NSApp.terminate(nil)
   }
   @objc func toggle() {
+    hideDeck()
     endBall()
     if panel.isVisible {
+      state.endComment()
       state.finishInvitation()
       stopSwim(restore: true)
       panel.orderOut(nil)
@@ -269,8 +283,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
   }
   @objc func checkIn() {
+    hideDeck()
     endBall()
     stopSwim(restore: true)
+    state.endComment()
     state.finishInvitation()
     panel.orderFrontRegardless()
     state.line = ""
@@ -283,6 +299,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.quiet.toggle()
   }
   @objc func openBay() {
+    hideDeck()
     endBall()
     if web.url != bayURL || !window.isVisible || signingOut { web.load(URLRequest(url: bayURL)) }
     window.makeKeyAndOrderFront(nil)

@@ -1,0 +1,206 @@
+import SwiftUI
+
+enum PetForm: String, CaseIterable {
+  case whale, cat, dog, sailor
+  var name: String {
+    switch self {
+    case .whale: "小鱼"
+    case .cat: "小猫"
+    case .dog: "小狗"
+    case .sailor: "小人"
+    }
+  }
+  static var saved: PetForm {
+    PetForm(rawValue: UserDefaults.standard.string(forKey: "desktopForm") ?? "") ?? .whale
+  }
+
+  private struct Frame: Hashable {
+    let form: PetForm
+    let step: Int
+    let blink, wag: Bool
+  }
+  @MainActor private static var frames: [Frame: NSImage] = [:]
+  // A shared 28 x 24 pixel grid keeps foot placement and the catch hitbox stable.
+  @MainActor func portrait(step: Int = 0, blink: Bool = false, wag: Bool = false) -> NSImage {
+    let key = Frame(form: self, step: step, blink: blink, wag: wag)
+    if let frame = Self.frames[key] { return frame }
+    var grid = Array(repeating: Array(repeating: Character("."), count: 28), count: 24)
+    func paint(_ x: Int, _ y: Int, _ rows: [String]) {
+      for (j, row) in rows.enumerated() {
+        for (i, pixel) in row.enumerated() where pixel != "." {
+          grid[y + j][x + i] = pixel
+        }
+      }
+    }
+    let eye = blink ? "dd" : "nW"
+    let glint = blink ? (self == .sailor ? "pp" : "ww") : "nn"
+    if self == .sailor {
+      paint(
+        8, 19,
+        [
+          "nnbbbbbbnn", "nbbbnnbbbn", "nwwn..nwwn", "nmmn..nmmn", "nnnn..nnnn",
+        ])
+      if step != 0 {
+        paint(step == 1 ? 5 : 15, 21, [".nnnn.", "nwwwwn", "nnnnnn"])
+      }
+      paint(
+        5, 13,
+        [
+          "....nnnnnnnn....",
+          "...nwwrrrrwwnn..",
+          "..nccwtggtwccn..",
+          ".nccnwwrrwwnccn.",
+          ".nppnbbwwbbnppn.",
+          ".nddnwwwwwwnddn.",
+          "..nnnbbbbbbnnnn.",
+          "....nnnnnnnn....",
+        ])
+      paint(
+        3, 0,
+        [
+          ".......nnnnnnnn.....",
+          "....nnnwwwwwwwwnn...",
+          "...nwwwwwwiiiiiiin..",
+          "..nwwwwwwwwnnnwwin..",
+          "..nbbbbbbbngygnbbn..",
+          ".nnnnnnnnnnnynnnnn..",
+          "nttttttttttbbbbbdnn.",
+          ".nnnnnnnnnnnnnddddn.",
+          "..ndddppdppppnddddn.",
+          "..ndppppppppppndddn.",
+          "..np\(eye)ppppp\(eye)ppdnppn",
+          "..np\(glint)ppppp\(glint)ppddpdn",
+          "..nprrppppppprrpndn.",
+          "...nppppmmpppppdnn..",
+          "....nndppppppdnn....",
+          "......nnnnnnnn......",
+        ])
+    } else {
+      let cat = self == .cat
+      paint(
+        19, wag ? 9 : 11,
+        cat
+          ? [
+            "....nnn.", "...nwwwn", "...nwiwn", "....nyn.", "....non.", "...noyn.", "..nyyn..",
+            "nnoyn...", "nyyn....", "nnn.....",
+          ]
+          : [
+            "..nnnn..", ".nwwwwn.", "nwwiiwwn", "niinnnwn", ".nn.nyyn", "...nyyon", "nnnyyon.",
+            "nyyyon..", "nnnnn...",
+          ])
+      paint(
+        7, 13,
+        [
+          "...nnnnnnnnn....",
+          "..nyyyyyyyyonn..",
+          ".nwwwwyyyyyyyon.",
+          "nwwwwwwyyoyoyyon",
+          "nwwwwwiyyoyoyyon",
+          "nwwwwwiyyyyyyoon",
+          "nwwwwiiyyyyoooon",
+          "nnwiinnonnwiionn",
+          ".nwwn.nnn.nwwn..",
+          ".nwwn.....nwwn..",
+          ".nnnn.....nnnn..",
+        ])
+      if step == 1 { paint(5, 21, [".nnnn...nnnnn...", "nwwwwn.nwwwwn...", "nnnnnn.nnnnnn..."]) }
+      if step == 2 {
+        paint(9, 21, [".nnnn......nnnn..", "nwwwwn....nwwwwn.", "nnnnnn....nnnnnn."])
+      }
+      paint(
+        6, 14,
+        [".nnnnnnnnnnnn.", "ntcttttttttttn", ".nnnnggnttnttn", "....nyynnn.nn.", ".....nn......."])
+      paint(
+        1, 2,
+        cat
+          ? [
+            "...nnn.........nnn..",
+            "..nyyyn.......nyyyn.",
+            "..nyryynnnnnnnyrryn.",
+            "..nysryyyoyoyyrrsyn.",
+            "..nyyyyoyoyoyoyyyyn.",
+            ".nyyyyyyyyyyyyyyyyon",
+            ".nyyyyyyywwyyyyyyyon",
+            ".nyyywwwwwwwwyyyyyon",
+            ".nyw\(eye)wwwwww\(eye)wwyoon",
+            "nwwi\(glint)wwwwww\(glint)wiwwwn",
+            "nnwsswwwrrwwwwsswwnn",
+            "nwwwwwmwwmwwmwwwwwwn",
+            ".nnwwwwmmwmmwwwwinn.",
+            "...nniiiwwwwiiinn...",
+            ".....nnnnnnnnnn.....",
+          ]
+          : [
+            "......nnnnnnn.......",
+            "...nnnyyyyyyynnn....",
+            "..nmmoyyywwyyyommn..",
+            ".nmmoyyywwwyyyoommn.",
+            "nmmoyyyywwwyyyyoommn",
+            "nmmyyyywwwwyyyyyommn",
+            "nmmyyyyywwwyyyyyommn",
+            "nmny\(eye)yywwww\(eye)yyynmn",
+            "nnny\(glint)ywwwwww\(glint)yyynn",
+            ".nysswwwnnnnwwwssyn.",
+            ".nwwwwwwnnnwwwwwwwn.",
+            ".nwwwwmnwwnmwwwwwwn.",
+            "..nwwwwnnnnwwwwwin..",
+            "...nniiiirrriiinn...",
+            ".....nnnnrrnnnn.....",
+          ])
+    }
+    let tile = TileCache.get(grid.map { String($0) })
+    let frame = NSImage(
+      cgImage: TileCache.expanded(tile), size: CGSize(width: tile.width, height: tile.height))
+    Self.frames[key] = frame
+    return frame
+  }
+}
+
+struct WalkingFriend: View {
+  @ObservedObject var motor: SwimMotor
+  let form: PetForm
+  let reduced: Bool
+  let running: Bool
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1 / 10, paused: reduced)) { timeline in
+      let pose = motor.pose
+      let t = reduced ? 0 : timeline.date.timeIntervalSinceReferenceDate
+      let walking = !reduced && (running || pose.effort > 0.08)
+      let step = walking ? [1, 0, 2, 0][Int(t * 9) % 4] : 0
+      let blink = Int(t * 10) % 43 == 42
+      let image = form.portrait(step: step, blink: blink, wag: Int(t * 3) % 2 == 1)
+      Image(nsImage: image).resizable().interpolation(.none)
+        .frame(width: 105, height: 90)
+        .scaleEffect(x: pose.right ? -1 : 1, y: 1)
+        .rotationEffect(.degrees(reduced ? 0 : pose.pitch * (pose.right ? -0.38 : 0.38)))
+        .offset(y: step == 0 ? 0 : -3)
+    }.allowsHitTesting(false)
+  }
+}
+
+struct ChangeStars: View {
+  let start: Date
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1 / 30)) { clock in
+      Canvas { context, size in
+        let t = min(1, max(0, clock.date.timeIntervalSince(start) / 0.64))
+        context.opacity = 1 - t * t
+        for i in 0..<11 {
+          let angle = Double(i) * 2.4
+          let x = (size.width / 2 + cos(angle) * (27 + 61 * t)).rounded()
+          let y = (size.height / 2 + sin(angle) * (21 + 38 * t) - 10 * t).rounded()
+          let color: Color = i % 2 == 0 ? .yellow : .seafoam
+          for d in [2.0, 0.0] {
+            let style: GraphicsContext.Shading = .color(d == 0 ? color : .deepSea)
+            context.fill(
+              Path(CGRect(x: x - 6 - d / 2, y: y - 1 - d / 2, width: 12 + d, height: 2 + d)),
+              with: style)
+            context.fill(
+              Path(CGRect(x: x - 1 - d / 2, y: y - 6 - d / 2, width: 2 + d, height: 12 + d)),
+              with: style)
+          }
+        }
+      }
+    }.frame(width: 200, height: 147).allowsHitTesting(false)
+  }
+}

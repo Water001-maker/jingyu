@@ -48,7 +48,8 @@ struct RoamRoute {
 
 extension App {
   var mayRoam: Bool {
-    !anchored && !state.playing && !state.quiet && !state.expanded && !state.moving
+    !anchored && !deck.isVisible && !state.playing && !state.quiet && !state.expanded
+      && !state.moving
       && state.resident?.asleep != true && !state.connecting && !window.isVisible
       && returnTask == nil && !menuOpen && !NSWorkspace.shared.isVoiceOverEnabled
       && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

@@ -10,11 +10,33 @@ private func color(_ rgb: Int, _ a: CGFloat = 1) -> NSColor {
     blue: CGFloat(rgb & 255) / 255, alpha: a)
 }
 // Each pixel tile is decoded once, including during continuous aiming.
-@MainActor private enum TileCache {
+@MainActor enum TileCache {
   static var tiles: [[String]: CGImage] = [:]
+  static func expanded(_ tile: CGImage) -> CGImage {
+    let w = tile.width * 8
+    let h = tile.height * 8
+    guard
+      let c = CGContext(
+        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return tile }
+    c.interpolationQuality = .none
+    c.draw(tile, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return c.makeImage() ?? tile
+  }
+  private static var icons: [[String]: CGImage] = [:]
+  static func icon(_ rows: [String]) -> CGImage {
+    if let icon = icons[rows] { return icon }
+    let image = expanded(get(rows))
+    icons[rows] = image
+    return image
+  }
   static func get(_ rows: [String]) -> CGImage {
     if let image = tiles[rows] { return image }
     let palette: [Character: Int] = [
+      "d": 0x513744, "W": 0xffffff, "r": 0xed5363, "s": 0xff9796, "p": 0xffd6aa, "l": 0x9b77ef,
+      "a": 0x5c478f,
       "n": 0x143454, "w": 0xffffff, "i": 0xe1ffff, "c": 0x7be6f4, "t": 0x28bbbc, "b": 0x2889ad,
       "o": 0xdf783a, "y": 0xffb447, "g": 0xffed82, "m": 0x89433a, "v": 0xb35432,
     ]
@@ -42,7 +64,7 @@ private func color(_ rgb: Int, _ a: CGFloat = 1) -> NSColor {
 }
 @MainActor
 extension NSView {
-  fileprivate func box(
+  func box(
     _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ rgb: Int, _ a: CGFloat = 1,
     _ r: CGFloat = 0
   ) {
@@ -50,11 +72,11 @@ extension NSView {
     let rect = NSRect(x: x, y: y, width: w, height: h)
     if r > 0 { NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill() } else { rect.fill() }
   }
-  fileprivate func disk(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rgb: Int, _ a: CGFloat = 1) {
+  func disk(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ rgb: Int, _ a: CGFloat = 1) {
     color(rgb, a).setFill()
     NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2)).fill()
   }
-  fileprivate func line(_ p: CGPoint, _ q: CGPoint, _ width: CGFloat, _ rgb: Int) {
+  func line(_ p: CGPoint, _ q: CGPoint, _ width: CGFloat, _ rgb: Int) {
     let path = NSBezierPath()
     path.move(to: p)
     path.line(to: q)
@@ -63,7 +85,7 @@ extension NSView {
     color(rgb).setStroke()
     path.stroke()
   }
-  fileprivate func label(
+  func label(
     _ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ rgb: Int = ice
   ) {
     let font = NSFont.systemFont(ofSize: size, weight: .bold)
@@ -71,11 +93,11 @@ extension NSView {
     let s = text.size(withAttributes: attr)
     text.draw(at: CGPoint(x: x - s.width / 2, y: y - s.height / 2), withAttributes: attr)
   }
-  fileprivate func spark(_ x: CGFloat, _ y: CGFloat, _ s: CGFloat, _ rgb: Int) {
+  func spark(_ x: CGFloat, _ y: CGFloat, _ s: CGFloat, _ rgb: Int) {
     box(x - s, y - 1, s * 2, 2, rgb)
     box(x - 1, y - s, 2, s * 2, rgb)
   }
-  fileprivate func sprite(_ rows: [String], _ x: CGFloat, _ top: CGFloat, pixel: CGFloat = 2) {
+  func sprite(_ rows: [String], _ x: CGFloat, _ top: CGFloat, pixel: CGFloat = 2) {
     guard let c = NSGraphicsContext.current?.cgContext else { return }
     let image = TileCache.get(rows)
     c.saveGState()
@@ -90,11 +112,11 @@ extension NSView {
   func drawControl(_ stage: ArcadeView, bar: Bool, hover: CGFloat) {
     NSGraphicsContext.current?.cgContext.clear(bounds)
     if bar {
-      box(1, 1, 522, 42, 0x17324c, 0.99, 21)
-      box(2, 2, 520, 40, 0xe6f7fc, 1, 20)
-      box(4, 4, 516, 36, 0xf8fdff, 1, 18)
-      box(6, 6, 116, 32, hover >= 0 && hover < 125 ? 0x117d85 : 0x134460, 1, 16)
-      label(stage.kind.rawValue + "   ▾", 64, 22, 14)
+      box(1, 1, 522, 42, ink, 1, 15)
+      box(2, 3, 520, 39, 0xcbded9, 1, 14)
+      box(3, 5, 518, 36, 0xfffbf0, 1, 13)
+      box(6, 7, 116, 32, hover >= 0 && hover < 125 ? 0x117d85 : 0x14334b, 1, 11)
+      label(stage.title + "   ▾", 64, 23, 14, 0xb4ffe5)
       if stage.kind == .sling && !stage.paused && !stage.finished {
         let round = stage.sling
         label("第 \(round.level) 关", 154, 22, 13, ink)
@@ -102,37 +124,58 @@ extension NSView {
         sprite(
           ["...o...", "..ogo..", "ooygyoo", ".ygggy.", "..ygy..", ".yy.yy.", ".o...o."], 197, 29)
         label("\(round.saved)/\(round.towers.count)", 232, 22, 13, ink)
-        sprite(
-          ["...nnnn..", "n.ncttcn.", "nncnttttn", "nntcttttn", "n.nwwwwn.", "...nnnn.."], 253, 28)
+        sprite(DeckTiles.bow, 254, 31, pixel: 1.35)
         label("×\(round.shots)", 284, 22, 13, ink)
       } else {
-        label(stage.status, 215, 22, 13, ink)
+        if stage.kind != .sling {
+          let icon: [String]
+          switch stage.kind {
+          case .rain: icon = BeachTiles.star
+          case .shells: icon = BeachTiles.shell
+          case .run: icon = BeachTiles.crab
+          case .baseball: icon = DeckTiles.ball
+          case .dive: icon = DeckTiles.coral
+          case .sling: icon = DeckTiles.bow
+          }
+          let scale = 24 / CGFloat(icon[0].count)
+          sprite(icon, 137, 23 + CGFloat(icon.count) * scale / 2, pixel: scale)
+        }
+        label(stage.status, stage.kind == .sling ? 215 : 254, 23, 13, ink)
       }
       for (a, z) in [(305, 368), (368, 428), (428, 484), (484, 524)] {
         if a == 305 && stage.kind != .sling { continue }
         if hover >= CGFloat(a) && hover < CGFloat(z) && a != 484 {
-          box(CGFloat(a + 2), 7, CGFloat(z - a - 4), 30, 0xdaeff6, 1, 11)
+          box(CGFloat(a + 2), 7, CGFloat(z - a - 4), 30, 0xb9f0df, 1, 10)
         }
       }
       if stage.kind == .sling { label("换一关", 337, 22, 13, 0x057676) }
       label("重试", 398, 22, 13, ink)
       label(stage.paused ? "继续" : "暂停", 456, 22, 13, stage.finished ? 0x8097a5 : ink)
-      disk(502, 22, 13, hover >= 484 ? 0xffc9b9 : 0xdcecf4)
+      disk(502, 22, 13, hover >= 484 ? 0xffa994 : 0xffdfd4)
       label("×", 502, 23, 18, ink)
     } else if let action = stage.action {
-      if action.isEmpty {
+      if stage.picking {
+        let w = bounds.width / 3
+        for i in 0..<3 {
+          let x = CGFloat(i) * w
+          box(x + 3, 1, w - 6, 40, ink, 1, 13)
+          box(x + 5, 5, w - 10, 34, (x..<(x + w)).contains(hover) ? sun : mint, 1, 11)
+          label(["左边", "中间", "右边"][i], x + w / 2, 23, 14, ink)
+        }
+      } else if action.isEmpty {
         // Hit target remains fixed while the fish is pulled back.
         disk(bounds.midX, bounds.midY, 26, ice, 0.07)
       } else {
-        box(2, 2, 108, 38, ink, 1, 19)
-        box(5, 5, 102, 32, hover >= 0 ? 0xffeb95 : sun, 1, 16)
-        label(action, 56, 21, 15, ink)
+        box(2, 1, 108, 40, ink, 1, 13)
+        box(4, 3, 104, 36, 0xe6983a, 1, 11)
+        box(4, 7, 104, 32, hover >= 0 ? 0xffeb95 : sun, 1, 11)
+        label(action, 56, 23, 15, ink)
       }
     }
   }
 }
 extension ArcadeView {
-  private func pearl(_ p: CGPoint) {
+  func pearl(_ p: CGPoint) {
     sprite(
       [
         "....nnnnnn....",
@@ -200,7 +243,7 @@ extension ArcadeView {
         ".nnnnnnnnnnnnnnnnnnnnnnnn.",
       ], r.minX, r.maxY)
   }
-  private func ledge(_ x: CGFloat, _ w: CGFloat) {
+  func ledge(_ x: CGFloat, _ w: CGFloat) {
     box(x - w / 2 - 4, 68, w + 8, 8, 0x206591, 0.18, 4)
     box(x - w / 2, 70, w, 9, ink, 1, 4)
     box(x - w / 2 + 3, 74, w - 6, 5, 0x20a69e)
@@ -290,7 +333,7 @@ extension ArcadeView {
         if showTip || hoveringFish {
           box(113, 201, 134, 28, ink, 1, 14)
           box(176, 197, 8, 6, ink)
-          label("↙  拉住小鱼，松手飞", 180, 215, 12, ice)
+          label("↙  拉住" + form.name + "，松手飞", 180, 215, 12, ice)
         }
       }
       let dots = sling.guide()
@@ -394,6 +437,9 @@ extension ArcadeView {
     if paused { return nil }
     if finished {
       switch kind {
+      case .run: return run.lives > 0 ? "冲过终点！" : "螃蟹拦住了你"
+      case .rain: return rain.score == 12 ? "收集齐啦！" : "本轮接到 \(rain.score) 颗星"
+      case .shells: return "找到了 \(shells.correct) 颗珍珠"
       case .sling: return nil
       case .baseball: return "八球挑战结束 · 击中 \(baseball.hits) 球"
       case .dive: return dive.won ? "满载而归！" : "休息一下，再来潜游吧"
@@ -402,6 +448,9 @@ extension ArcadeView {
     switch kind {
     case .sling: return nil
     case .baseball: return baseball.phase == .ready ? "点发球，球进绿区后点挥棒" : nil
+    case .run: return "点跳跃躲开螃蟹，空中可以再跳一次"
+    case .rain: return "左右移鼠标接星星，躲开紫色海胆"
+    case .shells: return "记住珍珠，贝壳换位后选出它"
     case .dive: return dive.started ? nil : "上下移动鼠标，穿过珊瑚捡珍珠"
     }
   }
@@ -418,11 +467,18 @@ extension ArcadeView {
     case .sling: slingScene()
     case .baseball: diamondScene()
     case .dive: swimScene()
+    case .run: crabScene()
+    case .rain: rainScene()
+    case .shells: shellScene()
     }
     c.restoreGState()
-    if showTip || finished, let text = instruction {
-      box(286, 27, 228, 28, ink, 0.92, 14)
-      label(text, 400, 41, 13)
+    if showTip || finished || (!running && !paused && !picking && kind != .sling),
+      let text = instruction
+    {
+      let upper = kind == .rain || kind == .shells
+      let y: CGFloat = upper ? (kind == .rain ? 222 : 348) : 41
+      box(270, y - 14, 260, 28, ink, 0.95, 14)
+      label(text, 400, y, 13)
     }
   }
 }

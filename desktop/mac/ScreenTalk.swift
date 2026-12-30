@@ -1,0 +1,283 @@
+import AppKit
+import ScreenCaptureKit
+import Vision
+
+// The capture worker returns only a topic. No recognized string reaches a bubble,
+// a log, a network request or a persisted preference.
+enum ScreenTopic: CaseIterable, Sendable {
+  case debug, code, design, sheet, reading, video, writing, route, music, task
+  static func privateText(_ text: String) -> Bool {
+    let low = text.lowercased().filter { !$0.isWhitespace }
+    return [
+      "密码", "登录", "登入", "验证码", "密钥", "口令", "支付", "付款", "转账", "银行卡", "账单", "身份证", "病历", "诊断", "处方",
+      "无痕", "隐私浏览", "私密浏览", "私聊", "收件箱", "会议中", "共享屏幕", "password", "passcode", "sign in", "login",
+      "verificationcode", "one-timecode", "privatekey", "api_key", "apikey", "secret", "bearer",
+      "banking", "checkout", "payment", "incognito", "privatebrowsing", "inprivate", "inbox",
+      "screen sharing",
+    ].contains { low.contains($0.replacingOccurrences(of: " ", with: "")) }
+  }
+  static func allowed(_ identifier: String) -> Bool {
+    let id = identifier.lowercased()
+    return !id.isEmpty
+      && ![
+        "jingyu", "password", "keychain", "wallet", "authenticator", "securityagent", "loginwindow",
+        "bank", "bitwarden", "keepass", "dashlane", "mail", "wechat", "weixin", "qq", "whatsapp",
+        "telegram", "messages", "ichat", "slack", "zoom", "facetime", "teams", "dingtalk", "lark",
+        "discord", "signal", "anydesk", "remote", "systempreferences", "systemsettings",
+      ].contains { id.contains($0) }
+  }
+  static func classify(_ text: String) -> Self? {
+    guard !privateText(text) else { return nil }
+    let s = text.lowercased()
+    let matches: [(Self, [String])] = [
+      (
+        .debug,
+        [
+          "traceback", "syntaxerror", "typeerror", "exception:", "build failed", "test failed",
+          "编译失败", "构建失败", "报错信息",
+        ]
+      ),
+      (
+        .code,
+        [
+          "func ", "import ", "let ", "const ", "function ", "return ", "class ", "=>", "代码审查",
+          "提交更改",
+        ]
+      ),
+      (
+        .design,
+        [
+          "auto layout", "layers", "opacity", "typography", "blend mode", "画板", "图层", "不透明度", "填充",
+          "描边", "蒙版",
+        ]
+      ),
+      (
+        .sheet,
+        ["sum(", "vlookup(", "worksheet", "pivot table", "条件格式", "数据透视", "工作表", "单元格", "合并居中"]
+      ),
+      (.route, ["directions", "transit", "路线", "出发地", "目的地", "驾车", "步行", "换乘"]),
+      (.music, ["播放列表", "正在播放", "歌词", "专辑", "playlist", "lyrics", "now playing"]),
+      (.video, ["subtitles", "播放速度", "倍速", "弹幕", "清晰度", "播放进度", "字幕"]),
+      (.task, ["to do", "in progress", "backlog", "待办", "进行中", "已完成", "截止日期"]),
+      (.writing, ["word count", "paragraph", "正文", "段落", "字数", "首行缩进", "插入目录", "修订"]),
+      (
+        .reading,
+        ["chapter ", "abstract", "references", "阅读时长", "上一章", "下一章", "摘要", "参考文献", "阅读进度"]
+      ),
+    ]
+    for (topic, words) in matches {
+      let count = words.filter { s.contains($0) }.count
+      if count >= (topic == .code ? 2 : 1) { return topic }
+    }
+    return nil
+  }
+  var lines: [String] {
+    switch self {
+    case .debug: ["这个报错看着有点凶。要不要跟我讲讲？", "红字冒头啦。我们先找第一条线索？"]
+    case .code: ["又写了好多行呀。今天在造什么？", "我能当你的橡皮鸭吗？讲给我听听。"]
+    case .design: ["在调颜色吗？我投薄荷绿一票！", "这么多图层，能给我留一层吗？"]
+    case .sheet: ["格子排得好整齐，我都想跳房子了。", "数到哪一格啦？我帮你看着行。"]
+    case .reading: ["读到哪一章了？给我讲一点点吧。", "这页看起来很有意思，要歇一歇吗？"]
+    case .video: ["看到精彩的地方了吗？我也来挤挤。", "我坐在角落陪你看，保证不剧透。"]
+    case .writing: ["要不要把刚写的那段念给我听？", "字又多了一行。我偷偷鼓了下掌。"]
+    case .route: ["在看路线吗？这趟也带上我吧！", "下一站去哪儿？我来当领航员。"]
+    case .music: ["这首适合小碎步吗？我准备好啦。", "看见歌单啦，下一首也一起听？"]
+    case .task: ["划掉一项待办的时候，叫我来庆祝！", "这么多小任务，先挑最顺手的？"]
+    }
+  }
+  var reply: String {
+    switch self {
+    case .debug: "从刚刚改过的地方开始找吧，我在旁边陪你。"
+    case .code: "嗯嗯，先讲第一步。我会认真点头的。"
+    case .design: "那我负责在旁边当一颗小色块。"
+    case .sheet: "左一格，右一格。好，我没跟丢！"
+    case .reading: "好呀，把这里当作今天的小书签。"
+    case .video: "给你让点位置，我乖乖坐好。"
+    case .writing: "我先不插话。等你写完再给你鼓掌。"
+    case .route: "小包收好啦，随时可以出发。"
+    case .music: "一、二、三，跟着节拍动一动！"
+    case .task: "完成一件也值得庆祝，送你一颗星！"
+    }
+  }
+  static func recognize(_ image: CGImage) -> Self? {
+    autoreleasepool {
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = false
+      request.recognitionLanguages = ["zh-Hans", "en-US"]
+      do { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) } catch {
+        return nil
+      }
+      let lines = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+      return classify(lines.joined(separator: "\n"))
+    }
+  }
+}
+
+@MainActor
+final class ScreenTalk {
+  private(set) var enabled = UserDefaults.standard.bool(forKey: "screenTalk")
+  var next = Date().addingTimeInterval(60)
+  var snoozedUntil = UserDefaults.standard.object(forKey: "talkSnooze") as? Date ?? .distantPast
+  var last: ScreenTopic?
+  var repeatAfter = Date.distantPast
+  var job: Task<Void, Never>?
+  func setEnabled(_ flag: Bool) {
+    job?.cancel()
+    job = nil
+    enabled = flag
+    UserDefaults.standard.set(flag, forKey: "screenTalk")
+    snoozedUntil = .distantPast
+    UserDefaults.standard.removeObject(forKey: "talkSnooze")
+    last = nil
+    next = Date().addingTimeInterval(15)
+  }
+  func snooze() {
+    job?.cancel()
+    job = nil
+    snoozedUntil = Date().addingTimeInterval(3600)
+    UserDefaults.standard.set(snoozedUntil, forKey: "talkSnooze")
+  }
+  // Use the front app's top normal window. Do not fall back to another
+  // window behind an ineligible dialog or to a whole-display capture.
+  static func frontID(_ pid: pid_t) -> CGWindowID? {
+    let list =
+      CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]]
+    let first = list?.first {
+      $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+    }
+    return first?[kCGWindowNumber as String] as? CGWindowID
+  }
+  @available(macOS 14.0, *)
+  static func inspect(_ pid: pid_t, permitted: () -> Bool) async throws -> (
+    CGWindowID, ScreenTopic
+  )? {
+    guard permitted(), let id = frontID(pid) else { return nil }
+    let scene = try await SCShareableContent.excludingDesktopWindows(
+      true, onScreenWindowsOnly: true)
+    guard
+      let win = scene.windows.first(where: {
+        $0.windowID == id && $0.owningApplication?.processID == pid
+      }),
+      win.frame.width >= 450, win.frame.height >= 300,
+      !ScreenTopic.privateText(win.title ?? ""), !Task.isCancelled, permitted(),
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, frontID(pid) == id
+    else { return nil }
+    let config = SCStreamConfiguration()
+    let scale = min(1.5, 1600 / win.frame.width, 1200 / win.frame.height)
+    config.width = Int(win.frame.width * scale)
+    config.height = Int(win.frame.height * scale)
+    config.showsCursor = false
+    config.ignoreShadowsSingleWindow = true
+    let image = try await SCScreenshotManager.captureImage(
+      contentFilter: SCContentFilter(desktopIndependentWindow: win), configuration: config)
+    guard !Task.isCancelled, permitted() else { return nil }
+    let topic = await Task.detached(priority: .utility) { ScreenTopic.recognize(image) }.value
+    return topic.map { (id, $0) }
+  }
+}
+
+extension App {
+  func addTalkMenu(_ menu: NSMenu) {
+    let root = menu.addItem(withTitle: "看屏幕搭话", action: nil, keyEquivalent: "")
+    if talk.enabled {
+      root.title += talk.snoozedUntil > Date() || state.quiet ? " · 已暂停" : " · 已开启"
+    }
+    root.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
+    let list = NSMenu()
+    root.submenu = list
+    func item(_ name: String, _ selector: Selector?) {
+      let option = list.addItem(withTitle: name, action: selector, keyEquivalent: "")
+      option.target = self
+    }
+    guard #available(macOS 14, *) else {
+      item("需要 macOS 14 或更高版本", nil)
+      return
+    }
+    item("只识别前台窗口 · 本机处理", nil)
+    item(talk.enabled ? "关闭看屏幕搭话" : "开启看屏幕搭话…", #selector(toggleTalk))
+    if talk.enabled {
+      if !CGPreflightScreenCaptureAccess() {
+        item("检查录屏权限…", #selector(askTalk))
+      } else {
+        item(talk.snoozedUntil > Date() ? "恢复搭话" : "安静一小时", #selector(snoozeTalk))
+      }
+    }
+    item("示例对话（不看屏幕）", #selector(sampleTalk))
+  }
+  @objc func toggleTalk() {
+    if talk.enabled {
+      talk.setEnabled(false)
+      state.endComment()
+    } else {
+      askTalk()
+    }
+  }
+  @objc func askTalk() {
+    let alert = NSAlert()
+    alert.messageText = "让桌宠偶尔看看当前窗口？"
+    alert.informativeText =
+      "需要 macOS 的屏幕录制权限。桌宠会间隔截取前台应用的单个窗口，在本机识别文字，挑一句相关的话。画面和文字不保存、不上传。会尝试避开敏感内容，但无法保证全部识别。随时可以从菜单关闭。"
+    alert.addButton(withTitle: "允许并开启")
+    alert.addButton(withTitle: "取消")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
+      talk.setEnabled(true)
+    } else {
+      let info = NSAlert()
+      info.messageText = "尚未开启屏幕搭话"
+      info.informativeText = "在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许鲸语桌宠。按系统提示重新打开应用，再从菜单开启搭话。"
+      info.runModal()
+    }
+  }
+  @objc func sampleTalk() {
+    guard !state.playing else { return }
+    hideDeck()
+    stopSwim(restore: true)
+    panel.orderFrontRegardless()
+    state.finishInvitation()
+    state.comment(.design, sample: true)
+  }
+  @objc func snoozeTalk() {
+    if talk.snoozedUntil > Date() { talk.setEnabled(true) } else { talk.snooze() }
+    state.endComment()
+  }
+  var canComment: Bool {
+    !state.quiet && !state.playing && !state.moving && !state.expanded && !state.connecting
+      && state.resident?.asleep != true && !state.saving && !state.invitation
+      && !deck.isVisible && !window.isVisible && panel.isVisible && swim == nil && returnTask == nil
+      && !menuOpen && !NSWorkspace.shared.isVoiceOverEnabled && talk.snoozedUntil <= Date()
+  }
+  func considerTalking() {
+    #if !SMOKE
+      guard #available(macOS 14, *), talk.enabled, talk.job == nil, Date() >= talk.next,
+        canComment, CGPreflightScreenCaptureAccess(),
+        min(
+          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
+          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))
+          < 120,
+        let app = NSWorkspace.shared.frontmostApplication,
+        ScreenTopic.allowed(app.bundleIdentifier ?? "")
+      else { return }
+      let pid = app.processIdentifier
+      talk.next = Date().addingTimeInterval(120)
+      talk.job = Task { [weak self] in
+        defer { if !Task.isCancelled { self?.talk.job = nil } }
+        guard
+          let (id, topic) = try? await ScreenTalk.inspect(
+            pid, permitted: { self?.canComment == true && self?.talk.enabled == true }),
+          !Task.isCancelled,
+          let self, self.canComment, self.talk.enabled,
+          self.talk.last != topic || Date() >= self.talk.repeatAfter,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          ScreenTalk.frontID(pid) == id
+        else { return }
+        self.talk.last = topic
+        self.talk.repeatAfter = Date().addingTimeInterval(1800)
+        self.talk.next = Date().addingTimeInterval(.random(in: 480...900))
+        self.state.comment(topic)
+      }
+    #endif
+  }
+}

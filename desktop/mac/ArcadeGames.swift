@@ -6,6 +6,9 @@ enum ArcadeKind: String, CaseIterable {
   case sling = "小鱼弹射"
   case baseball = "潮汐棒球"
   case dive = "珊瑚潜游"
+  case run = "横行海岸"
+  case rain = "流星拾光"
+  case shells = "贝壳寻宝"
 }
 struct SeaTower {
   var x: CGFloat

@@ -1,7 +1,7 @@
 import AppKit
 
 extension App {
-  // The panel's coordinates are all we need. No window list, accessibility
+  // Roaming only needs the pet panel coordinates. No window list, accessibility
   // permissions or screen content is read. Only a corner peek has a return point.
   func stopSwim(restore: Bool) {
     swim?.cancel()
@@ -43,18 +43,20 @@ extension App {
     }
   }
   var canWander: Bool {
-    state.available && panel.isVisible && !window.isVisible && fetch == nil && !menuOpen
+    state.available && !deck.isVisible && panel.isVisible && !window.isVisible && fetch == nil
+      && !menuOpen
       && !NSWorkspace.shared.isVoiceOverEnabled
   }
   func activityTick() {
     guard panel.isVisible, swim == nil, returnTask == nil else { return }
+    considerTalking()
     let now = Date()
     if canWander && state.offer(at: now) {
       nextPeek = now.addingTimeInterval(480)
     } else if canWander && !anchored && now >= nextPeek {
       nextPeek = now.addingTimeInterval(Double.random(in: 540...900))
       goPeek()
-    } else if mayRoam && now >= nextRoam, let screen = panel.screen {
+    } else if talk.job == nil && mayRoam && now >= nextRoam, let screen = panel.screen {
       roam(on: screen)
     }
   }

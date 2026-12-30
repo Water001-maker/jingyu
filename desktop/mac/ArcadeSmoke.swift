@@ -101,6 +101,7 @@
     }
     func testArcade() async {
       testRounds()
+      await testIsland()
       func input(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
         let view = arcadeButton.contentView!
         let e = NSEvent.mouseEvent(
@@ -117,7 +118,11 @@
       }
       let home = panel.frame.origin
       for kind in ArcadeKind.allCases {
+        let form: PetForm =
+          kind == .run ? .cat : kind == .rain ? .dog : kind == .shells ? .sailor : .whale
+        transform(form)
         openArcade(kind)
+        precondition(stage.form == form)
         if !stage.reduced {
           precondition(arrival != nil && clock?.isValid == true)
           try? await Task.sleep(for: .milliseconds(215))
@@ -167,11 +172,21 @@
         precondition(clock == nil && stage.paused)
         stage.control(456)
         precondition(clock?.isValid == true)
+        if kind == .shells {
+          stage.advance(6, mouseY: 0)
+          precondition(stage.picking && clock == nil)
+          let idx = stage.shells.pearl
+          let x = (CGFloat(idx) + 0.5) * arcadeButton.frame.width / 3
+          input(.leftMouseDown, x, 21)
+          input(.leftMouseUp, x, 21)
+          precondition(stage.shells.correct == 1 && stage.running)
+        }
         stage.control(502)
         precondition(!state.playing && clock == nil && !arena.isVisible)
         endBall()
         precondition(panel.frame.origin == home)
       }
+      transform(.whale)
       playSling()
       playDive()
       playBall()

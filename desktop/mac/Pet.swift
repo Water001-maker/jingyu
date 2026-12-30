@@ -29,6 +29,7 @@ final class Companion: ObservableObject {
       UserDefaults.standard.set(quiet, forKey: "quiet")
       if quiet {
         finishInvitation()
+        endComment()
         expanded = false
       }
     }
@@ -51,11 +52,24 @@ final class Companion: ObservableObject {
   var play: () -> Void = {}
   var chooseGame: () -> Void = {}
   @Published var arcade = false
+  @Published var form = PetForm.saved
+  @Published var running = false
+  @Published var sparkle: Date?
+  private var changeTask: Task<Void, Never>?
+  func celebrate() {
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    changeTask?.cancel()
+    sparkle = Date()
+    changeTask = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(640)) } catch { return }
+      self?.sparkle = nil
+    }
+  }
   @Published var fishScale: CGFloat = 1
   @Published private(set) var spray: Date?
   private var lastSpout = Date.distantPast
   func spout() {
-    guard !playing, !quiet, !expanded, !moving, resident?.asleep != true,
+    guard form == .whale, !playing, !quiet, !expanded, !moving, resident?.asleep != true,
       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
       Date().timeIntervalSince(lastSpout) > 7
     else { return }
@@ -113,8 +127,41 @@ final class Companion: ObservableObject {
     retreat()
   }
 
+  @Published private(set) var topic: ScreenTopic?
+  private(set) var sample = false
+  var later: () -> Void = {}
+  func comment(_ subject: ScreenTopic, sample: Bool = false) {
+    dismissal?.cancel()
+    self.sample = sample
+    topic = subject
+    line = subject.lines.randomElement()!
+    expanded = true
+    dismissal = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      self?.endComment()
+    }
+  }
+  func endComment() {
+    guard topic != nil else { return }
+    dismissal?.cancel()
+    topic = nil
+    sample = false
+    line = ""
+    expanded = false
+  }
+  func respond() {
+    guard let subject = topic else { return }
+    line = subject.reply
+    celebrate()
+    dismissal?.cancel()
+    dismissal = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(6)) } catch { return }
+      self?.endComment()
+    }
+  }
   var heading: String {
-    if invitation { return (resident?.name ?? "小鲸鱼") + " · 陪我玩" }
+    if topic != nil { return sample ? "示例 · 没有读取屏幕" : (resident?.name ?? form.name) + " · 悄悄话" }
+    if invitation { return (resident?.name ?? form.name) + " · 陪我玩" }
     if offline {
       return lastSync.map { "离线 · " + $0.formatted(date: .omitted, time: .shortened) + " 同步" }
         ?? "暂时离线"
@@ -130,8 +177,8 @@ final class Companion: ObservableObject {
     if invitation { return "你动动鼠标，带我去接球吧！" }
     if !line.isEmpty { return line }
     if offline { return "我在这里等网络回来。" }
-    if connecting { return "沿着浪花游过来啦…" }
-    guard let r = resident else { return "登录海湾，接自己的鲸鱼来。" }
+    if connecting { return "沿着浪花来啦…" }
+    guard let r = resident else { return "登录海湾，接自己的伙伴来。" }
     if let home = r.returned { return "上次从" + home.place + "带回了" + home.item + "！" }
     if let eta = r.eta { return r.activity + "，约 " + eta + " 回家。" }
     return r.activity + "。"
@@ -148,6 +195,7 @@ final class Companion: ObservableObject {
       finishInvitation()
     }
     if changed || first || next?.activity != resident?.activity || next?.event != resident?.event {
+      endComment()
       dismissal?.cancel()
       line = ""
       tapped = false
@@ -183,6 +231,10 @@ final class Companion: ObservableObject {
   }
 
   func greet() {
+    if topic != nil {
+      respond()
+      return
+    }
     finishInvitation()
     dismissal?.cancel()
     expanded = true
@@ -226,6 +278,7 @@ struct FloatingWhale: View {
         Spacer(minLength: 0)
         Button {
           state.finishInvitation()
+          state.endComment()
           state.expanded = false
         } label: {
           Image(systemName: "xmark").frame(width: 18, height: 18)
@@ -234,7 +287,20 @@ struct FloatingWhale: View {
       Text(state.body).font(.system(size: 14, weight: .medium)).lineLimit(2)
         .fixedSize(horizontal: false, vertical: true).minimumScaleFactor(0.88)
       HStack(spacing: 8) {
-        if state.invitation {
+        if let subject = state.topic {
+          if state.sample {
+            Button("收起", action: state.endComment)
+          } else {
+            Button("安静一小时", action: state.later)
+          }
+          Spacer()
+          if state.line != subject.reply {
+            Button("接话", action: state.respond).padding(.horizontal, 12).padding(.vertical, 4)
+              .background(Color.seafoam, in: Capsule())
+          } else {
+            Button("好呀", action: state.endComment)
+          }
+        } else if state.invitation {
           Button("下次吧", action: state.decline)
           Spacer()
           Button(action: state.play) {
@@ -250,22 +316,25 @@ struct FloatingWhale: View {
           if state.resident?.returned != nil && !state.offline {
             Button(state.saving ? "同步中…" : "看过了", action: state.acknowledge).disabled(state.saving)
           } else {
-            Button("一起玩", action: state.chooseGame)
+            Button(action: state.chooseGame) {
+              Text("化形 · 一起玩").padding(.horizontal, 7).padding(.vertical, 4)
+                .foregroundColor(.deepSea).background(Color.seafoam, in: Capsule())
+            }
           }
         }
       }.foregroundStyle(Color(red: 0.1, green: 0.34, blue: 0.62))
         .font(.system(size: 12, weight: .bold)).padding(.top, 3)
     }
     .buttonStyle(.plain)
-    .foregroundColor(Color(red: 0.11, green: 0.22, blue: 0.35))
+    .foregroundColor(Color.deepSea)
     .padding(.horizontal, 13).padding(.vertical, 9)
     .frame(width: 216)
     .background(
       LinearGradient(
-        colors: [.white, Color(red: 0.88, green: 0.98, blue: 1)], startPoint: .topLeading,
+        colors: [.white, .shellWhite], startPoint: .topLeading,
         endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18)
     )
-    .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.94), lineWidth: 1.5))
+    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.deepSea, lineWidth: 1.5))
     .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
   }
 
@@ -278,26 +347,37 @@ struct FloatingWhale: View {
       ZStack(alignment: .bottom) {
         Ellipse().fill(.cyan.opacity(state.fishScale < 1 ? 0 : 0.24)).frame(width: 85, height: 9)
           .blur(radius: 2)
-        SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
-          .frame(width: 119, height: 91).padding(.bottom, 5)
-          .shadow(color: .black.opacity(0.15), radius: 3, y: 4)
-          .offset(y: !reduced && float && state.fishScale == 1 ? -5 : 0)
-          .scaleEffect(
-            state.fishScale * (!state.playing && !state.line.isEmpty && !reduced ? 1.06 : 1)
-          )
-          .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.line)
-          .onAppear {
-            if !reduced {
-              withAnimation(.easeInOut(duration: 1.8).repeatForever()) { float = true }
-            }
+        Group {
+          if state.form == .whale {
+            SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
+          } else {
+            WalkingFriend(
+              motor: state.motor, form: state.form, reduced: reduced, running: state.running)
           }
-          .overlay(alignment: .bottom) {
-            if let start = state.spray, !reduced, !state.playing, !state.quiet, !state.expanded,
-              !state.moving, state.resident?.asleep != true
-            {
-              WaterSpout(start: start).offset(y: -80)
-            }
+        }
+        .frame(width: 119, height: 91).padding(.bottom, 5)
+        .shadow(color: .black.opacity(0.15), radius: 3, y: 4)
+        .offset(y: !reduced && float && state.form == .whale && state.fishScale == 1 ? -5 : 0)
+        .scaleEffect(
+          state.fishScale * (!state.playing && !state.line.isEmpty && !reduced ? 1.06 : 1)
+        )
+        .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.line)
+        .onAppear {
+          if !reduced {
+            withAnimation(.easeInOut(duration: 1.8).repeatForever()) { float = true }
           }
+        }
+        .overlay(alignment: .bottom) {
+          if let born = state.sparkle, !state.playing, !reduced {
+            ChangeStars(start: born).offset(y: 25)
+          }
+          if let start = state.spray, state.form == .whale, !reduced, !state.playing, !state.quiet,
+            !state.expanded,
+            !state.moving, state.resident?.asleep != true
+          {
+            WaterSpout(start: start).offset(y: -80)
+          }
+        }
         if !state.playing
           && (state.resident?.asleep == true || state.quiet || state.offline
             || state.resident?.destination != nil)
@@ -333,7 +413,7 @@ struct FloatingWhale: View {
           }
         }
       )
-      .accessibilityElement().accessibilityLabel("摸摸" + (state.resident?.name ?? "小鲸鱼"))
+      .accessibilityElement().accessibilityLabel("摸摸" + (state.resident?.name ?? state.form.name))
       .accessibilityAction { if !state.playing { state.greet() } else { state.closeGame() } }
       .onHover {
         hovering = $0
@@ -382,11 +462,11 @@ struct ScoreBar: View {
           }.help("结束接球，回到原位")
         }
         .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
-        .foregroundColor(Color(red: 0.11, green: 0.22, blue: 0.35))
+        .foregroundColor(Color.deepSea)
         .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, 8)
         .frame(width: 310)
-        .background(Color(red: 0.92, green: 0.99, blue: 1), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white, lineWidth: 1.5))
+        .background(Color.shellWhite, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.deepSea, lineWidth: 1.5))
         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
       }
     }.frame(width: 326, height: 54)

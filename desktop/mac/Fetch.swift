@@ -28,7 +28,7 @@ struct Fetch {
     case .ready: return "移动鼠标，带我接球"
     case .missed: return "差一点！再来"
     case .flying:
-      if catches == 0 { return "游到球下方接住它" }
+      if catches == 0 { return "移到球下方接住它" }
       return time < 0.7 ? "接住啦！" : "再接一球"
     case .celebrating: return "六球接满啦！"
     }
@@ -162,6 +162,7 @@ struct GameBadge: Equatable {
 
 extension App {
   @objc func playBall() {
+    hideDeck()
     let origin = panel.frame.origin
     let originalScale = state.fishScale
     if state.arcade { endBall() }
@@ -171,6 +172,7 @@ extension App {
     returnTask = nil
     replayTimeout?.cancel()
     replayTimeout = nil
+    state.endComment()
     state.finishInvitation()
     stopSwim(restore: true)
     state.deferPlay(hours: 2)
@@ -268,6 +270,7 @@ extension App {
     fetch = nil
     stopArrival()
     state.fishScale = 1
+    state.running = false
     if state.arcade {
       stage.hideTip()
       arcadeBar.orderOut(nil)

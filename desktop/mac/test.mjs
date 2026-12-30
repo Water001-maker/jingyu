@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
 server.listen(5199, "127.0.0.1")
 await once(server, "listening")
 try {
-  const child = spawn(app, [], { stdio: "inherit", timeout: 45000 })
+  const child = spawn(app, [], { stdio: "inherit", timeout: 90000 })
   const [code,signal] = await once(child, "exit")
   if (signal) console.error("Mac smoke test stopped",signal)
   assert.equal(code, 0)
