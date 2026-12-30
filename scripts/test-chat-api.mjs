@@ -567,6 +567,8 @@ try{
  assert.equal(story.对话[0].回复者,"我")
  assert.equal(story.对话[0].时间,undefined)
  assert.match(calls.at(-1).input.messages[0].content,/第一人称/)
+ assert.match(calls.at(-1).input.messages[0].content,/最后一句落在你们聊的内容上/)
+ assert.doesNotMatch(calls.at(-1).input.messages[0].content,/交情|私交|互关|没有记录就说不记得/)
  await post("talk",askFriend)
  assert(!JSON.stringify(calls.at(-1).input).includes(asked.pair.answer))
  assert.doesNotMatch(prompt,/旧友|假记忆|和别人聊的|第三方的话|example.org|old-answer/)
