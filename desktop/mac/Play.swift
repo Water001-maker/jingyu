@@ -8,7 +8,6 @@ extension App {
     swim = nil
     if restore, let origin = restingPoint { panel.setFrameOrigin(origin) }
     restingPoint = nil
-    state.peeking = 0
   }
 
   func goPeek() {
@@ -33,10 +32,12 @@ extension App {
         if t <= 0 && returning { break }
         let s = t * t * (3 - 2 * t)
         let bob = sin(elapsed * 5) * 6 * s
-        self.state.peeking = (left ? 1 : -1) * s
+        let before = self.panel.frame.origin
         self.panel.setFrameOrigin(
           NSPoint(
             x: start.x + (corner.x - start.x) * s, y: start.y + (corner.y - start.y) * s + bob))
+        self.state.motor.track(
+          from: before, to: self.panel.frame.origin, lookRight: s > 0.98 ? left : nil)
         try? await Task.sleep(for: .milliseconds(33))
       }
     }

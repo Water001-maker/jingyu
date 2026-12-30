@@ -53,6 +53,7 @@
         playBall()
         precondition(!state.invitation && !state.expanded)
         testDesktopBall()
+        await testSwim()
         playBall()
         let served = fetch!.ball
         try? await Task.sleep(for: .milliseconds(180))

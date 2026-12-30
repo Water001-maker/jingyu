@@ -53,7 +53,7 @@ final class Companion: ObservableObject {
   var closeGame: () -> Void = {}
   @Published var invitation = false
   @Published var game: GameBadge?
-  @Published var peeking: CGFloat = 0
+  let motor = SwimMotor()
   private var invitationTimeout: Task<Void, Never>?
   private var firstOffer = Date().addingTimeInterval(240)
   var available: Bool {
@@ -278,14 +278,11 @@ struct FloatingWhale: View {
       }
       ZStack(alignment: .bottom) {
         Ellipse().fill(.cyan.opacity(0.24)).frame(width: 85, height: 9).blur(radius: 2)
-        Image(nsImage: state.image).interpolation(.none).resizable().scaledToFit()
+        SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
           .frame(width: 119, height: 91).padding(.bottom, 5)
           .shadow(color: .black.opacity(0.15), radius: 3, y: 4)
           .offset(y: !reduced && float ? -5 : 0)
-          .rotationEffect(.degrees(reduced ? 0 : state.moving ? -12 : state.peeking * 13))
-          .scaleEffect(x: (state.game?.right ?? (state.peeking > 0.03)) ? -1 : 1, y: 1)
           .scaleEffect(!state.line.isEmpty && !reduced ? 1.06 : 1)
-          .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.moving)
           .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.line)
           .onAppear {
             if !reduced {

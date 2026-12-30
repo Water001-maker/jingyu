@@ -139,7 +139,9 @@ struct Fetch {
       chasing && abs(dx) < 135 && velocity.y < 0 ? min(100, max(0, ball.y - bottom - 55)) : 0
     let cheer =
       turn == .celebrating && !reduced ? abs(sin(time * 7)) * 55 * max(0, 1 - time / 2) : 0
-    let ty = area.minY + 68 + (reduced ? 0 : leap + cheer)
+    // Track a raised ball in both axes, leaving room for the grip and badge.
+    let raised = turn == .held ? max(0, ball.y - area.minY - 120) : 0
+    let ty = min(area.maxY - 170, area.minY + 68 + (reduced ? 0 : max(raised, leap) + cheer))
     let speed: CGFloat = (chasing ? 810 : 430) * (reduced ? 0.65 : 1)
     func move(_ d: CGFloat, _ v: CGFloat) -> CGFloat {
       let goal = min(speed, max(-speed, d * 8))
@@ -239,7 +241,6 @@ struct GameBadge: Equatable {
   let text: String
   let count: Int
   let offset: CGFloat
-  let right: Bool
 }
 
 extension App {
@@ -304,10 +305,11 @@ extension App {
     guard let f = fetch else { return }
     let left = f.whale.x - panel.frame.width / 2
     let petOrigin = CGPoint(x: left.rounded(), y: (f.whale.y - 58).rounded())
+    state.motor.track(from: panel.frame.origin, to: petOrigin, lookRight: f.facing > 0)
     if panel.frame.origin != petOrigin { panel.setFrameOrigin(petOrigin) }
     let shift = max(f.area.minX + 109 - f.whale.x, min(0, f.area.maxX - 109 - f.whale.x))
     let badge = GameBadge(
-      text: f.badge, count: f.catches, offset: shift.rounded(), right: f.facing > 0)
+      text: f.badge, count: f.catches, offset: shift.rounded())
     if state.game != badge { state.game = badge }
     if f.turn == .celebrating {
       if ballPanel.isVisible { ballPanel.orderOut(nil) }

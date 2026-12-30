@@ -166,7 +166,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     guard let (start, p) = dragOrigin,
       let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
     else { return }
+    let before = panel.frame.origin
     position(NSPoint(x: p.x + mouse.x - start.x, y: p.y + mouse.y - start.y), screen: screen)
+    state.motor.track(from: before, to: panel.frame.origin)
   }
   func showOptions() { options.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
   func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
