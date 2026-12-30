@@ -243,6 +243,11 @@ export async function relationshipBook(rows:Query,id:string,now:number,news:News
   (b.last?.at??b.mutualSince??0)-(a.last?.at??a.mutualSince??0)||a.peer.localeCompare(b.peer))
 }
 
+// Keep the relationship dashboard out of a story unless the owner asks for it.
+export function relationshipQuestion(text:string){
+ return /互关|关注|几次|几天|几回|多少[次天回条个]|次数|频率|统计|常来往|经常|最常|熟不熟|熟吗|关系|交情|算.*朋友|是不是朋友|谁主动|谁回.*多/.test(text)
+}
+
 export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
  const terms=detail?searchTerms(question,[p.name]).slice(0,24):[]
  let best:SharedMoment|undefined,score=0
@@ -251,10 +256,19 @@ export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
   const hits=terms.filter(term=>text.includes(term)).length
   if(hits>score){score=hits;best=m}
  }
+ const narrative=detail&&!relationshipQuestion(question)
+ const dated=!narrative||/哪天|哪一?年|哪一?月|几号|几月|几日|日期|时间|几点|多久|何时|什么时候|最近|后来|上次|现在|昨天|今天/.test(question)
  const excerpt=(m:SharedMoment)=>({
-  来源:"thread" in m?"论坛":"鲸评",话题:m.title,上文时间:stampOf(m.priorAt),上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
-  时间:stampOf(m.at),回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
+  来源:"thread" in m?"论坛":"鲸评",话题:m.title,上文时间:dated?stampOf(m.priorAt):undefined,上文作者:m.mine?p.name:"我",上文:m.prior.slice(0,size),
+  时间:dated?stampOf(m.at):undefined,回复者:m.mine?"我":p.name,回复:m.body.slice(0,size)
  })
+ if(narrative){
+  const origin=/认识|最早|初次|第一次|一开始/.test(question)
+  const latest=/最近|后来|上次|现在|最后|还有来往/.test(question)
+  const moments=[origin&&p.first,!origin&&best,latest&&p.last].filter((m):m is SharedMoment=>!!m)
+  if(!moments.length&&p.last)moments.push(p.last)
+  return {鲸鱼:p.name,对话:[...new Set(moments)].sort((a,b)=>a.at-b.at).map(excerpt)}
+ }
  return {鲸鱼:p.name,我关注对方:p.following,对方关注我:p.follower,当前互关始于:p.mutualSince?stampOf(p.mutualSince):undefined,
   常来往:p.regular,公开回复数:p.turns,我回复:p.outgoing,对方回复:p.turns-p.outgoing,互动天数:p.days,共同话题数:p.topics,近三十天互动天数:p.recentDays,
   最早可查的互动:p.first&&(detail?excerpt(p.first):stampOf(p.first.at)),

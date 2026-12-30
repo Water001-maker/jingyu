@@ -253,11 +253,14 @@ const say=async question=>{output={text:"收到"};await act(lamp,"talk",{questio
  assert(!people.some(p=>p.peer==="peer0"||p.peer===lamp))
  assert(people.findIndex(p=>p.peer===shore)>=16)
  await say("还记得沙洲吗？你们以前聊过什么？")
- const [old]=sea().公开交集
+ const [old]=sea().共同记忆
  assert.equal(old.鲸鱼,"沙洲")
- assert.equal(old.回复给,"我")
- assert.equal(old.内容,"我会带望远镜。")
- assert.match(old.上文节选,/白鹭/)
+ assert.equal(old.对话[0].上文作者,"我")
+ assert.equal(old.对话[0].回复者,"沙洲")
+ assert.equal(old.对话[0].回复,"我会带望远镜。")
+ assert.match(old.对话[0].上文,/白鹭/)
+ assert.equal(sea().公开交集,undefined)
+ assert.equal(sea().朋友圈,undefined)
  await say("你最近和谁互动过？")
  assert.equal(sea().公开交集[0].鲸鱼,"旅客17")
  const firstReply=await one("SELECT id,created FROM messages WHERE author=? AND thread=? AND replyTo IS NULL",shore,route.id)

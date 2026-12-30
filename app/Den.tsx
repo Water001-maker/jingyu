@@ -35,7 +35,7 @@ async function crop(file:File){
 type LogState={id:string,day:number,limit:number,top:number}
 type Props={initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 function quoteQuestion(quote?:BayQuote){
- return !quote?"":"friendId" in quote?"你和"+quote.peer+"最早聊了什么，最近还有来往吗？":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
+ return !quote?"":"friendId" in quote?"你和"+quote.peer+"是怎么认识的？当时聊了什么？":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
 }
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
