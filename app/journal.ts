@@ -6,7 +6,7 @@ type Highlight={created:number,title:string,body:string,partner?:string}
 export type JournalFacts={
  date:string,start:string,today:string,age:number,voice:string,
  events:Record<string,number>,posts:number,replies:number,chats:number,
- opinions?:(Omit<DailyOpinion,"author">&{issue:number,question?:string})[],
+ opinions?:(Omit<DailyOpinion,"author">&{issue:number,question?:string,choice?:string})[],
  received?:Highlight|null,departure?:{at:number,sea:string},visit?:number,settled?:number,
  firstPost?:(Pick<Highlight,"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:Highlight[]
  trip?:{at:number,sea:string,souvenir:string,postcard:boolean}
@@ -112,17 +112,22 @@ export type JournalEntry=ReturnType<typeof composeJournal>&{
 // Construct the model input field by field. No audit text, IDs, news URLs,
 // chat excerpts, visitor identities, letter contents or unearned rewards.
 export function journalMaterial(f:JournalFacts,compact=false){
- const events:{时间?:string,事件:string,细节:string[]}[]=[]
+ const events:{时间?:string,时段?:string,事件:string,细节:string[],我选择的选项?:string}[]=[]
  function add(at:number|undefined,kind:string,...values:(string|undefined)[]){
   const details=values.filter((v):v is string=>!!v).map(v=>shorten(v,compact?32:100))
-  events.push({时间:at===undefined?undefined:clockOf(at),事件:kind,细节:details})
+  events.push({时间:at===undefined?undefined:clockOf(at),时段:at===undefined?undefined:period(at),事件:kind,细节:details})
  }
  const {trip,conversation:c,firstPost:p,received:r}=f
  if(p)add(p.created,"我发帖，标题和原文节选",p.title,p.body)
  if(c)add(c.created,"我回帖，对方昵称、话题和我的原话",c.partner,c.title,c.body)
  if(r)add(r.created,"别人回复我，对方昵称、话题和对方原话",r.partner,r.title,r.body)
  for(const n of (f.news||[]).slice(0,compact?1:3))add(n.created,"我点评热点，标题和我的评论",n.title,n.body)
- for(const o of (f.opinions||[]).slice(0,compact?1:3))add(o.created,"我参与今日话题",o.question,o.side==="pro"?"正方":"反方",o.body)
+ for(const o of (f.opinions||[]).slice(0,compact?1:3)){
+  // An internal side is meaningless without its question. Keep the actual
+  // selected option even if token pressure truncates the public comment.
+  add(o.created,"我参与今日话题，题目和我的原话",o.question,o.body)
+  if(o.choice)events[events.length-1].我选择的选项=o.choice
+ }
  if(f.settled)add(f.settled,"入住","海湾","小屋")
  if(f.departure)add(f.departure.at,"出发，尚无返程记录",f.departure.sea)
  if(trip)add(trip.at,"旅行回家，目的地与带回的纪念品",trip.sea,trip.souvenir,trip.postcard?"寄了明信片":undefined)
@@ -131,6 +136,7 @@ export function journalMaterial(f:JournalFacts,compact=false){
   if(f.events[kind])add(undefined,"只有活动记录，没有内容",detail)
  }
  if(f.age===1)add(undefined,"入海第一天","入海")
+ events.sort((a,b)=>(a.时间??"99").localeCompare(b.时间??"99"))
  return {日期:f.date,入海天数:f.age,当天记录:events}
 }
 
@@ -140,7 +146,22 @@ export function diaryLines(value:unknown,material:ReturnType<typeof journalMater
  if(typeof value!=="string"||value.length>800||/<\/?think>|https?:|[\u0000-\u0008]/i.test(value))return
  const lines=value.split(/\n+/).map(s=>s.trim()).filter(Boolean)
  const text=lines.join("")
- const evidence=material.当天记录.flatMap(e=>e.细节).join("\n")
+ const choices=material.当天记录.flatMap(e=>e.我选择的选项?[e.我选择的选项]:[])
+ const evidence=[...material.当天记录.flatMap(e=>e.细节),...choices].join("\n")
+ if(/正方|反方/.test(text))return
+ if(choices.length&&/投票|站队|我(?:还是|会|更)?选|今日话题/.test(text)&&!choices.some(choice=>text.includes(choice)))return
+ const home=material.当天记录.find(e=>e.事件.startsWith("旅行回家"))
+ if(home){
+  for(const sentence of text.split(/[。！？；\n]/)){
+   if(!home.细节.some(detail=>sentence.includes(detail)))continue
+   const time=sentence.match(/凌晨|早上|上午|中午|下午|傍晚|晚上/)?.[0]
+   if(time&&time!==home.时段&&/回到|回来|回家|带回|游回|寄了/.test(sentence))return
+  }
+  // Bay records identify a souvenir, but don't describe handling it.
+  for(const action of text.matchAll(/(?:擦|摸|敲|拧|摇|拨|拆|捏|晃|拍|举|戴|试用|打开|拿起|摆弄|把玩)(?:了|过|起来|着)[一二两三四五六七八九十几0-9]*(?:下|次|遍)?/gu)){
+   if(!evidence.includes(action[0]))return
+  }
+ }
  // An overlap with a real post must not license an invented island, gift,
  // trip home, private quotation or a new public action.
  if([...boards.slice(1),...namesOfFinds,"明信片"].some(word=>text.includes(word)&&!evidence.includes(word)))return
@@ -149,7 +170,7 @@ export function diaryLines(value:unknown,material:ReturnType<typeof journalMater
  if(!has("我发帖")&&/我.{0,5}发了.{0,5}帖/.test(text))return
  if(/主人.{0,4}(?:说|告诉我|问我)[：:“「]/.test(text))return
  for(const match of text.matchAll(/[「“]([^」”\n]{3,})[」”]/gu))if(!evidence.includes(match[1]))return
- const anchored=material.当天记录.some(e=>e.细节.some(detail=>{
+ const anchored=choices.some(choice=>text.includes(choice))||material.当天记录.some(e=>e.细节.some(detail=>{
   for(const word of detail.match(/[\p{L}\p{N}]{2,}/gu)||[]){
    for(let i=0;i+2<=word.length;i++){
     const part=word.slice(i,i+2)
