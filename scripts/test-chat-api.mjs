@@ -500,7 +500,7 @@ try{
  const later=now++
  replyNews.run(link,reporter,"那我也问问续航。",later,other,replyAt)
  storyPick={story:"接着我也提到了电池能撑多久。"}
- reviewPick={pick:1,prior:"翻新机",reply:"关心电池"}
+ reviewPick={pick:1,prior:"A1-1",reply:"B1-1"}
  const continuedNews=await post("talk",{...quoteNews,question:"然后呢？"})
  assert.equal(continuedNews.pair.answer,storyPick.story)
  storyPick=reviewPick=undefined
@@ -606,45 +606,45 @@ try{
  assert.doesNotMatch(noNext.pair.answer,/和你一起去|续航|又飞回来了/)
  add.run("actual-response",other,"","那我也等一会。",old+3000,"old-start")
  db.exec("UPDATE messages SET replyTo='old-answer' WHERE id='actual-response'")
- storyPick={story:"新名字海潮也打算再等一等。"}
- reviewPick={pick:1,prior:"看海鸥",reply:"飞过灯塔"}
+ storyPick={story:"新名字海潮说也等一阵子。"}
+ reviewPick={pick:1,prior:"A1-1",reply:"B1-1"}
  const realNext=await post("talk",{...askFriend,question:"后来呢？"})
  assert.equal(realNext.pair.answer,storyPick.story)
  db.prepare("UPDATE messages SET body=? WHERE id=?").run("灯塔熄了。海鸥说‘晚安’。后来风好大。","old-start")
  db.prepare("UPDATE messages SET body=? WHERE id=?").run("我还在等。要是它飞回来了，我就拍张照。","old-answer")
  storyPick={story:"我和新名字海潮在灯塔下拍了合照。",brief:"新名字海潮讲到海鸥道晚安，我说它要是回来我就想拍下来。"}
- reviewPick={pick:2,prior:"海鸥说",reply:"要是它飞回来"}
+ reviewPick={pick:2,prior:"A1-2",reply:"B1-2"}
  const conditional=await post("talk",askFriend)
  assert.equal(conditional.pair.answer,storyPick.brief)
  assert.equal(conditional.pair.source,"model")
  assert.equal((await post("home",{whale:reporter})).pairs.at(-1).answer,storyPick.brief)
  const check=JSON.parse(calls.at(-1).input.messages[1].content)
  assert.deepEqual(Object.keys(check),["公开对话","候选"])
- assert.match(check.公开对话[0].回复,/要是它飞回来了/)
+ assert.deepEqual(check.公开对话[0].回复[1],{编号:"B1-2",原文:"要是它飞回来了，我就拍张照。"})
  assert.deepEqual(check.候选,[storyPick.story,storyPick.brief])
  // An approving review still needs both excerpts, from the correct speaker.
- for(const bad of [{pick:0},{pick:1,prior:"飞回来",reply:"海鸥说"},{pick:1,prior:"海鸥说",reply:"合照"}]){
+ for(const bad of [{pick:0},{pick:1,prior:"B1-2",reply:"A1-2"},{pick:1,prior:"A1-2",reply:"B1-99"}]){
   reviewPick=bad
   const blocked=await post("talk",askFriend)
   assert.equal(blocked.pair.source,"record")
   assert.doesNotMatch(blocked.pair.answer,/拍了合照|要是它飞回来了/)
  }
  storyPick={story:"新名字海潮说灯塔熄了。海鸥说‘晚安’。后来风好大。",brief:"我说要是它飞回来了，我就拍张照。"}
- reviewPick={pick:1,prior:"海鸥说",reply:"它飞回来了"}
+ reviewPick={pick:1,prior:"A1-1",reply:"B1-1"}
  const copyLimit=calls.length
  const copy=await post("talk",{...askFriend,question:"最早聊了什么？别照搬原话。"})
  assert.equal(copy.pair.source,"record")
  assert.equal(calls.length,copyLimit+1)
  assert.doesNotMatch(copy.pair.answer,/拍张照|海鸥说/)
  storyPick={story:"新名字海潮说「海鸥说‘晚安’」。",brief:"我们又聊了一个小时。",short:"在「初见海鸥」里，我说想等它回来再拍照。"}
- reviewPick={pick:1,prior:"海鸥",reply:"拍张照"}
+ reviewPick={pick:1,prior:"A1-2",reply:"B1-2"}
  const label=await post("talk",askFriend)
  assert.equal(label.pair.answer,"在《初见海鸥》里，我说想等它回来再拍照。")
  assert.equal(JSON.parse(calls.at(-1).input.messages[1].content).候选.length,1)
  db.prepare("UPDATE messages SET body=? WHERE id=?").run("看见一艘帆船钻进了彩虹里。","old-start")
  db.prepare("UPDATE messages SET body=? WHERE id=?").run("我想给这集起名《彩虹尽头》。","old-answer")
  storyPick={story:"我想给帆船取名叫《彩虹尽头》。",brief:"我给这集起了个名字叫《彩虹尽头》。",short:"对方说帆船穿过彩虹，我想拿《彩虹尽头》当这集的名字。"}
- reviewPick={pick:1,prior:"一艘帆船",reply:"这集"}
+ reviewPick={pick:1,prior:"A1-1",reply:"B1-1"}
  const proposed=await post("talk",askFriend)
  assert.deepEqual(JSON.parse(calls.at(-1).input.messages[1].content).候选,[storyPick.short])
  assert.equal(proposed.pair.answer,storyPick.short)
