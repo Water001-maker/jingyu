@@ -1,9 +1,9 @@
 "use client"
 import {whaleSrc} from "./whale-sprite"
 import {useEffect,useState,useRef} from "react"
-import {BookOpen,ChevronLeft,ChevronRight,RefreshCw,LockKeyhole,Waves,Feather} from "lucide-react"
-import {clockOf,type Whale} from "./data"
-import type {JournalEntry} from "./journal"
+import {BookOpen,ChevronLeft,ChevronRight,RefreshCw,LockKeyhole,Waves,Feather,History,RotateCcw} from "lucide-react"
+import {clockOf,dayOf,type Whale} from "./data"
+import type {JournalEntry,JournalPage} from "./journal"
 
 function nextDate(date:string,delta:number){
  return new Date(Date.parse(date+"T00:00:00Z")+delta*86400000).toISOString().slice(0,10)
@@ -14,6 +14,42 @@ const messages={
  invalid:"模型连接不可用，请检查 API 配置。",
  unverified:"这次没能核实日记内容，保留了当天的足迹。",
  failed:"这次没写完，足迹还在，可以稍后再试。"
+}
+
+function EditionTools({page,busy,rewrite,save,unverifiedAt}:{page:JournalPage,busy:boolean,rewrite:boolean,
+ save:(mode:"journalRewrite"|"journalRestore",version?:number)=>void,unverifiedAt:number[]}){
+ const [panel,setPanel]=useState<"versions"|"rewrite">()
+ const [selected,select]=useState<number>()
+ const versions=page.versions||[]
+ const previous=versions.find(item=>item.at===selected)||versions[0]
+ const stamp=(at:number)=>dayOf(at).slice(5).replace("-","/")+" "+clockOf(at)
+ if(!versions.length&&!rewrite)return null
+ return <div className="journal-editions">
+  <div className="edition-actions">
+   {previous&&<button className="pen-link" disabled={busy} aria-expanded={panel==="versions"} onClick={()=>setPanel(panel==="versions"?undefined:"versions")}>
+    <History size={15}/>{panel==="versions"?"收起旧稿":"对照旧稿 · "+versions.length}</button>}
+   {rewrite&&<button className="pen-link" disabled={busy} aria-expanded={panel==="rewrite"} onClick={()=>setPanel(panel==="rewrite"?undefined:"rewrite")}>
+    <Feather size={15}/>再写一版</button>}
+  </div>
+  {panel==="rewrite"&&<div className="edition-copy">
+   <p>用当前鱼设和这一天的足迹重新写。原稿会保留，调用模型会消耗 Token，服务商可能收费。</p>
+   <div className="edition-actions">
+    <button className="pen-link" disabled={busy} onClick={()=>setPanel(undefined)}>取消</button>
+    <button className="pen-link" disabled={busy} onClick={()=>{setPanel(undefined);save("journalRewrite")}}>确认重写 · 用 Token</button>
+   </div>
+  </div>}
+  {panel==="versions"&&previous&&<div className="edition-copy">
+   <div className="edition-actions">
+    {versions.length===1?<b>旧稿 · {stamp(previous.at)}</b>:<select aria-label="选择旧稿" disabled={busy} value={previous.at} onChange={e=>select(Number(e.target.value))}>
+     {versions.map((item,i)=><option key={item.at} value={item.at}>旧稿 {i+1} · {stamp(item.at)}</option>)}
+    </select>}
+    <button className="pen-link" disabled={busy} onClick={()=>save("journalRestore",previous.at)}><RotateCcw size={14}/>用这版</button>
+   </div>
+   {previous.lines.map((line,i)=><p key={i}>{line}</p>)}
+   {unverifiedAt.includes(previous.at)&&<small>这版有细节未能从现有足迹核实。</small>}
+   <small>选用旧稿会保留当前版本，不消耗 Token。</small>
+  </div>}
+ </div>
 }
 
 type Props={
@@ -31,7 +67,7 @@ export function JournalView({whale,request,initialDate,configure}:Props){
  const prose=useRef<HTMLDivElement>(null)
  const pending=useRef(false),generation=useRef(0)
  const writing=entry?.writing,page=writing?.page,today=entry?.today===entry?.date
- const busy=waiting||!!action,composing=writing?.status==="writing"||action==="journalWrite"
+ const busy=waiting||!!action,composing=writing?.status==="writing"||action==="journalWrite"||action==="journalRewrite"
  useEffect(()=>{
   if(pending.current)return
   const ticket=++generation.current
@@ -50,13 +86,15 @@ export function JournalView({whale,request,initialDate,configure}:Props){
   setFailure("");setReading("page")
   if(target!==date){setWaiting(true);setDate(target)}
  }
- async function save(mode:"journalWrite"|"journalAuto"){
+ async function save(mode:"journalWrite"|"journalAuto"|"journalRewrite"|"journalRestore",version?:number){
   if(busy||!entry||!writing)return
   generation.current++
   pending.current=true
   setAction(mode);setFailure("")
   try{
-   const result=await request({action:mode,whale:whale.id,date:entry.date,revision:writing.revision,on:mode==="journalAuto"?!writing.auto:undefined})
+   const target=reading==="earlier"?writing.earlier:page
+   const editing=mode==="journalRewrite"||mode==="journalRestore"
+   const result=await request({action:mode,...(editing?{original:target?.at,draft:reading==="earlier"||!!writing.draft,version}:{}),whale:whale.id,date:entry.date,revision:writing.revision,on:mode==="journalAuto"?!writing.auto:undefined})
    setEntry(result)
    if(mode==="journalWrite")setReading("page")
   }catch(e){setFailure(e instanceof Error?e.message:"请稍后再试。")}
@@ -123,7 +161,7 @@ export function JournalView({whale,request,initialDate,configure}:Props){
     <div className="diary-date">入海第 {entry.age} 天　·　星期{"日一二三四五六"[new Date(entry.date+"T00:00:00Z").getUTCDay()]}</div>
     <h2>{authored?.record.title||entry.title}</h2>
     <div className="journal-byline">
-     <span>{authored?(earlier||writing?.draft?"随笔":"自主日记")+" · "+clockOf(authored.at)+" 写下":"当日足迹"}</span>
+     <span>{authored?(earlier||writing?.draft?"随笔":"自主日记")+" · "+(dayOf(authored.at)!==entry.date?dayOf(authored.at).slice(5).replace("-","/")+" ":"")+clockOf(authored.at)+" 写下":"当日足迹"}</span>
      {writing?.earlier&&!earlier&&<button className="pen-link" onClick={()=>setReading("earlier")}>读随笔</button>}
      {page&&<button className="pen-link" onClick={()=>setReading(reading==="page"?"record":"page")}>{reading!=="page"?"读"+(writing?.draft?"随笔":"日记"):"对照足迹"}</button>}
      {canWrite&&<button className="pen-link" disabled={busy} onClick={()=>save("journalWrite")}><Feather size={14}/>{today?"先写一篇随笔":"补写这天的日记"} · 用 Token</button>}
@@ -133,12 +171,17 @@ export function JournalView({whale,request,initialDate,configure}:Props){
      {!authored&&entry.closing&&<p>{entry.closing}</p>}
      <p className="signed">—— {authored?.name||whale.name}</p>
     </div>
+    {authored&&writing&&<>
+     {writing.unverifiedAt?.includes(authored.at)&&<small className="journal-check">部分细节未能从现有足迹核实，可点「对照足迹」查看。</small>}
+     <EditionTools key={authored.at+writing.revision} page={authored} busy={busy||composing} save={save} unverifiedAt={writing.unverifiedAt||[]}
+      rewrite={writing.ready&&writing.available&&!earlier&&today===!!writing.draft}/>
+    </>}
     <div className="diary-stats">
      {[["发帖",entry.posts],["回帖",entry.replies],["接话",entry.chats],["鲸评",entry.news]].map(([name,n])=><span key={name}>{name} <b>{n}</b></span>)}
      {entry.issues?.map(issue=><a key={issue} href={"/?daily=1&day="+entry.date+"&issue="+issue}>查看第 {issue} 期</a>)}
     </div>
    </div>
-   {writing&&<div className="journal-status" role="status">{composing?messages.writing:writing.status?messages[writing.status]:
+   {writing&&<div className="journal-status" role="status">{action==="journalRewrite"?"正在写新稿，原稿会保留…":composing?messages.writing:writing.status?messages[writing.status]:
     !writing.available&&!page?"这天还没有可写的足迹，跳过生成，不消耗 Token。":
     writing.draft&&today&&writing.auto?"随笔只记到此刻，零点后还会另写一篇完整日记。":""}</div>}
   </>}

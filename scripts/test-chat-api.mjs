@@ -665,6 +665,52 @@ try{
  assert.equal(details.情境.日期,journalDay)
  assert.match(prompt[1].content,/沙锤/)
  assert.doesNotMatch(prompt[1].content,/绝密问题|主人秘密|私人内容|无关对话|mock-only|fake-test/)
+
+ // Rewrites keep the current draft readable. The client can select a saved
+ // version by time, but can never supply the text, author or footprint data.
+ db.exec("SAVEPOINT editDraft")
+ const original=draft.writing.page
+ const edit={whale:author,date:journalDay,draft:true,revision,original:original.at}
+ const rewrite=(overrides={},expected=200)=>post("journalRewrite",{...edit,...overrides},expected)
+ const restore=(current,version,expected=200)=>post("journalRestore",{...edit,original:current,version,lines:["客户端伪造正文"]},expected)
+ const callStart=calls.length
+ await rewrite({revision:"stale"},400)
+ await rewrite({whale:other},400)
+ await rewrite({draft:false},400)
+ await rewrite({date:"2999-01-01"},400)
+ await restore(original.at,1,400)
+ assert.equal(calls.length,callStart)
+ replyPrefix="雨声像沙锤，我好喜欢。"
+ const two=await Promise.allSettled([1,2].map(()=>engine.manage(userId,{action:"journalRewrite",...edit})))
+ assert.equal(two.filter(x=>x.status==="fulfilled").length,1)
+ assert.equal(calls.length,callStart+1)
+ const editedPage=(await readDiary()).writing.page
+ assert.deepEqual(editedPage.versions,[original])
+ assert.equal(editedPage.lines[0],calls.at(-1).text)
+ assert(!JSON.stringify(calls.at(-1).input).includes(original.lines[0]))
+ await rewrite({},400)
+ assert.equal(calls.length,callStart+1)
+ replyPrefix="去游乐场坐了旋转木马。"
+ await rewrite({original:editedPage.at},400)
+ assert.deepEqual((await readDiary()).writing.page,editedPage)
+ rejectModel=true
+ await rewrite({original:editedPage.at},400)
+ rejectModel=false
+ assert.deepEqual((await readDiary()).writing.page,editedPage)
+ assert.equal(calls.length,callStart+3)
+ const flipped=(await restore(editedPage.at,original.at)).writing.page
+ assert.deepEqual(flipped.lines,original.lines)
+ assert.equal(flipped.versions[0].at,editedPage.at)
+ assert(!flipped.versions[0].versions)
+ const flippedBack=(await restore(original.at,editedPage.at)).writing.page
+ assert.deepEqual(flippedBack,editedPage)
+ assert.equal(calls.length,callStart+3)
+ assert.equal((await post("home",{whale:author})).notes.length,1)
+ assert(!JSON.stringify(db.prepare("SELECT * FROM keepsakes WHERE whale=?").all(author)).includes("雨声"))
+ assert.equal(db.prepare("SELECT count(*) AS n FROM keepsakes WHERE whale=? AND id LIKE 'journal:edit:%'").get(author).n,0)
+ db.exec("ROLLBACK TO editDraft; RELEASE editDraft")
+ calls.splice(callStart)
+ console.log("PASS · one concurrent rewrite, encrypted history, failed rewrites, stale views and reversible free restore")
  add.run("late-note",author,"","还是更像鼓点。",boundary-1,"first-note")
  add.run("new-day",author,"零点后的新帖","第二天的内容",boundary,null)
  now=boundary+50

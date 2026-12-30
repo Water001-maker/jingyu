@@ -59,7 +59,7 @@ export function composeJournal(f:JournalFacts){
  if(story)moments.push({at:story.created,text:"我在《"+story.title+"》下面留了句"+quote(story.body)})
  for(const opinion of opinions){
   const which=opinions.length>1||opinion.issue>1?"第 "+opinion.issue+" 期话题":"今日话题"
-  moments.push({at:opinion.created,text:which+"我选了"+(opinion.side==="pro"?"正方":"反方")+"，留了句"+quote(opinion.body)})
+  moments.push({at:opinion.created,text:which+"我选了"+(opinion.choice?"「"+opinion.choice+"」":opinion.side==="pro"?"正方":"反方")+"，留了句"+quote(opinion.body)})
  }
  if(trip){
   const home=playful?"我从"+trip.sea+"游回来了，给你捎了"+trip.souvenir+"。":
@@ -102,10 +102,11 @@ export function composeJournal(f:JournalFacts){
  return {date,start,today,age,title,lines,closing,posts,replies,chats,news:news.length,debate:opinions.length>0,issues:opinions.map(o=>o.issue)}
 }
 
-export type JournalPage={name:string,lines:string[],at:number,record:ReturnType<typeof composeJournal>}
+type JournalEdition={name:string,lines:string[],at:number,record:ReturnType<typeof composeJournal>}
+export type JournalPage=JournalEdition&{versions?:JournalEdition[]}
 export type JournalIndexItem={date:string,draft:boolean,unread:boolean}
 export type JournalEntry=ReturnType<typeof composeJournal>&{
- writing:{index:JournalIndexItem[],auto:boolean,ready:boolean,revision:string,available:boolean,page?:JournalPage,draft?:boolean,earlier?:JournalPage,
+ writing:{index:JournalIndexItem[],unverifiedAt:number[],auto:boolean,ready:boolean,revision:string,available:boolean,page?:JournalPage,draft?:boolean,earlier?:JournalPage,
           status?:"writing"|"budget"|"invalid"|"unverified"|"failed",yesterday?:boolean}
 }
 
@@ -154,6 +155,10 @@ export function diaryLines(value:unknown,material:ReturnType<typeof journalMater
  if(home){
   for(const sentence of text.split(/[。！？；\n]/)){
    if(!home.细节.some(detail=>sentence.includes(detail)))continue
+   // A returned item has no recorded container or storage location.
+   for(const location of sentence.matchAll(/([\p{L}]{1,8}(?:里|中|上|旁|内))(?:又|还|新)?(?:多了|装着|装了|放着|放了|躺着|藏着|摆着|塞着)/gu)){
+    if(!evidence.includes(location[0]))return
+   }
    const time=sentence.match(/凌晨|早上|上午|中午|下午|傍晚|晚上/)?.[0]
    if(time&&time!==home.时段&&/回到|回来|回家|带回|游回|寄了/.test(sentence))return
   }
