@@ -49,14 +49,15 @@ extension App {
   }
   func activityTick() {
     guard panel.isVisible, swim == nil, returnTask == nil else { return }
-    considerTalking()
     let now = Date()
-    if canWander && state.offer(at: now) {
+    considerTalking(now: now)
+    guard talk.job == nil && state.remark == nil else { return }
+    if canWander && talk.snoozedUntil <= now && state.offer(at: now) {
       nextPeek = now.addingTimeInterval(480)
     } else if canWander && !anchored && now >= nextPeek {
       nextPeek = now.addingTimeInterval(Double.random(in: 540...900))
       goPeek()
-    } else if talk.job == nil && mayRoam && now >= nextRoam, let screen = panel.screen {
+    } else if mayRoam && now >= nextRoam, let screen = panel.screen {
       roam(on: screen)
     }
   }

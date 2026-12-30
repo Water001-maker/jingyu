@@ -265,6 +265,13 @@ extension App {
   }
 
   private func finishRound(animated: Bool, won: Bool) {
+    if animated && !state.quiet && talk.snoozedUntil <= Date() {
+      if won {
+        talk.conversation.afterGame(Remark("六个球都接住了！刚刚配合得真好。", "击掌", "啪！下一局我也接得住。"))
+      } else if state.arcade, let line = stage.roundRemark {
+        talk.conversation.afterGame(line)
+      }
+    }
     clock?.invalidate()
     clock = nil
     fetch = nil

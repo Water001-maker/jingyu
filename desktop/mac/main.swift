@@ -108,6 +108,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
     state.chooseGame = { [weak self] in self?.chooseGame() }
+    state.askScreen = { [weak self] in self?.askTalk() }
     state.later = { [weak self] in self?.snoozeTalk() }
     prepareDeck()
     arena.contentView = stage
@@ -346,6 +347,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       if case .success(let json as String) = result,
         let response = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
       {
+        if self.state.resident?.id != response.pet?.id { self.talk.conversation = Conversation() }
         self.state.receive(response.pet)
         if acknowledging != nil && response.pet?.returned == nil { self.state.expanded = false }
       } else {

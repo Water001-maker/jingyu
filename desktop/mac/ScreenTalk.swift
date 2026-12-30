@@ -71,6 +71,7 @@ enum ScreenTopic: CaseIterable, Sendable {
     }
     return nil
   }
+  var remark: Remark { Remark(lines.randomElement()!, "接话", reply) }
   var lines: [String] {
     switch self {
     case .debug: ["这个报错看着有点凶。要不要跟我讲讲？", "红字冒头啦。我们先找第一条线索？"]
@@ -117,7 +118,9 @@ enum ScreenTopic: CaseIterable, Sendable {
 @MainActor
 final class ScreenTalk {
   private(set) var enabled = UserDefaults.standard.bool(forKey: "screenTalk")
-  var next = Date().addingTimeInterval(60)
+  var conversation = Conversation()
+  var offeredSetup = false
+  var next = Date().addingTimeInterval(11)
   var snoozedUntil = UserDefaults.standard.object(forKey: "talkSnooze") as? Date ?? .distantPast
   var last: ScreenTopic?
   var repeatAfter = Date.distantPast
@@ -127,10 +130,12 @@ final class ScreenTalk {
     job = nil
     enabled = flag
     UserDefaults.standard.set(flag, forKey: "screenTalk")
+    last = nil
+    next = Date().addingTimeInterval(6)
+  }
+  func resume() {
     snoozedUntil = .distantPast
     UserDefaults.standard.removeObject(forKey: "talkSnooze")
-    last = nil
-    next = Date().addingTimeInterval(15)
   }
   func snooze() {
     job?.cancel()
@@ -180,10 +185,9 @@ final class ScreenTalk {
 
 extension App {
   func addTalkMenu(_ menu: NSMenu) {
-    let root = menu.addItem(withTitle: "看屏幕搭话", action: nil, keyEquivalent: "")
-    if talk.enabled {
-      root.title += talk.snoozedUntil > Date() || state.quiet ? " · 已暂停" : " · 已开启"
-    }
+    let paused = talk.snoozedUntil > Date() || state.quiet
+    let root = menu.addItem(
+      withTitle: paused ? "主动搭话 · 已暂停" : "主动搭话", action: nil, keyEquivalent: "")
     root.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
     let list = NSMenu()
     root.submenu = list
@@ -191,18 +195,16 @@ extension App {
       let option = list.addItem(withTitle: name, action: selector, keyEquivalent: "")
       option.target = self
     }
+    item(talk.snoozedUntil > Date() ? "恢复搭话" : "安静一小时", #selector(snoozeTalk))
+    list.addItem(.separator())
     guard #available(macOS 14, *) else {
-      item("需要 macOS 14 或更高版本", nil)
+      item("看屏幕搭话需要 macOS 14 或更高版本", nil)
       return
     }
     item("只识别前台窗口 · 本机处理", nil)
     item(talk.enabled ? "关闭看屏幕搭话" : "开启看屏幕搭话…", #selector(toggleTalk))
-    if talk.enabled {
-      if !CGPreflightScreenCaptureAccess() {
-        item("检查录屏权限…", #selector(askTalk))
-      } else {
-        item(talk.snoozedUntil > Date() ? "恢复搭话" : "安静一小时", #selector(snoozeTalk))
-      }
+    if talk.enabled && !CGPreflightScreenCaptureAccess() {
+      item("等待录屏权限…", #selector(askTalk))
     }
     item("示例对话（不看屏幕）", #selector(sampleTalk))
   }
@@ -215,6 +217,10 @@ extension App {
     }
   }
   @objc func askTalk() {
+    state.endComment()
+    let oldMenu = menuOpen
+    menuOpen = true
+    defer { menuOpen = oldMenu }
     let alert = NSAlert()
     alert.messageText = "让桌宠偶尔看看当前窗口？"
     alert.informativeText =
@@ -222,12 +228,12 @@ extension App {
     alert.addButton(withTitle: "允许并开启")
     alert.addButton(withTitle: "取消")
     guard alert.runModal() == .alertFirstButtonReturn else { return }
-    if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
-      talk.setEnabled(true)
-    } else {
+    // Remember explicit consent across the restart requested by macOS.
+    talk.setEnabled(true)
+    if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
       let info = NSAlert()
-      info.messageText = "尚未开启屏幕搭话"
-      info.informativeText = "在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许鲸语桌宠。按系统提示重新打开应用，再从菜单开启搭话。"
+      info.messageText = "正在等待屏幕录制权限"
+      info.informativeText = "在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许鲸语桌宠。按系统提示重新打开应用即可自动识别。未授权时仍会日常搭话。"
       info.runModal()
     }
   }
@@ -237,10 +243,10 @@ extension App {
     stopSwim(restore: true)
     panel.orderFrontRegardless()
     state.finishInvitation()
-    state.comment(.design, sample: true)
+    state.comment(ScreenTopic.design.remark, sample: true)
   }
   @objc func snoozeTalk() {
-    if talk.snoozedUntil > Date() { talk.setEnabled(true) } else { talk.snooze() }
+    if talk.snoozedUntil > Date() { talk.resume() } else { talk.snooze() }
     state.endComment()
   }
   var canComment: Bool {
@@ -249,35 +255,74 @@ extension App {
       && !deck.isVisible && !window.isVisible && panel.isVisible && swim == nil && returnTask == nil
       && !menuOpen && !NSWorkspace.shared.isVoiceOverEnabled && talk.snoozedUntil <= Date()
   }
-  func considerTalking() {
+  private func say(_ line: Remark, now: Date) {
+    talk.conversation.didSpeak(line, now: now)
+    talk.next = now.addingTimeInterval(120)
+    var offer = false
+    if #available(macOS 14, *), !talk.offeredSetup,
+      UserDefaults.standard.object(forKey: "screenTalk") == nil
+        || (talk.enabled && !CGPreflightScreenCaptureAccess())
+    {
+      offer = true
+      talk.offeredSetup = true
+    }
+    state.comment(line, showScreenOption: offer)
+    state.celebrate()
+  }
+
+  func considerTalking(now: Date) {
+    guard talk.job == nil, canComment else { return }
+    let idle = min(
+      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
+      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
+      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))
+    talk.conversation.observeIdle(idle, now: now)
+    if let event = talk.conversation.event(at: now) {
+      say(event, now: now)
+      return
+    }
+    guard idle < 120 || !talk.conversation.greeted else { return }
     #if !SMOKE
-      guard #available(macOS 14, *), talk.enabled, talk.job == nil, Date() >= talk.next,
-        canComment, CGPreflightScreenCaptureAccess(),
-        min(
-          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
-          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))
-          < 120,
+      if #available(macOS 14, *), idle < 120, talk.enabled, now >= talk.next,
+        CGPreflightScreenCaptureAccess(),
         let app = NSWorkspace.shared.frontmostApplication,
         ScreenTopic.allowed(app.bundleIdentifier ?? "")
-      else { return }
-      let pid = app.processIdentifier
-      talk.next = Date().addingTimeInterval(120)
-      talk.job = Task { [weak self] in
-        defer { if !Task.isCancelled { self?.talk.job = nil } }
-        guard
-          let (id, topic) = try? await ScreenTalk.inspect(
-            pid, permitted: { self?.canComment == true && self?.talk.enabled == true }),
-          !Task.isCancelled,
-          let self, self.canComment, self.talk.enabled,
-          self.talk.last != topic || Date() >= self.talk.repeatAfter,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-          ScreenTalk.frontID(pid) == id
-        else { return }
-        self.talk.last = topic
-        self.talk.repeatAfter = Date().addingTimeInterval(1800)
-        self.talk.next = Date().addingTimeInterval(.random(in: 480...900))
-        self.state.comment(topic)
+      {
+        let pid = app.processIdentifier
+        talk.next = now.addingTimeInterval(120)
+        talk.job = Task { [weak self] in
+          defer { if !Task.isCancelled { self?.talk.job = nil } }
+          let result = try? await ScreenTalk.inspect(
+            pid,
+            permitted: {
+              self?.canComment == true && self?.talk.enabled == true
+            })
+          guard !Task.isCancelled, let self, self.canComment, self.talk.enabled else { return }
+          var topic: ScreenTopic?
+          if let (id, match) = result,
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            ScreenTalk.frontID(pid) == id
+          {
+            topic = match
+          }
+          self.startConversation(screen: topic, now: Date())
+        }
+        return
       }
     #endif
+    startConversation(screen: nil, now: now)
+  }
+
+  func startConversation(screen: ScreenTopic?, now: Date) {
+    if let screen, screen != talk.last || now >= talk.repeatAfter {
+      talk.last = screen
+      talk.repeatAfter = now.addingTimeInterval(1800)
+      say(screen.remark, now: now)
+      talk.next = talk.conversation.next
+    } else if now >= talk.conversation.next {
+      say(
+        talk.conversation.everyday(
+          at: now, form: state.form, destination: state.resident?.destination), now: now)
+    }
   }
 }

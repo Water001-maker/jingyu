@@ -96,16 +96,73 @@
       test.unlockFocus()
       let frame = test.cgImage(forProposedRect: nil, context: nil, hints: nil)!
       precondition(ScreenTopic.recognize(frame) == .design)
-      state.comment(.design)
+      // Trigger the same scheduler as an ordinary desktop timer, with no user input.
+      // The invisible test panel is never made interactive.
+      talk.setEnabled(false)
+      talk.resume()
+      talk.conversation = Conversation()
+      talk.conversation.next = .distantPast
+      talk.next = .distantPast
+      UserDefaults.standard.removeObject(forKey: "screenTalk")
+      panel.alphaValue = 0
+      panel.ignoresMouseEvents = true
+      panel.orderFrontRegardless()
+      state.quiet = true
+      considerTalking(now: Date())
+      precondition(state.remark == nil)
+      state.quiet = false
+      talk.snooze()
+      considerTalking(now: Date())
+      precondition(state.remark == nil)
+      snoozeTalk()
+      precondition(!talk.enabled)
+      // Wait for the app's four-second timer. Do not tap the pet or
+      // invoke the greeting, scheduler or sample action to produce this bubble.
+      for _ in 0..<120 where state.remark == nil {
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+      precondition(state.remark != nil && !state.sample && state.expanded)
+      panel.orderOut(nil)
+      panel.alphaValue = 1
+      panel.ignoresMouseEvents = false
+      try? await Task.sleep(for: .milliseconds(700))
+      capture(panel, "auto-greeting")
+      state.respond()
+      precondition(state.line == state.remark?.reply)
+      state.endComment()
+      let now = Date()
+      startConversation(screen: nil, now: now)
+      precondition(state.remark == nil)
+      startConversation(screen: .design, now: now.addingTimeInterval(130))
       try? await Task.sleep(for: .milliseconds(180))
       capture(panel, "talk")
       state.respond()
       precondition(state.body == ScreenTopic.design.reply && state.expanded)
       state.endComment()
-      precondition(!state.expanded && state.topic == nil)
+      precondition(!state.expanded && state.remark == nil)
+      startConversation(screen: .design, now: now.addingTimeInterval(131))
+      precondition(state.remark == nil)
+      let later = talk.conversation.next
+      startConversation(screen: nil, now: later)
+      precondition(state.remark != nil && state.line != ScreenTopic.design.reply)
+      state.endComment()
+      let game = Remark("测试结束", "好", "嗯")
+      talk.conversation.afterGame(game, now: later)
+      precondition(talk.conversation.event(at: later.addingTimeInterval(4)) == nil)
+      precondition(talk.conversation.event(at: later.addingTimeInterval(48)) == game)
+      precondition(talk.conversation.event(at: later.addingTimeInterval(71)) == nil)
+      talk.conversation.observeIdle(205, now: later.addingTimeInterval(205))
+      talk.conversation.observeIdle(1, now: later.addingTimeInterval(206))
+      precondition(
+        talk.conversation.event(at: later.addingTimeInterval(206))?.text.contains("回来") == true)
+      talk.conversation = Conversation()
+      print(
+        "PASS · timer greeting without capture, quiet, snooze, screen priority, fallback, game and return"
+      )
       talk.snooze()
       precondition(talk.snoozedUntil.timeIntervalSinceNow > 3590)
       talk.setEnabled(false)
+      talk.resume()
       print(
         "PASS · forms, original avatar, Vision OCR on synthetic image, sensitive topic suppression, replies and snooze"
       )

@@ -127,14 +127,17 @@ final class Companion: ObservableObject {
     retreat()
   }
 
-  @Published private(set) var topic: ScreenTopic?
+  @Published private(set) var remark: Remark?
+  var askScreen: () -> Void = {}
+  private(set) var showScreenOption = false
   private(set) var sample = false
   var later: () -> Void = {}
-  func comment(_ subject: ScreenTopic, sample: Bool = false) {
+  func comment(_ subject: Remark, sample: Bool = false, showScreenOption: Bool = false) {
     dismissal?.cancel()
     self.sample = sample
-    topic = subject
-    line = subject.lines.randomElement()!
+    self.showScreenOption = showScreenOption
+    remark = subject
+    line = subject.text
     expanded = true
     dismissal = Task { [weak self] in
       do { try await Task.sleep(for: .seconds(15)) } catch { return }
@@ -142,15 +145,16 @@ final class Companion: ObservableObject {
     }
   }
   func endComment() {
-    guard topic != nil else { return }
+    guard remark != nil else { return }
     dismissal?.cancel()
-    topic = nil
+    remark = nil
+    showScreenOption = false
     sample = false
     line = ""
     expanded = false
   }
   func respond() {
-    guard let subject = topic else { return }
+    guard let subject = remark else { return }
     line = subject.reply
     celebrate()
     dismissal?.cancel()
@@ -160,7 +164,7 @@ final class Companion: ObservableObject {
     }
   }
   var heading: String {
-    if topic != nil { return sample ? "示例 · 没有读取屏幕" : (resident?.name ?? form.name) + " · 悄悄话" }
+    if remark != nil { return sample ? "示例 · 没有读取屏幕" : (resident?.name ?? form.name) + " · 悄悄话" }
     if invitation { return (resident?.name ?? form.name) + " · 陪我玩" }
     if offline {
       return lastSync.map { "离线 · " + $0.formatted(date: .omitted, time: .shortened) + " 同步" }
@@ -231,7 +235,7 @@ final class Companion: ObservableObject {
   }
 
   func greet() {
-    if topic != nil {
+    if remark != nil {
       respond()
       return
     }
@@ -287,16 +291,20 @@ struct FloatingWhale: View {
       Text(state.body).font(.system(size: 14, weight: .medium)).lineLimit(2)
         .fixedSize(horizontal: false, vertical: true).minimumScaleFactor(0.88)
       HStack(spacing: 8) {
-        if let subject = state.topic {
+        if let subject = state.remark {
           if state.sample {
             Button("收起", action: state.endComment)
+          } else if state.showScreenOption {
+            Button("看屏幕搭话…", action: state.askScreen)
           } else {
             Button("安静一小时", action: state.later)
           }
           Spacer()
           if state.line != subject.reply {
-            Button("接话", action: state.respond).padding(.horizontal, 12).padding(.vertical, 4)
-              .background(Color.seafoam, in: Capsule())
+            Button(subject.answer, action: state.respond).padding(.horizontal, 12).padding(
+              .vertical, 4
+            )
+            .background(Color.seafoam, in: Capsule())
           } else {
             Button("好呀", action: state.endComment)
           }
