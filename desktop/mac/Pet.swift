@@ -49,19 +49,22 @@ final class Companion: ObservableObject {
   var move: (Bool) -> Void = { _ in }
   var menu: () -> Void = {}
   var play: () -> Void = {}
+  var chooseGame: () -> Void = {}
+  @Published var arcade = false
   var retreat: () -> Void = {}
   var pauseGame: () -> Void = {}
   var closeGame: () -> Void = {}
   var resetGame: () -> Void = {}
   @Published var invitation = false
   @Published var game: GameBadge?
-  var playing: Bool { game != nil && game?.count != Fetch.goal }
+  var playing: Bool { arcade || (game != nil && game?.count != Fetch.goal) }
   let motor = SwimMotor()
   private var invitationTimeout: Task<Void, Never>?
   private var firstOffer = Date().addingTimeInterval(240)
   var available: Bool {
     guard let r = resident else { return false }
-    return game == nil && !quiet && !offline && !moving && !connecting && !expanded && !saving
+    return !arcade && game == nil && !quiet && !offline && !moving && !connecting && !expanded
+      && !saving
       && !r.asleep
       && r.destination == nil && r.returned == nil && r.status == "在家休息"
   }
@@ -232,7 +235,7 @@ struct FloatingWhale: View {
           if state.resident?.returned != nil && !state.offline {
             Button(state.saving ? "同步中…" : "看过了", action: state.acknowledge).disabled(state.saving)
           } else {
-            Button("一起玩", action: state.play)
+            Button("一起玩", action: state.chooseGame)
           }
         }
       }.foregroundStyle(Color(red: 0.1, green: 0.34, blue: 0.62))

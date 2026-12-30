@@ -53,6 +53,7 @@
         playBall()
         precondition(!state.invitation && !state.expanded)
         await testDesktopBall()
+        await testArcade()
         await testSwim()
         playBall()
         state.pauseGame()

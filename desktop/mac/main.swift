@@ -25,6 +25,25 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let site = URL(string: "https://101.37.15.189")!
   #endif
   let state = Companion()
+  let stage = ArcadeView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+  var displayedStatus = ""
+  private var displayLayout: [CGRect] = []
+  @objc func updateDisplays() {
+    // macOS may post screen-parameter notifications for color/refresh changes too.
+    let layout = NSScreen.screens.map { $0.visibleFrame }
+    guard displayLayout != layout else { return }
+    displayLayout = layout
+    endBall()
+  }
+  let arcadeBar = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 524, height: 44),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let arcadeButton = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 112, height: 42),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let arena = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   var fetch: Fetch?
   var clock: Timer?
   var lastFrame: TimeInterval = 0
@@ -79,7 +98,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.closeGame = { [weak self] in self?.closeBall() }
     state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
-    for overlay in [ballPanel, scorePanel] {
+    state.chooseGame = { [weak self] in self?.chooseGame() }
+    arena.contentView = stage
+    arena.ignoresMouseEvents = true
+    for control in [arcadeBar, arcadeButton] {
+      let view = ArcadeControl(frame: CGRect(origin: .zero, size: control.frame.size))
+      view.stage = stage
+      view.isBar = control === arcadeBar
+      control.contentView = view
+    }
+    for overlay in [ballPanel, scorePanel, arena, arcadeBar, arcadeButton] {
       overlay.isOpaque = false
       overlay.backgroundColor = .clear
       overlay.hasShadow = false
@@ -94,8 +122,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     ballPanel.contentView = ballView
     ballView.setAccessibilityElement(true)
     ballView.setAccessibilityLabel("沙滩球，移动鼠标让鲸鱼游到球下方")
+    updateDisplays()
     NotificationCenter.default.addObserver(
-      self, selector: #selector(endBall), name: NSApplication.didChangeScreenParametersNotification,
+      self, selector: #selector(updateDisplays),
+      name: NSApplication.didChangeScreenParametersNotification,
       object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(endBall), name: NSWorkspace.willSleepNotification, object: nil)
@@ -142,7 +172,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.panel.isVisible, !self.state.moving else { return }
-        guard self.fetch == nil else { return }
+        guard !self.state.playing else { return }
         let point = self.panel.mouseLocationOutsideOfEventStream
         let inside =
           NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
@@ -193,11 +223,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     item("打开我的海湾", #selector(openBay))
     item("看看近况", #selector(checkIn))
-    if fetch != nil {
-      item("收起沙滩球", #selector(closeBall))
-    } else {
-      item("和鲸鱼玩接球", #selector(playBall))
+    if state.playing {
+      item(state.arcade ? "结束游戏" : "收起沙滩球", #selector(closeBall))
     }
+    addGames(to: menu)
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
     item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))

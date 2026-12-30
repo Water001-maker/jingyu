@@ -162,6 +162,7 @@ struct GameBadge: Equatable {
 
 extension App {
   @objc func playBall() {
+    if state.arcade { endBall() }
     guard let screen = panel.screen ?? NSScreen.main else { return }
     // Replaying during the glide keeps the original home and starts here.
     returnTask?.cancel()
@@ -245,7 +246,7 @@ extension App {
   }
 
   @objc func closeBall() {
-    guard fetch != nil else {
+    guard fetch != nil || state.arcade else {
       dismissScore()
       return
     }
@@ -254,7 +255,7 @@ extension App {
 
   // Account changes, display changes, sleep and termination need a synchronous reset.
   @objc func endBall() {
-    guard fetch != nil || startPoint != nil || state.game != nil else { return }
+    guard state.arcade || fetch != nil || startPoint != nil || state.game != nil else { return }
     finishRound(animated: false, won: false)
   }
 
@@ -262,6 +263,13 @@ extension App {
     clock?.invalidate()
     clock = nil
     fetch = nil
+    if state.arcade {
+      arcadeBar.orderOut(nil)
+      arcadeButton.orderOut(nil)
+      displayedStatus = ""
+      arena.orderOut(nil)
+      state.arcade = false
+    }
     if ballPanel.isVisible { ballPanel.orderOut(nil) }
     panel.ignoresMouseEvents = false
     nextPeek = Date().addingTimeInterval(240)
