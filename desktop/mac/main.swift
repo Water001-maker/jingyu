@@ -29,6 +29,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   var clock: Timer?
   var lastFrame: TimeInterval = 0
   var startPoint: CGPoint?
+  var returnTask: Task<Void, Never>?
+  var replayTimeout: Task<Void, Never>?
   let ballView = BallView(frame: NSRect(x: 0, y: 0, width: 68, height: 68))
   let scorePanel = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 326, height: 54),
@@ -74,7 +76,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     panel.showMenu = state.menu
     state.play = { [weak self] in self?.playBall() }
     state.retreat = { [weak self] in self?.goPeek() }
-    state.closeGame = { [weak self] in self?.endBall() }
+    state.closeGame = { [weak self] in self?.closeBall() }
+    state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
     for overlay in [ballPanel, scorePanel] {
       overlay.isOpaque = false
@@ -165,6 +168,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     let mouse = NSEvent.mouseLocation
     if dragOrigin == nil {
+      if returnTask != nil {
+        returnTask?.cancel()
+        returnTask = nil
+        startPoint = nil
+      }
       stopSwim(restore: false)
       dragOrigin = (mouse, panel.frame.origin)
     }
@@ -186,7 +194,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     item("打开我的海湾", #selector(openBay))
     item("看看近况", #selector(checkIn))
     if fetch != nil {
-      item("收起沙滩球", #selector(endBall))
+      item("收起沙滩球", #selector(closeBall))
     } else {
       item("和鲸鱼玩接球", #selector(playBall))
     }

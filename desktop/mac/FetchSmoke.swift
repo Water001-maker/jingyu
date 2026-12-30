@@ -2,7 +2,7 @@
   import AppKit
 
   extension App {
-    func testDesktopBall() {
+    func testDesktopBall() async {
       clock?.invalidate()
       let start = startPoint!
       let sameWhale = panel.contentView
@@ -27,21 +27,76 @@
       precondition(fetch!.turn == .missed && fetch!.catches == 0)
       fetch!.advance(0.9, pointer: away)
       precondition(fetch!.turn == .ready)
-      for _ in 0..<1800 {
-        let pointer = CGPoint(x: fetch!.ball.x, y: area.minY + 130)
-        fetch!.advance(1 / 60, pointer: pointer)
-        if fetch!.turn == .celebrating { break }
+      func win() {
+        for _ in 0..<1800 {
+          let pointer = CGPoint(x: fetch!.ball.x, y: area.minY + 130)
+          fetch!.advance(1 / 60, pointer: pointer)
+          if fetch!.turn == .celebrating { break }
+        }
+        precondition(fetch!.turn == .celebrating)
+        drawTurn()
+        precondition(state.game?.count == 6 && panel.contentView === sameWhale)
+        precondition(fetch == nil && clock == nil && !state.playing && !panel.ignoresMouseEvents)
+        precondition(replayTimeout != nil)
       }
-      drawTurn()
-      precondition(
-        state.game?.count == 6 && fetch!.turn == .celebrating && panel.contentView === sameWhale)
-      fetch!.advance(10, pointer: left)
-      precondition(fetch!.expired)
+      win()
+      let began = ProcessInfo.processInfo.systemUptime
+      let finished = panel.frame.origin
+      var previous = hypot(finished.x - start.x, finished.y - start.y)
+      var steps = 0
+      for _ in 0..<100 where returnTask != nil {
+        try? await Task.sleep(for: .milliseconds(10))
+        let point = panel.frame.origin
+        let distance = hypot(point.x - start.x, point.y - start.y)
+        precondition(distance <= previous + 1)
+        if distance < previous { steps += 1 }
+        previous = distance
+      }
+      let elapsed = ProcessInfo.processInfo.systemUptime - began
+      print("PASS · finish to home", elapsed, "s; glide steps", steps)
+      precondition(returnTask == nil && panel.frame.origin == start && startPoint == nil)
+      precondition(state.game?.count == 6 && !state.playing)
+      // The replay affordance can expire independently of the pet.
+      for _ in 0..<50 where replayTimeout != nil {
+        try? await Task.sleep(for: .milliseconds(100))
+      }
+      precondition(state.game == nil && replayTimeout == nil)
       playBall()
+      win()
+      state.play()
       precondition(fetch!.catches == 0 && startPoint == start)
+      precondition(replayTimeout == nil && returnTask == nil && state.playing)
+      state.pauseGame()
+      state.closeGame()
+      precondition(clock == nil && state.game == nil && !panel.ignoresMouseEvents)
       endBall()
       precondition(panel.frame.origin == start && !ballPanel.isVisible && !scorePanel.isVisible)
-      precondition(clock == nil && state.game == nil && !panel.ignoresMouseEvents)
+      // An explicit close while far from home also unlocks the pet immediately.
+      playBall()
+      let target = start.x < area.midX ? right : left
+      fetch!.advance(0.45, pointer: target)
+      drawTurn()
+      state.closeGame()
+      precondition(fetch == nil && clock == nil && state.game == nil && !state.playing)
+      try? await Task.sleep(for: .milliseconds(650))
+      precondition(panel.frame.origin == start && returnTask == nil)
+
+      // A new drag owns the pet, even if the previous glide is still sleeping.
+      if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        playBall()
+        fetch!.advance(0.45, pointer: target)
+        drawTurn()
+        state.closeGame()
+        precondition(returnTask != nil)
+        try? await Task.sleep(for: .milliseconds(45))
+        drag(true)
+        drag(false)
+        precondition(returnTask == nil && startPoint == nil)
+        let chosen = panel.frame.origin
+        try? await Task.sleep(for: .milliseconds(530))
+        precondition(panel.frame.origin == chosen)
+        panel.setFrameOrigin(start)
+      }
 
       for width in [800, 1440, 3840] {
         for slow in [true, false] {

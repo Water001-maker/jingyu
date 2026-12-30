@@ -52,7 +52,7 @@
         precondition(state.offer(at: later.addingTimeInterval(14400)))
         playBall()
         precondition(!state.invitation && !state.expanded)
-        testDesktopBall()
+        await testDesktopBall()
         await testSwim()
         playBall()
         state.pauseGame()

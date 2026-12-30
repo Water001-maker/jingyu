@@ -52,8 +52,10 @@ final class Companion: ObservableObject {
   var retreat: () -> Void = {}
   var pauseGame: () -> Void = {}
   var closeGame: () -> Void = {}
+  var resetGame: () -> Void = {}
   @Published var invitation = false
   @Published var game: GameBadge?
+  var playing: Bool { game != nil && game?.count != Fetch.goal }
   let motor = SwimMotor()
   private var invitationTimeout: Task<Void, Never>?
   private var firstOffer = Date().addingTimeInterval(240)
@@ -122,7 +124,7 @@ final class Companion: ObservableObject {
     let first = connecting
     if changed {
       firstOffer = Date().addingTimeInterval(240)
-      closeGame()
+      resetGame()
     }
     if changed || next?.status != "在家休息" || next?.returned != nil || next?.destination != nil {
       finishInvitation()
@@ -148,7 +150,7 @@ final class Companion: ObservableObject {
       presented = ""
       return
     }
-    if game == nil && r.returned != nil && r.event != presented && !quiet && !r.asleep {
+    if !playing && r.returned != nil && r.event != presented && !quiet && !r.asleep {
       presented = r.event
       expanded = true
     }
@@ -156,7 +158,7 @@ final class Companion: ObservableObject {
   }
 
   func clear() {
-    closeGame()
+    resetGame()
     receive(nil)
     lastSync = nil
     expanded = !quiet
@@ -252,7 +254,7 @@ struct FloatingWhale: View {
   var body: some View {
     VStack(spacing: 4) {
       Spacer(minLength: 0)
-      if state.game == nil && state.expanded {
+      if !state.playing && state.expanded {
         bubble
       }
       ZStack(alignment: .bottom) {
@@ -268,7 +270,7 @@ struct FloatingWhale: View {
               withAnimation(.easeInOut(duration: 1.8).repeatForever()) { float = true }
             }
           }
-        if state.game == nil
+        if !state.playing
           && (state.resident?.asleep == true || state.quiet || state.offline
             || state.resident?.destination != nil)
         {
@@ -285,7 +287,7 @@ struct FloatingWhale: View {
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { value in
-          if state.game != nil { return }
+          if state.playing { return }
           if !state.moving && hypot(value.translation.width, value.translation.height) > 3 {
             state.finishInvitation()
             state.moving = true
@@ -294,7 +296,7 @@ struct FloatingWhale: View {
             state.move(true)
           }
         }.onEnded { _ in
-          if state.game != nil { return }
+          if state.playing { return }
           if state.moving {
             state.moving = false
             state.move(false)
@@ -304,10 +306,10 @@ struct FloatingWhale: View {
         }
       )
       .accessibilityElement().accessibilityLabel("摸摸" + (state.resident?.name ?? "小鲸鱼"))
-      .accessibilityAction { if state.game == nil { state.greet() } else { state.closeGame() } }
+      .accessibilityAction { if !state.playing { state.greet() } else { state.closeGame() } }
       .onHover { hovering = $0 }
       .overlay(alignment: .bottomTrailing) {
-        if state.game == nil && (hovering || state.expanded) {
+        if !state.playing && (hovering || state.expanded) {
           Button(action: state.menu) {
             Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).frame(
               width: 23, height: 23

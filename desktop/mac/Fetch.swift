@@ -21,7 +21,7 @@ struct Fetch {
   private var top: CGFloat { area.maxY - 100 }
   private var fallTime: CGFloat { reduced ? 2.2 : max(1.22, 1.62 - CGFloat(catches) * 0.08) }
   private var gravity: CGFloat { 2 * (top - bottom) / (fallTime * fallTime) }
-  var expired: Bool { idle > 45 || (turn == .celebrating && time > 9) }
+  var expired: Bool { idle > 45 }
   var badge: String {
     if paused { return "休息一下" }
     switch turn {
@@ -63,7 +63,7 @@ struct Fetch {
       x: min(area.maxX - 65, max(area.minX + 65, pointer.x)),
       y: min(top - 120, max(area.minY + 58, pointer.y - 42)))
     var left = seconds
-    while left > 0 && !expired {
+    while left > 0 && !expired && turn != .celebrating {
       let dt = min(left, 1 / 120)
       step(dt, aim: aim)
       left -= dt
@@ -72,7 +72,6 @@ struct Fetch {
   private mutating func step(_ dt: CGFloat, aim: CGPoint) {
     time += dt
     idle += dt
-    guard turn != .celebrating else { return }
     let blend = 1 - exp(-dt * 26)
     whale.x += (aim.x - whale.x) * blend
     whale.y += (aim.y - whale.y) * blend
@@ -164,6 +163,11 @@ struct GameBadge: Equatable {
 extension App {
   @objc func playBall() {
     guard let screen = panel.screen ?? NSScreen.main else { return }
+    // Replaying during the glide keeps the original home and starts here.
+    returnTask?.cancel()
+    returnTask = nil
+    replayTimeout?.cancel()
+    replayTimeout = nil
     state.finishInvitation()
     stopSwim(restore: true)
     state.deferPlay(hours: 2)
@@ -202,7 +206,7 @@ extension App {
     }
     guard !menuOpen, fetch?.paused == false else { return }
     fetch?.advance(min(0.06, elapsed), pointer: NSEvent.mouseLocation)
-    if fetch?.expired == true { endBall() } else { drawTurn() }
+    if fetch?.expired == true { closeBall() } else { drawTurn() }
   }
   func pauseBall() {
     guard var game = fetch, game.turn != .celebrating else { return }
@@ -221,7 +225,7 @@ extension App {
     let badge = GameBadge(text: f.badge, count: f.catches, paused: f.paused)
     if state.game != badge { state.game = badge }
     if f.turn == .celebrating {
-      if ballPanel.isVisible { ballPanel.orderOut(nil) }
+      finishRound(animated: true, won: true)
       return
     }
     let newOrigin = CGPoint(x: (f.ball.x - 34).rounded(), y: (f.ball.y - 34).rounded())
@@ -231,18 +235,83 @@ extension App {
       ballView.needsDisplay = true
     }
   }
+  // A result is just a replay button. It must never keep the game loop or
+  // mouse tracking alive, or delay ordinary pet interactions.
+  private func dismissScore() {
+    replayTimeout?.cancel()
+    replayTimeout = nil
+    if state.game != nil { state.game = nil }
+    if scorePanel.isVisible { scorePanel.orderOut(nil) }
+  }
+
+  @objc func closeBall() {
+    guard fetch != nil else {
+      dismissScore()
+      return
+    }
+    finishRound(animated: true, won: false)
+  }
+
+  // Account changes, display changes, sleep and termination need a synchronous reset.
   @objc func endBall() {
-    guard fetch != nil else { return }
+    guard fetch != nil || startPoint != nil || state.game != nil else { return }
+    finishRound(animated: false, won: false)
+  }
+
+  private func finishRound(animated: Bool, won: Bool) {
     clock?.invalidate()
     clock = nil
     fetch = nil
-    state.game = nil
-    ballPanel.orderOut(nil)
-    scorePanel.orderOut(nil)
+    if ballPanel.isVisible { ballPanel.orderOut(nil) }
     panel.ignoresMouseEvents = false
-    if let startPoint { panel.setFrameOrigin(startPoint) }
-    startPoint = nil
-    if let screen = panel.screen ?? NSScreen.main { position(panel.frame.origin, screen: screen) }
     nextPeek = Date().addingTimeInterval(240)
+    if won {
+      replayTimeout = Task { [weak self] in
+        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+        self?.dismissScore()
+      }
+    } else {
+      dismissScore()
+    }
+
+    returnTask?.cancel()
+    returnTask = nil
+    guard let home = startPoint else { return }
+    let from = panel.frame.origin
+    let dx = home.x - from.x
+    let dy = home.y - from.y
+    let distance = hypot(dx, dy)
+    guard animated, distance > 3, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+      startPoint = nil
+      if let screen = panel.screen ?? NSScreen.main { position(home, screen: screen) }
+      return
+    }
+
+    // Use elapsed time, so a delayed frame cannot prolong the trip.
+    let duration = min(0.48, 0.18 + distance / 4000)
+    let began = ProcessInfo.processInfo.systemUptime
+    returnTask = Task { [weak self] in
+      guard let self else { return }
+      while !Task.isCancelled {
+        let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / duration)
+        let ease = t * t * (3 - 2 * t)
+        let point =
+          t == 1
+          ? home
+          : CGPoint(
+            x: (from.x + dx * ease).rounded(), y: (from.y + dy * ease).rounded())
+        let previous = self.panel.frame.origin
+        if point != previous {
+          self.panel.setFrameOrigin(point)
+          self.state.motor.track(from: previous, to: point)
+        }
+        if t == 1 {
+          self.startPoint = nil
+          self.returnTask = nil
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(16))
+      }
+    }
   }
 }
