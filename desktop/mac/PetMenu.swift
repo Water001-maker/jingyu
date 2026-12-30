@@ -113,8 +113,9 @@ private struct PetMenu: View {
         choose(.profile)
       } label: {
         HStack(spacing: 6) {
-          Image(nsImage: state.form == .whale ? state.image : state.form.portrait())
-            .resizable().interpolation(.none).scaledToFit().frame(width: 44, height: 40)
+          Image(nsImage: state.portrait(state.form))
+            .resizable().interpolation(state.illustrated ? .high : .none).scaledToFit().frame(
+              width: 44, height: 40)
           VStack(alignment: .leading, spacing: 2) {
             Text(state.resident?.name ?? "鲸语").font(.system(size: 15, weight: .bold))
             HStack(spacing: 3) {
@@ -139,8 +140,19 @@ private struct PetMenu: View {
       choose(command)
     } label: {
       VStack(spacing: 4) {
-        Image(decorative: TileCache.icon(pixels), scale: 1).resizable().interpolation(.none)
-          .frame(width: 32, height: 26)
+        if state.illustrated {
+          let symbol =
+            command == .chat
+            ? "bubble.left.and.text.bubble.right.fill"
+            : command == .look ? "display" : "gamecontroller.fill"
+          let color = command == .chat ? Color.teal : command == .look ? Color.blue : Color.orange
+          Image(systemName: symbol).symbolRenderingMode(.hierarchical)
+            .font(.system(size: 22, weight: .bold)).foregroundStyle(color)
+            .frame(width: 32, height: 26)
+        } else {
+          Image(decorative: TileCache.icon(pixels), scale: 1).resizable().interpolation(.none)
+            .frame(width: 32, height: 26)
+        }
         Text(text).font(.system(size: 12, weight: .semibold))
       }.frame(maxWidth: .infinity).frame(height: 62)
     }.buttonStyle(MenuPress(tint: tint, radius: 13))

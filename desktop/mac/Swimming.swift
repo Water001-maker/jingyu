@@ -115,6 +115,24 @@ struct SwimPose {
   }
 }
 
+func drawWake(
+  in context: inout GraphicsContext, pose: SwimPose, power: CGFloat, width: CGFloat,
+  unit: CGFloat = 1
+) {
+  // Draw the wake in water coordinates, always behind the moving flukes.
+  for i in 0..<4 where power > 0.12 {
+    let age = (pose.phase / (2 * .pi) + CGFloat(i) * 0.25).truncatingRemainder(dividingBy: 1)
+    let r = CGFloat(i % 3 + 2) * unit
+    let angle = pose.pitch * .pi / 180
+    let d = width * 0.42 + age * 42 * unit
+    let x = d * cos(angle)
+    let y = d * sin(angle) - (age * 15 - CGFloat(i % 2) * 11 + 4) * unit
+    let ring = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    context.fill(ring, with: .color(.cyan.opacity(0.44 * power * (1 - age))))
+    context.stroke(ring, with: .color(.white.opacity(power * (1 - age))), lineWidth: 1.2 * unit)
+  }
+}
+
 struct SwimmingWhale: View {
   @ObservedObject var motor: SwimMotor
   let image: NSImage
@@ -132,18 +150,7 @@ struct SwimmingWhale: View {
       let peek = reduced ? CGPoint.zero : pose.peek
       context.translateBy(x: size.width / 2 + peek.x * 9, y: size.height / 2 - peek.y * 6)
       context.scaleBy(x: pose.right ? -1 : 1, y: 1)
-      // Draw the wake in water coordinates, always behind the moving flukes.
-      for i in 0..<4 where power > 0.12 {
-        let age = (pose.phase / (2 * .pi) + CGFloat(i) * 0.25).truncatingRemainder(dividingBy: 1)
-        let r = CGFloat(i % 3 + 2)
-        let angle = pose.pitch * .pi / 180
-        let d = w * 0.42 + age * 42
-        let x = d * cos(angle)
-        let y = d * sin(angle) - age * 15 + CGFloat(i % 2) * 11 - 4
-        let ring = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
-        context.fill(ring, with: .color(.cyan.opacity(0.44 * power * (1 - age))))
-        context.stroke(ring, with: .color(.white.opacity(power * (1 - age))), lineWidth: 1.2)
-      }
+      drawWake(in: &context, pose: pose, power: power, width: w)
       let angle = reduced ? 0 : pose.pitch + peek.y * 17 + sin(pose.phase) * power * 3.4 + turn * 8
       context.rotate(by: .degrees(angle))
       context.scaleBy(x: 1 - 0.29 * turn, y: 1 + 0.07 * turn)

@@ -39,6 +39,43 @@ private struct Island: View {
   }
 }
 
+private struct Twilight: View {
+  var body: some View {
+    ZStack {
+      LinearGradient(
+        colors: [
+          Color(red: 0.14, green: 0.19, blue: 0.42),
+          Color(red: 0.29, green: 0.46, blue: 0.77), Color(red: 0.92, green: 0.64, blue: 0.68),
+        ],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+      Circle().fill(
+        LinearGradient(
+          colors: [.white, Color(red: 1, green: 0.77, blue: 0.44)],
+          startPoint: .top, endPoint: .bottom)
+      )
+      .shadow(color: .orange.opacity(0.85), radius: 10).frame(width: 38, height: 38)
+      .offset(x: 62, y: 2)
+      Canvas { ctx, size in
+        for (x, y) in [(152, 21), (205, 33), (289, 13), (318, 32), (192, 10), (225, 15)] {
+          let star = ctx.resolve(Image(systemName: "sparkle").resizable())
+          ctx.draw(
+            star, in: CGRect(x: x, y: y, width: x % 2 == 0 ? 10 : 6, height: x % 2 == 0 ? 10 : 6))
+        }
+        for i in 0...2 {
+          var wave = Path()
+          wave.move(to: CGPoint(x: 0, y: 80))
+          for x in 0...Int(size.width) {
+            let y = 51 + Double(i) * 6 + 4 * sin(Double(x) / 24 + Double(i) * 2.5)
+            wave.addLine(to: CGPoint(x: Double(x), y: y))
+          }
+          wave.addLine(to: CGPoint(x: size.width, y: 80))
+          ctx.fill(wave, with: .color([.white.opacity(0.4), .indigo.opacity(0.58), .seafoam][i]))
+        }
+      }.foregroundStyle(.white)
+    }.clipped()
+  }
+}
+
 struct ReefButton: ButtonStyle {
   let tint: Color
   var chosen = false
@@ -78,8 +115,9 @@ struct PlayDeck: View {
           choose(f)
         } label: {
           VStack(spacing: 1) {
-            Image(nsImage: f == .whale ? state.image : f.portrait())
-              .resizable().interpolation(.none).scaledToFit().frame(width: 55, height: 43)
+            Image(nsImage: state.portrait(f))
+              .resizable().interpolation(state.illustrated ? .high : .none).scaledToFit().frame(
+                width: 55, height: 43)
             Text(f.name).font(.system(size: 12, weight: .bold))
           }.frame(maxWidth: .infinity).frame(height: 73)
             .overlay(alignment: .topTrailing) {
@@ -106,8 +144,19 @@ struct PlayDeck: View {
       }
     } label: {
       HStack(spacing: 9) {
-        Image(decorative: TileCache.icon(art), scale: 1).resizable().interpolation(.none)
-          .scaledToFit().frame(width: 32, height: 32)
+        if state.illustrated {
+          let symbol = [
+            "hare.fill", "sparkles", "seal.fill", "scope", "baseball.fill",
+            "water.waves", "volleyball.fill", "dice.fill",
+          ][i]
+          Image(systemName: symbol).font(.system(size: 24, weight: .semibold))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle([Color.orange, .orange, .pink, .teal, .red, .cyan, .blue, .indigo][i])
+            .frame(width: 32, height: 32)
+        } else {
+          Image(decorative: TileCache.icon(art), scale: 1).resizable().interpolation(.none)
+            .scaledToFit().frame(width: 32, height: 32)
+        }
         VStack(alignment: .leading, spacing: 3) {
           Text(title).font(.system(size: 14, weight: .bold))
           Text(note).font(.system(size: 11, weight: .medium)).foregroundColor(
@@ -128,9 +177,19 @@ struct PlayDeck: View {
             .frame(width: 28, height: 28).background(.white.opacity(0.17), in: Circle())
         }.buttonStyle(.plain).accessibilityLabel("关闭")
       }.padding(.horizontal, 19).padding(.bottom, 9).frame(height: 68)
-        .foregroundColor(.white).background(Island())
+        .foregroundColor(.white).background {
+          if state.illustrated { Twilight() } else { Island() }
+        }
       VStack(spacing: 10) {
-        heading("化形", "sparkles")
+        HStack {
+          heading("化形", "sparkles")
+          Picker("画风", selection: $state.illustrated) {
+            Text("二次元").tag(true)
+            Text("像素").tag(false)
+          }.pickerStyle(.segmented).labelsHidden().frame(width: 142)
+            .help("切换桌宠画风，保留海湾原头像")
+            .onChange(of: state.illustrated) { _ in state.celebrate() }
+        }
         forms
         heading("一起玩", "gamecontroller.fill").padding(.top, 6)
         LazyVGrid(columns: grid, spacing: 10) {

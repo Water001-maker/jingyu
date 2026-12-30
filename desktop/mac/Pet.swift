@@ -43,6 +43,10 @@ final class Companion: ObservableObject {
   private var lastSync: Date?
   let fallback =
     Bundle.main.image(forResource: "blue-spout") ?? NSImage(size: NSSize(width: 64, height: 48))
+  @Published var illustrated = !UserDefaults.standard.bool(forKey: "usePixelPet") {
+    didSet { UserDefaults.standard.set(!illustrated, forKey: "usePixelPet") }
+  }
+  var whaleArt = Illustration.whale(.init())
   var avatar: NSImage?
   var image: NSImage { avatar ?? fallback }
   var onOpen: () -> Void = {}
@@ -224,6 +228,7 @@ final class Companion: ObservableObject {
     }
     if next?.avatar != resident?.avatar {
       avatar = next.flatMap { Data(base64Encoded: $0.avatar) }.flatMap { NSImage(data: $0) }
+      whaleArt = Illustration.whale(.init(avatar))
     }
     resident = next
     lastSync = Date()
@@ -398,7 +403,11 @@ struct FloatingWhale: View {
         Ellipse().fill(.cyan.opacity(state.fishScale < 1 ? 0 : 0.24)).frame(width: 85, height: 9)
           .blur(radius: 2)
         Group {
-          if state.form == .whale {
+          if state.illustrated {
+            IllustratedPet(
+              motor: state.motor, art: state.art(state.form), form: state.form,
+              asleep: state.resident?.asleep == true, reduced: reduced, running: state.running)
+          } else if state.form == .whale {
             SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
           } else {
             WalkingFriend(
@@ -419,13 +428,13 @@ struct FloatingWhale: View {
         }
         .overlay(alignment: .bottom) {
           if let born = state.sparkle, !state.playing, !reduced {
-            ChangeStars(start: born).offset(y: 25)
+            ChangeStars(start: born, illustrated: state.illustrated).offset(y: 25)
           }
           if let start = state.spray, state.form == .whale, !reduced, !state.playing, !state.quiet,
             !state.expanded,
             !state.moving, state.resident?.asleep != true
           {
-            WaterSpout(start: start).offset(y: -80)
+            WaterSpout(start: start, illustrated: state.illustrated).offset(y: -80)
           }
         }
         if !state.playing

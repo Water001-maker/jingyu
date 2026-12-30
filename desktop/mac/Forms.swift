@@ -195,6 +195,7 @@ struct WalkingFriend: View {
 
 struct ChangeStars: View {
   let start: Date
+  let illustrated: Bool
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 30)) { clock in
       Canvas { context, size in
@@ -202,6 +203,22 @@ struct ChangeStars: View {
         context.opacity = 1 - t * t
         for i in 0..<11 {
           let angle = Double(i) * 2.4
+          if illustrated {
+            let x = size.width / 2 + cos(angle) * (59 + 31 * t)
+            let y = size.height / 2 + sin(angle) * (43 + 23 * t) - 5 * t
+            let r: CGFloat = i.isMultiple(of: 2) ? 7 : 4
+            var star = Path()
+            star.move(to: CGPoint(x: x, y: y - r))
+            for j in 1...4 {
+              let a = Double(j - 1) * .pi / 2
+              star.addQuadCurve(
+                to: CGPoint(x: x + cos(a) * r, y: y + sin(a) * r),
+                control: CGPoint(x: x, y: y))
+            }
+            context.stroke(star, with: .color(.white), lineWidth: 1.4)
+            context.fill(star, with: .color(i.isMultiple(of: 2) ? .orange : .teal))
+            continue
+          }
           let x = (size.width / 2 + cos(angle) * (27 + 61 * t)).rounded()
           let y = (size.height / 2 + sin(angle) * (21 + 38 * t) - 10 * t).rounded()
           let color: Color = i % 2 == 0 ? .yellow : .seafoam

@@ -94,6 +94,7 @@ extension App {
 // Only animate droplets during the short burst.
 struct WaterSpout: View {
   let start: Date
+  let illustrated: Bool
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
       Canvas { ctx, size in
@@ -107,6 +108,15 @@ struct WaterSpout: View {
           let w: CGFloat = i % 3 == 0 ? 6 : 4
           ctx.opacity = min(1, max(0, (0.82 - t) * 5))
           let dot = CGRect(x: x.rounded(), y: y.rounded(), width: w, height: w + 2)
+          if illustrated {
+            let bubble = Path(ellipseIn: dot)
+            ctx.fill(bubble, with: .color(.cyan.opacity(0.8)))
+            ctx.stroke(bubble, with: .color(.white.opacity(0.95)), lineWidth: 1)
+            ctx.fill(
+              Path(ellipseIn: CGRect(x: x + 1, y: y + 1, width: 2, height: 2)), with: .color(.white)
+            )
+            continue
+          }
           ctx.fill(Path(dot), with: .color(Color(red: 0.04, green: 0.62, blue: 0.82)))
           ctx.fill(Path(dot.insetBy(dx: 1, dy: 1)), with: .color(.mint))
           ctx.fill(

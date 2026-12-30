@@ -118,6 +118,25 @@
           to: URL(fileURLWithPath: "outputs/" + name + ".png"))
       }
       let original = state.image
+      state.illustrated = false
+      precondition(
+        state.portrait(.whale) === original && UserDefaults.standard.bool(forKey: "usePixelPet"))
+      state.illustrated = true
+      precondition(
+        state.portrait(.whale) !== original && !UserDefaults.standard.bool(forKey: "usePixelPet"))
+      precondition(Illustration.Look(original).top == .bow)
+      for top in [Illustration.Top.sprout, .cap, .bow, .crown, .star] {
+        var look = Illustration.Look()
+        look.top = top
+        let image = Illustration.whale(look).portrait
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+          fatalError("Missing whale")
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        precondition(rep.colorAt(x: 0, y: 0)!.alphaComponent == 0)
+        precondition(rep.colorAt(x: cg.width / 2, y: cg.height / 2)!.alphaComponent > 0.95)
+      }
+      print("PASS · anime ornaments, transparency, palette detection, pixel style restore")
       for f in [PetForm.cat, .dog, .sailor, .whale] {
         transform(f)
         precondition(state.form == f && PetForm.saved == f && state.image === original)
@@ -127,8 +146,23 @@
           }
         }
         try? await Task.sleep(for: .milliseconds(100))
+        precondition(state.art(f).pieces["eyes"] != nil && state.art(f).pieces["blink"] != nil)
         if f == .cat { capture(deck, "island") }
+        capture(panel, "form-" + f.rawValue)
       }
+      let sheet = NSImage(size: CGSize(width: 640, height: 152))
+      sheet.lockFocus()
+      NSColor(red: 0.94, green: 0.98, blue: 1, alpha: 1).setFill()
+      NSBezierPath(roundedRect: CGRect(origin: .zero, size: sheet.size), xRadius: 22, yRadius: 22)
+        .fill()
+      for (index, form) in PetForm.allCases.enumerated() {
+        let image = form == .whale ? Illustration.whale(.init()).portrait : state.portrait(form)
+        image.draw(in: CGRect(x: index * 154 + 17, y: 18, width: 144, height: 114))
+      }
+      sheet.unlockFocus()
+      let sheetRep = NSBitmapImageRep(data: sheet.tiffRepresentation!)!
+      try! sheetRep.representation(using: .png, properties: [:])!.write(
+        to: URL(fileURLWithPath: "outputs/pet-lineup.png"))
       precondition(!ScreenTopic.allowed("com.apple.mail"))
       precondition(ScreenTopic.classify("const a = 3\nfunction start()") == .code)
       precondition(ScreenTopic.classify("画板 图层 登录 付款") == nil)
@@ -284,7 +318,7 @@
       try? await Task.sleep(for: .milliseconds(100))
       await clickMenu(x: 48, fromTop: 90)
       precondition(!menuOpen && chatPanel.isVisible)
-      print("PASS · pixel menu, 27 placements, pin, quiet, click away, escape and chat")
+      print("PASS · pet menu, 27 placements, pin, quiet, click away, escape and chat")
       try? await Task.sleep(for: .milliseconds(500))
       capture(chatPanel, "chat")
       for _ in 0..<12 { chat.append("再去找一片贝壳吧！") }
