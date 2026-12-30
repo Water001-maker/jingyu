@@ -110,6 +110,7 @@ export function blend(a: string, b: string, amount: number) {
 function swim(
   [color, hat, mark, eye, tail, accent]: Look,
   seed: number,
+  faceLeft: boolean,
   palette: Record<string, string>,
   stamp: (x: number, y: number, rows: string[], scale?: number, outline?: boolean) => string,
 ) {
@@ -213,7 +214,7 @@ function swim(
   const flip = build === 1 || (build === 2 && pick(2))
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 52" shape-rendering="crispEdges">',
-    flip ? '<g transform="translate(64 0) scale(-1 1)">' : "<g>",
+    flip && !faceLeft ? '<g transform="translate(64 0) scale(-1 1)">' : "<g>",
     stamp(0, 0, grid.map(row => row.join("")), 2, true),
     stamp(7, browLine[4] * 2 + 2, ["..WWW", "WWW.."]),
     stamp(ex, ey, eyes[eye]),
@@ -226,7 +227,7 @@ function swim(
   ].join("")
 }
 
-function sprite(features: Look, seed: number, procedural: boolean) {
+function sprite(features: Look, seed: number, procedural: boolean, faceLeft: boolean) {
   const [color, hat, mark, eye, tail, accent] = features
   const [base, shade] = tones[color]
   const ink = "#173663",
@@ -303,7 +304,7 @@ function sprite(features: Look, seed: number, procedural: boolean) {
         .join("")
     )
   }
-  if (procedural) return swim(features, seed, palette, stamp)
+  if (procedural) return swim(features, seed, faceLeft, palette, stamp)
   const spots = Array.from({ length: 4 }, (_, i) => {
     const part = seed >>> (8 + i * 6)
     const size = 1 + (part & 1)
@@ -368,9 +369,10 @@ function renderArt({ width, height, palette, pixels }: NonNullable<ReturnType<ty
 }
 
 const cache = new Map<string, { src: string; background: string }>()
-function renderPicture(picture?: string) {
+function renderPicture(picture?: string, faceLeft = false) {
   if (!picture) return
-  const cached = cache.get(picture)
+  const key = (faceLeft ? "left:" : "original:") + picture
+  const cached = cache.get(key)
   if (cached) return cached
   const art = decodeArt(picture)
   let drawing
@@ -379,7 +381,7 @@ function renderPicture(picture?: string) {
     const decoded = decodeLook(picture)
     if (!decoded) return
     drawing = {
-      svg: sprite(decoded.features, decoded.seed, decoded.version === 2),
+      svg: sprite(decoded.features, decoded.seed, decoded.version === 2, faceLeft),
       background: tones[decoded.features[0]][2],
     }
   }
@@ -388,12 +390,14 @@ function renderPicture(picture?: string) {
     background: drawing.background,
   }
   if (cache.size >= 96) cache.delete(cache.keys().next().value!)
-  cache.set(picture, image)
+  cache.set(key, image)
   return image
 }
 export function whaleBackground(picture?: string) {
   return renderPicture(picture)?.background
 }
-export function whaleSrc(face: number, picture?: string) {
-  return renderPicture(picture)?.src ?? "/buddy" + face + ".svg"
+// Native swimming bends the right-hand tail. Keep the RNG stream and the
+// original avatar unchanged, skipping only the final procedural reflection.
+export function whaleSrc(face: number, picture?: string, faceLeft = false) {
+  return renderPicture(picture, faceLeft)?.src ?? "/buddy" + face + ".svg"
 }

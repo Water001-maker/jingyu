@@ -14,20 +14,26 @@ struct Resident: Decodable {
   let id, name, status, activity, greeting, again, avatar: String
   let destination, eta: String?
   let returned: Arrival?
+  var temperament: String?
+  var action: String?
+  var disposition: Temperament { Temperament(rawValue: temperament ?? "") ?? .balanced }
   var asleep: Bool { status == "在家睡觉" }
   var event: String { id + ":" + String(returned?.at ?? 0) }
 }
 
 @MainActor
 final class Companion: ObservableObject {
+  var director = IdleDirector()
+  @Published var clip: IdleClip?
   @Published var resident: Resident?
   @Published var offline = false { didSet { if offline { finishInvitation() } } }
   @Published var connecting = true
-  @Published var expanded = true
+  @Published var expanded = true { didSet { if expanded { clip = nil } } }
   @Published var quiet = UserDefaults.standard.bool(forKey: "quiet") {
     didSet {
       UserDefaults.standard.set(quiet, forKey: "quiet")
       if quiet {
+        clip = nil
         finishInvitation()
         endComment()
         expanded = false
@@ -35,7 +41,7 @@ final class Companion: ObservableObject {
     }
   }
   @Published var line = ""
-  @Published var moving = false
+  @Published var moving = false { didSet { if moving { clip = nil } } }
   @Published var saving = false
   private var presented = ""
   private var tapped = false
@@ -43,8 +49,12 @@ final class Companion: ObservableObject {
   private var lastSync: Date?
   let fallback =
     Bundle.main.image(forResource: "blue-spout") ?? NSImage(size: NSSize(width: 64, height: 48))
-  @Published var illustrated = !UserDefaults.standard.bool(forKey: "usePixelPet") {
-    didSet { UserDefaults.standard.set(!illustrated, forKey: "usePixelPet") }
+  @Published var illustrated = PetStyle.load(nil).illustrated {
+    didSet { if !loadingStyle { saveStyle() } }
+  }
+  private var loadingStyle = false
+  func saveStyle() {
+    PetStyle(form: form, illustrated: illustrated).save(resident?.id)
   }
   var whaleArt = Illustration.whale(.init())
   var avatar: NSImage?
@@ -56,8 +66,8 @@ final class Companion: ObservableObject {
   var menu: () -> Void = {}
   var play: () -> Void = {}
   var chooseGame: () -> Void = {}
-  @Published var arcade = false
-  @Published var form = PetForm.saved
+  @Published var arcade = false { didSet { if arcade { clip = nil } } }
+  @Published var form = PetStyle.load(nil).form { didSet { clip = nil } }
   @Published var running = false
   @Published var sparkle: Date?
   private var changeTask: Task<Void, Never>?
@@ -90,7 +100,7 @@ final class Companion: ObservableObject {
   var closeGame: () -> Void = {}
   var resetGame: () -> Void = {}
   @Published var invitation = false
-  @Published var game: GameBadge?
+  @Published var game: GameBadge? { didSet { if game != nil && clip != nil { clip = nil } } }
   var playing: Bool { arcade || (game != nil && game?.count != Fetch.goal) }
   let motor = SwimMotor()
   private var invitationTimeout: Task<Void, Never>?
@@ -209,7 +219,14 @@ final class Companion: ObservableObject {
   func receive(_ next: Resident?) {
     let changed = next?.id != resident?.id
     let first = connecting
+    if changed || next?.asleep == true { clip = nil }
     if changed {
+      let style = PetStyle.load(next?.id)
+      loadingStyle = true
+      form = style.form
+      illustrated = style.illustrated
+      loadingStyle = false
+      director = IdleDirector()
       firstOffer = Date().addingTimeInterval(240)
       resetGame()
     }
@@ -415,16 +432,18 @@ struct FloatingWhale: View {
               carrying: !state.playing
                 && (state.resident?.returned != nil && state.expanded || state.invitation),
               waving: !state.playing && (state.expanded || state.moving || state.sparkle != nil),
-              running: state.running, reduced: reduced)
+              running: state.running, reduced: reduced, clip: state.clip)
           } else if state.illustrated {
             IllustratedPet(
               motor: state.motor, art: state.art(state.form), form: state.form,
-              asleep: state.resident?.asleep == true, reduced: reduced, running: state.running)
+              asleep: state.resident?.asleep == true, reduced: reduced, running: state.running,
+              clip: state.clip)
           } else if state.form == .whale {
             SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
           } else {
             WalkingFriend(
-              motor: state.motor, form: state.form, reduced: reduced, running: state.running)
+              motor: state.motor, form: state.form, reduced: reduced, running: state.running,
+              clip: state.clip)
           }
         }
         .frame(width: 119, height: 91).padding(.bottom, 5)
@@ -440,6 +459,9 @@ struct FloatingWhale: View {
           }
         }
         .overlay(alignment: .bottom) {
+          if let clip = state.clip, !reduced {
+            IdleProps(clip: clip)
+          }
           if let born = state.sparkle, !state.playing, !reduced {
             ChangeStars(start: born, illustrated: state.illustrated).offset(y: 25)
           }

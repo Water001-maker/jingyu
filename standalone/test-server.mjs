@@ -123,6 +123,9 @@ try {
   const snapshot=(await manage("companion")).pet
   assert.equal(snapshot.id,id)
   assert.equal(snapshot.name,join.name)
+  assert.equal(snapshot.temperament,"curious")
+  assert.ok(snapshot.action)
+  for (const key of ["voice","traits","bio","persona"]) assert.equal(key in snapshot,false)
   assert.equal((await manage("companion",{whale:peer})).pet,null)
   assert.equal((await api({action:"companion",whale:id,viewed:born.state.start})).status,400)
   console.log("PASS · companion profile, session boundaries and invalid return")

@@ -281,6 +281,22 @@ export function letter(c: Card) {
   )
 }
 
+// Only this coarse preference crosses the desktop bridge. Explicit tags take
+// precedence over matches in free text. Mixed preferences use the balanced set.
+export function petTemperament(voice = "", traits = "") {
+  for (const text of [traits, voice]) {
+    const calm = /慢热|害羞|内向|安静|沉稳|温柔|高冷|腼腆/.test(text)
+    const lively = /活泼|外向|调皮|淘气|乐观|冒失|俏皮|热情/.test(text)
+    const curious = /好奇|追问|探索|研究|技术控|爱较真|细心/.test(text)
+    const matches = Number(calm) + Number(lively) + Number(curious)
+    if (matches > 1) return "balanced"
+    if (calm) return "calm"
+    if (lively) return "lively"
+    if (curious) return "curious"
+  }
+  return "balanced"
+}
+
 // The same activity drives the scenery, touch response and private chat.
 // No inference or writes on a tap. A trip never reveals its future souvenir.
 export function bayMoment(s: BayState, id: string, now: number, voice = "") {

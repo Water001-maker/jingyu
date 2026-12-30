@@ -214,9 +214,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       }
     #endif
     connect()
-    Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-      Task { @MainActor in self?.sync() }
-    }
+    #if !SMOKE
+      // The smoke fixture advances through its scripted responses via explicit syncs.
+      Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        Task { @MainActor in self?.sync() }
+      }
+    #endif
     // Only the visible whale and bubble intercept clicks on the desktop.
     Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
       Task { @MainActor in
@@ -282,6 +285,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     if state.playing {
       addCommand(menu, state.arcade ? "结束游戏" : "收起沙滩球", "stop.circle", #selector(closeBall))
     } else {
+      addPastimeMenu(menu)
       addCommand(menu, "归航来信", "envelope.open", #selector(showLetter))
       addCommand(menu, "和我聊聊…", "bubble.left", #selector(openChat))
       if talk.enabled && panel.isVisible {
@@ -315,6 +319,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     hideDeck()
     endBall()
     if panel.isVisible {
+      state.clip = nil
       state.motor.watch(.init())
       state.endComment()
       state.finishInvitation()

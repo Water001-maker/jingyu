@@ -288,7 +288,7 @@ extension App {
   func transform(_ form: PetForm) {
     guard !state.playing, state.form != form else { return }
     state.form = form
-    UserDefaults.standard.set(form.rawValue, forKey: "desktopForm")
+    state.saveStyle()
     state.celebrate()
   }
   func prepareDeck() {

@@ -6,8 +6,13 @@ const source = readFileSync(new URL("../app/bay-life.ts", import.meta.url), "utf
 const js = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText
-const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, bayMoment, pendingReturn, minute, hour, letter, namesOfFinds } =
+const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, bayMoment, petTemperament, pendingReturn, minute, hour, letter, namesOfFinds } =
   await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"))
+assert.equal(petTemperament("很活泼", "慢热"), "calm")
+assert.equal(petTemperament("好奇", "调皮、可爱"), "lively")
+assert.equal(petTemperament("喜欢追问"), "curious")
+assert.equal(petTemperament("温柔又活泼"), "balanced")
+assert.equal(petTemperament(), "balanced")
 const day = 24 * hour,
   morning = Date.parse("2026-01-02T09:00:00+08:00")
 const peers = [

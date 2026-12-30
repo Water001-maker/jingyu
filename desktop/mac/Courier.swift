@@ -70,15 +70,18 @@ enum CourierPose: Int, CaseIterable {
 struct CourierView: View {
   @ObservedObject var motor: SwimMotor
   let asleep, carrying, waving, running, reduced: Bool
+  var clip: IdleClip?
 
   var body: some View {
     let motion = motor.pose
     let peek = reduced || asleep ? CGPoint.zero : motion.peek
     TimelineView(.animation(minimumInterval: 1 / 12, paused: reduced || asleep)) { clock in
-      let pose = CourierPose.select(
-        time: clock.date.timeIntervalSinceReferenceDate,
-        motion: motion, asleep: asleep, carrying: carrying, waving: waving, running: running,
-        reduced: reduced)
+      let pose =
+        clip.flatMap { $0.pose(at: $0.progress) }
+        ?? CourierPose.select(
+          time: clock.date.timeIntervalSinceReferenceDate,
+          motion: motion, asleep: asleep, carrying: carrying, waving: waving, running: running,
+          reduced: reduced)
       let walking = pose == .stride || pose == .pass
       let right = walking && motion.right
       let lift = walking ? 2.5 * abs(sin(motion.phase)) : 0

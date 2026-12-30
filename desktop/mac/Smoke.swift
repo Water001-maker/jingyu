@@ -11,7 +11,7 @@
           print("FAIL: missing snapshot", ready, state.offline)
           exit(2)
         }
-        precondition(state.expanded)
+        precondition(state.expanded && r.disposition == .curious && r.action == "return")
         let view = panel.contentView!
         view.layoutSubtreeIfNeeded()
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -87,7 +87,8 @@
         for _ in 0..<100 where state.offline { try? await Task.sleep(for: .milliseconds(100)) }
         precondition(
           state.resident?.id == "next" && state.line.isEmpty && state.resident?.asleep == true)
-        precondition(!state.expanded)
+        precondition(!state.expanded && state.resident?.disposition == .balanced)
+        precondition(state.clip == nil && state.director.last == nil)
         sync()
         for _ in 0..<100 where syncing { try? await Task.sleep(for: .milliseconds(100)) }
         precondition(!state.offline)

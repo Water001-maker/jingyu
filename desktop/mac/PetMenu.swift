@@ -264,6 +264,7 @@ extension App {
       } else if command == .talk {
         populateTalk(list)
       } else {
+        addPastimeMenu(list)
         addCommand(list, "归航来信", "envelope.open.fill", #selector(showLetter))
         addCommand(list, "看看近况", "info.circle", #selector(checkIn))
         addCommand(list, "立即同步", "arrow.triangle.2.circlepath", #selector(refresh))

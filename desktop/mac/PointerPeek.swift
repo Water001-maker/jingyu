@@ -61,6 +61,23 @@ extension App {
       && !menuOpen && !deck.isVisible && swim == nil && returnTask == nil
       && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       && !NSWorkspace.shared.isVoiceOverEnabled
+    if let clip = state.clip {
+      let t = clip.progress
+      if allowed && allowsPastime && !state.expanded && t < 1
+        && !(moved && hypot(delta.x, delta.y) < 132)
+      {
+        let direction = clip.aim(at: t)
+        let facing: Bool?
+        switch clip.act {
+        case .bubbles: facing = false
+        case .star: facing = t > 0.54
+        default: facing = nil
+        }
+        state.motor.watch(.init(direction: direction, right: facing))
+        return
+      }
+      state.clip = nil
+    }
     if allowed, let glance = talk.glance, Date() < talk.glanceUntil, !moved {
       let distance = max(1, hypot(glance.x, glance.y))
       state.motor.watch(

@@ -158,10 +158,10 @@
       let original = state.image
       state.illustrated = false
       precondition(
-        state.portrait(.whale) === original && UserDefaults.standard.bool(forKey: "usePixelPet"))
+        state.portrait(.whale) === original && !PetStyle.load(state.resident?.id).illustrated)
       state.illustrated = true
       precondition(
-        state.portrait(.whale) !== original && !UserDefaults.standard.bool(forKey: "usePixelPet"))
+        state.portrait(.whale) !== original && PetStyle.load(state.resident?.id).illustrated)
       precondition(Illustration.Look(original).top == .bow)
       for top in [Illustration.Top.sprout, .cap, .bow, .crown, .star] {
         var look = Illustration.Look()
@@ -177,7 +177,9 @@
       print("PASS · anime ornaments, transparency, palette detection, pixel style restore")
       for f in [PetForm.cat, .dog, .sailor, .whale] {
         transform(f)
-        precondition(state.form == f && PetForm.saved == f && state.image === original)
+        precondition(
+          state.form == f && PetStyle.load(state.resident?.id).form == f && state.image === original
+        )
         if f != .whale {
           for step in 0...2 {
             for blink in [false, true] { _ = f.portrait(step: step, blink: blink, wag: blink) }
@@ -233,6 +235,64 @@
       panel.alphaValue = 0
       panel.ignoresMouseEvents = true
       panel.orderFrontRegardless()
+      let suite = UUID().uuidString
+      let defaults = UserDefaults(suiteName: suite)!
+      defaults.set("courier", forKey: "desktopForm")
+      defaults.set(true, forKey: "usePixelPet")
+      let originalStyle = PetStyle.load("first", defaults: defaults)
+      precondition(originalStyle.form == .courier && !originalStyle.illustrated)
+      precondition(PetStyle.load("second", defaults: defaults).form == .whale)
+      PetStyle(form: .cat, illustrated: true).save("second", defaults: defaults)
+      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
+      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
+      defaults.removePersistentDomain(forName: suite)
+      var resident = state.resident!
+      for (mood, favorite) in [(Temperament.calm, Pastime.nap), (.curious, .star), (.lively, .hum)]
+      {
+        resident.temperament = mood.rawValue
+        var director = IdleDirector()
+        precondition(director.pool(resident).filter { $0 == favorite }.count == 6)
+        director.record(favorite, for: mood, now: Date())
+        precondition(!director.pool(resident).contains(favorite))
+        resident.action = "rain"
+        if favorite != .nap {
+          precondition(director.pool(resident).filter { $0 == .nap }.count == 5)
+        }
+        resident.action = nil
+      }
+      resident.temperament = "future"
+      precondition(resident.disposition == .balanced)
+      if allowsPastime {
+        state.expanded = false
+        let menu = NSMenu()
+        addPastimeMenu(menu)
+        let items = menu.items[0].submenu!.items
+        precondition(items.count == Pastime.allCases.count)
+        for (idx, form) in [PetForm.whale, .cat, .dog, .sailor, .courier].enumerated() {
+          state.form = form
+          previewPastime(items[idx])
+          guard let clip = state.clip else { fatalError("Missing preview") }
+          precondition(clip.act == Pastime.allCases[idx])
+          precondition(clip.aim(at: 0) == .zero && clip.aim(at: 1) == .zero)
+          activityTick()
+          precondition(state.remark == nil && state.clip?.act == clip.act)
+          try? await Task.sleep(for: .milliseconds(1150))
+          if clip.act == .bubbles || clip.act == .star {
+            precondition(!state.motor.pose.right)
+          }
+          capture(panel, "idle-" + form.rawValue)
+        }
+        state.form = .whale
+        considerPastime(now: Date().addingTimeInterval(200))
+        precondition(state.clip != nil && state.clip?.act != .hello)
+        state.moving = true
+        precondition(state.clip == nil)
+        state.moving = false
+        state.quiet = true
+        previewPastime(items[0])
+        precondition(state.clip == nil)
+        print("PASS · five idle actions, weighted profiles, rain, no repeats, drag and quiet")
+      }
       state.quiet = true
       considerTalking(now: Date())
       precondition(state.remark == nil)

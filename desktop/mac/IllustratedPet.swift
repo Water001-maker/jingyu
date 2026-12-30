@@ -23,6 +23,7 @@ struct IllustratedPet: View {
   let asleep: Bool
   let reduced: Bool
   let running: Bool
+  var clip: IdleClip?
 
   var body: some View {
     let pose = motor.pose
@@ -32,7 +33,8 @@ struct IllustratedPet: View {
     let isWhale = form == .whale
     TimelineView(.animation(minimumInterval: 1 / 15, paused: still)) { timeline in
       let time = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
-      let closed = asleep || time.truncatingRemainder(dividingBy: 4.3) > 4.14
+      let closed =
+        asleep || clip?.dozing == true || time.truncatingRemainder(dividingBy: 4.3) > 4.14
       let beat = sin(time * 2.7)
       let walk = !still && !isWhale && (running || effort > 0.08)
       let stride = walk ? sin(pose.phase) : 0

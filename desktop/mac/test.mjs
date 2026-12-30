@@ -55,6 +55,7 @@ const server = createServer(async (req, res) => {
           activity: "在擦刚带回的彩虹贝",
           greeting: "快看我的彩虹贝！",
           again: "要摆在门口吗？",
+          ...(round === 4 ? {} : { temperament: "curious", action: "return" }),
           face: 1,
           returned: seen ? undefined : { at: 1844422222222, item: "彩虹贝", place: "泡泡湾" },
         },

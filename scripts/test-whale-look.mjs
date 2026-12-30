@@ -118,6 +118,17 @@ for (const bad of [
   assert.equal(whaleSrc(3, bad), "/buddy3.svg")
 }
 const features = [0, 0, 0, 0, 0, 0]
+let mirrored = 0
+for (let i = 0; i < 300; i++) {
+  const picture = lookPrefix + "000314" + i.toString(16).padStart(8, "0")
+  const original = whaleSrc(0, picture)
+  const expected = decodeURIComponent(original).replace('<g transform="translate(64 0) scale(-1 1)">', '<g>')
+  if (expected !== decodeURIComponent(original)) mirrored++
+  assert.equal(decodeURIComponent(whaleSrc(0, picture, true)), expected)
+  assert.equal(whaleSrc(0, picture), original)
+}
+assert(mirrored > 0 && mirrored < 300)
+console.log("PASS · 300 desktop sprites aligned,", mirrored, "mirrored originals preserved")
 const base = lookPrefix + "00000001234567"
 assert.deepEqual(decodeLook(base).features, features)
 assert.equal(whaleSrc(0, base), whaleSrc(3, base))

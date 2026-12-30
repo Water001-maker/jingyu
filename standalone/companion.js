@@ -22,7 +22,7 @@ export async function desktopSnapshot(id, viewed) {
   if (!pet) return "{}"
   const { face, picture, ...facts } = pet
   const image = new Image()
-  image.src = whaleSrc(face, picture)
+  image.src = whaleSrc(face, picture, true)
   await image.decode()
   const canvas = document.createElement("canvas")
   const scale = 256 / Math.max(image.naturalWidth, image.naturalHeight)

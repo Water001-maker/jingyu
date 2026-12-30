@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers"
-import { advance, arrive, bayMoment, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
+import { advance, arrive, bayMoment, petTemperament, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
 import { one, rows, sql, Problem } from "./engine"
 
@@ -133,7 +133,7 @@ export async function companion(owner: string, whale?: string, viewed?: number) 
   if (viewed !== undefined && (!whale || !Number.isSafeInteger(viewed)))
     throw new Problem("请选择已完成的旅行。")
   const profile = await one(
-    `SELECT w.id,w.name,w.voice,w.face,p.picture FROM whales w LEFT JOIN prefs p ON p.whale=w.id
+    `SELECT w.id,w.name,w.voice,w.face,p.picture,p.traits FROM whales w LEFT JOIN prefs p ON p.whale=w.id
      WHERE w.owner=? AND (?='' OR w.id=?) ORDER BY w.created DESC LIMIT 1`,
     owner, whale ?? "", whale ?? "",
   )
@@ -142,11 +142,12 @@ export async function companion(owner: string, whale?: string, viewed?: number) 
   const snapshot = await updateBay(owner, id, viewed === undefined ? undefined : { kind: "viewed", value: viewed }, false)
   if (!snapshot) return { pet: null }
   const { state, now } = snapshot
-  const { status, activity, greeting, again } = bayMoment(state, id, now, profile.voice)
+  const { status, activity, greeting, again, action } = bayMoment(state, id, now, profile.voice)
   const home = pendingReturn(state)
   const trip = state.away
   return { pet: {
     id, name: profile.name, face: profile.face, picture: profile.picture, status, activity, greeting, again,
+    temperament: petTemperament(profile.voice, profile.traits), action,
     destination: trip ? boards[trip.sea] : undefined,
     eta: trip ? (dayOf(trip.back) === dayOf(now) ? "" : "明天 ") + clockOf(trip.back) : undefined,
     returned: home?.find != null ? { at: home.at, item: namesOfFinds[home.find], place: boards[home.sea] } : undefined,

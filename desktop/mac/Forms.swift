@@ -1,5 +1,40 @@
 import SwiftUI
 
+// The old app stored one global style. Let the first signed-in resident
+// inherit it once. Never overwrite another whale's settings at sign-out.
+struct PetStyle {
+  let form: PetForm
+  let illustrated: Bool
+
+  static func load(_ id: String?, defaults: UserDefaults = .standard) -> PetStyle {
+    let key = id.map { "petStyle." + $0 }
+    if let key, let saved = defaults.dictionary(forKey: key),
+      let name = saved["form"] as? String, let form = PetForm(rawValue: name),
+      let illustrated = saved["illustrated"] as? Bool
+    {
+      return PetStyle(form: form, illustrated: illustrated)
+    }
+    let style = PetStyle(
+      form: PetForm(rawValue: defaults.string(forKey: "desktopForm") ?? "") ?? .whale,
+      illustrated: !defaults.bool(forKey: "usePixelPet"))
+    if let id {
+      style.save(id, defaults: defaults)
+      defaults.removeObject(forKey: "desktopForm")
+      defaults.removeObject(forKey: "usePixelPet")
+    }
+    return style
+  }
+
+  func save(_ id: String?, defaults: UserDefaults = .standard) {
+    if let id {
+      defaults.set(["form": form.rawValue, "illustrated": illustrated], forKey: "petStyle." + id)
+    } else {
+      defaults.set(form.rawValue, forKey: "desktopForm")
+      defaults.set(!illustrated, forKey: "usePixelPet")
+    }
+  }
+}
+
 enum PetForm: String, CaseIterable {
   case whale, cat, dog, sailor, courier
   var name: String {
@@ -10,9 +45,6 @@ enum PetForm: String, CaseIterable {
     case .sailor: "小人"
     case .courier: "信使"
     }
-  }
-  static var saved: PetForm {
-    PetForm(rawValue: UserDefaults.standard.string(forKey: "desktopForm") ?? "") ?? .whale
   }
 
   enum Layer { case whole, body, head }
@@ -170,13 +202,14 @@ struct WalkingFriend: View {
   let form: PetForm
   let reduced: Bool
   let running: Bool
+  var clip: IdleClip?
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 10, paused: reduced)) { timeline in
       let pose = motor.pose
       let t = reduced ? 0 : timeline.date.timeIntervalSinceReferenceDate
       let walking = !reduced && (running || pose.effort > 0.08)
       let step = walking ? [1, 0, 2, 0][Int(t * 9) % 4] : 0
-      let blink = Int(t * 10) % 43 == 42
+      let blink = clip?.dozing == true || Int(t * 10) % 43 == 42
       let body = form.portrait(step: step, wag: Int(t * 3) % 2 == 1, layer: .body)
       let head = form.portrait(blink: blink, layer: .head)
       let peek = reduced ? CGPoint.zero : pose.peek
