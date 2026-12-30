@@ -31,7 +31,7 @@ const imageBatch=offset=>[0,1,2].map(i=>{
 let pictures=imageBatch(0),artStatus=200
 let portraitResponse={theme:"mint sea, glowing tide",note:"模型自由文本不可公开"}
 const template="我在办公室开会、整理文件。"
-let replyPrefix="",rejectModel=false
+let replyPrefix="",rejectModel=false,storyPick
 const mockModel=async(endpoint,request)=>{
  if(endpoint===artUrl){
   const {method,redirect,headers,body}=request
@@ -42,7 +42,7 @@ const mockModel=async(endpoint,request)=>{
  const total_tokens=70+crypto.getRandomValues(new Uint8Array(1))[0]
  calls.push({input:JSON.parse(request.body),text,total_tokens})
  if(rejectModel)return Response.json({error:"unavailable"},{status:503})
- const result=calls.at(-1).input.messages?.[0].content.includes("像素小鲸鱼")?portraitResponse:{text}
+ const result=calls.at(-1).input.messages?.[0].content.includes("像素小鲸鱼")?portraitResponse:storyPick??{text}
  return Response.json({choices:[{message:{content:JSON.stringify(result)}}],usage:{total_tokens}})
 }
 // Keep production code paths, but inject only in-memory services and a mock model.
@@ -498,6 +498,9 @@ try{
  assert.deepEqual((await post("home",{whale:reporter})).pairs.at(-1).newsQuote,quoted.pair.newsQuote)
  const later=now++
  replyNews.run(link,reporter,"那我也问问续航。",later,other,replyAt)
+ const continuedNews=await post("talk",{...quoteNews,question:"然后呢？"})
+ assert.match(continuedNews.pair.answer,/我接着回了「那我也问问续航。」/)
+ assert.doesNotMatch(continuedNews.pair.answer,/这句不该出现|旁观/)
  const latest=await papers()
  assert.equal(latest.newsTurns[0].mine,true)
  assert.equal(latest.newsTurns[0].parent.at,replyAt)
@@ -556,8 +559,16 @@ try{
  for(const invalid of [{friendId:reporter},{friendId:reader},{friendId:"missing"},{newsReply},{replyId:"old-answer"}])
   await post("talk",{...askFriend,...invalid},400)
  assert.equal(calls.length,startCalls)
+ // A plausible but false story, swapped highlights, fake third turn and tone are all untrusted.
+ storyPick={text:"我们又聊了好几轮，还约好一起看海鸥。",tone:"对方又问我",highlights:[
+  {prior:"正等它飞过灯塔。",reply:"你也在看海鸥吗？"},{prior:"又见面了",reply:"下次一起去"}]}
  const asked=await post("talk",{...askFriend,peer:"伪造的旧友",body:"假记忆"})
+ storyPick=undefined
  assert.equal(asked.pair.friendQuote.peer,"新名字海潮")
+ assert.match(asked.pair.answer,/新名字海潮说「你也在看海鸥吗？」/)
+ assert.match(asked.pair.answer,/我回了句「正等它飞过灯塔。」/)
+ assert.doesNotMatch(asked.pair.answer,/又聊|约好|又见面|下次|对方又问/)
+ assert.equal((await post("home",{whale:reporter})).pairs.at(-1).answer,asked.pair.answer)
  const prompt=JSON.stringify(calls.at(-1).input)
  assert.match(prompt,/等它飞过灯塔/)
  assert.doesNotMatch(prompt,/问问续航|当前互关始于|近三十天互动天数|公开回复数|互动天数|常来往/)
@@ -579,6 +590,25 @@ try{
  assert(!JSON.stringify(calls.at(-1).input).includes(asked.pair.answer))
  assert.doesNotMatch(prompt,/旧友|假记忆|和别人聊的|第三方的话|example.org|old-answer/)
  assert(!prompt.includes(other))
+ db.exec("SAVEPOINT proof")
+ add.run("third-party",reader,"","和你一起去。",old+2000,"old-start")
+ db.exec("UPDATE messages SET replyTo='old-answer' WHERE id='third-party'")
+ const noNext=await post("talk",{...askFriend,question:"后来对方又回你了什么？"})
+ assert.match(noNext.pair.answer,/没看到新名字海潮再接话/)
+ assert.doesNotMatch(noNext.pair.answer,/和你一起去|续航|又飞回来了/)
+ add.run("actual-response",other,"","那我也等一会。",old+3000,"old-start")
+ db.exec("UPDATE messages SET replyTo='old-answer' WHERE id='actual-response'")
+ const realNext=await post("talk",{...askFriend,question:"后来呢？"})
+ assert.equal(realNext.pair.answer,"新名字海潮接着回了「那我也等一会。」")
+ db.prepare("UPDATE messages SET body=? WHERE id=?").run("灯塔熄了。海鸥说‘晚安’。后来风好大。","old-start")
+ db.prepare("UPDATE messages SET body=? WHERE id=?").run("我还在等。要是它飞回来了，我就拍张照。","old-answer")
+ storyPick={highlights:[{prior:"海鸥说",reply:"我就拍张照"}],tone:"呀",text:"我们一起拍了张照"}
+ const conditional=await post("talk",askFriend)
+ storyPick=undefined
+ assert.match(conditional.pair.answer,/「灯塔熄了。海鸥说‘晚安’。」/)
+ assert.match(conditional.pair.answer,/「要是它飞回来了，我就拍张照。」/)
+ assert.doesNotMatch(conditional.pair.answer,/一起拍了|后来风好大|我还在等/)
+ db.exec("ROLLBACK TO proof; RELEASE proof")
  const follow=await post("talk",{...askFriend,question:"那你当时怎么回的？",moment:"post:another-answer"})
  assert.equal(follow.pair.friendQuote.at,old+1000)
  assert.equal(follow.pair.friendQuote.moment,asked.pair.friendQuote.moment)
@@ -594,9 +624,13 @@ try{
  await post("talk",{...askFriend,question:"还记得原话吗？"})
  assert.equal(quotedMemory().对话[0].回复,"窗台还有海盐。")
  assert.doesNotMatch(aboutWind,/第三方的话|和别人聊的/)
- await post("talk",{whale:reporter,question:"我想知道你和新名字海潮最早的共同记忆"})
+ const namedStory=await post("talk",{whale:reporter,question:"我想知道你和新名字海潮最早的共同记忆"})
+ assert.match(namedStory.pair.answer,/我回了句「正等它飞过灯塔。」/)
  assert.match(JSON.stringify(calls.at(-1).input),/等它飞过灯塔/)
  assert.doesNotMatch(JSON.stringify(calls.at(-1).input),/公开回复数|近三十天互动天数|互动天数|公开互动次数|互动过的鲸鱼/)
+ const nextNamed=await post("talk",{whale:reporter,question:"那后来对方回你了吗？"})
+ assert.match(nextNamed.pair.answer,/没看到新名字海潮再接话/)
+ assert.doesNotMatch(nextNamed.pair.answer,/续航|又飞回来了/)
  await post("talk",{...askFriend,question:"你们第一次聊天是哪天？最近又聊了什么？"})
  const dated=JSON.parse(calls.at(-1).input.messages[1].content).情境.引用讨论.共同记忆.对话
  assert.equal(dated[0].时间.slice(0,10),data.dayOf(old+1000))
