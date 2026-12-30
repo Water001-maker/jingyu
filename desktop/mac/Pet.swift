@@ -21,13 +21,16 @@ struct Resident: Decodable {
 @MainActor
 final class Companion: ObservableObject {
   @Published var resident: Resident?
-  @Published var offline = false
+  @Published var offline = false { didSet { if offline { finishInvitation() } } }
   @Published var connecting = true
   @Published var expanded = true
   @Published var quiet = UserDefaults.standard.bool(forKey: "quiet") {
     didSet {
       UserDefaults.standard.set(quiet, forKey: "quiet")
-      if quiet { expanded = false }
+      if quiet {
+        finishInvitation()
+        expanded = false
+      }
     }
   }
   @Published var line = ""
@@ -45,8 +48,50 @@ final class Companion: ObservableObject {
   var onAck: (Resident) -> Void = { _ in }
   var move: (Bool) -> Void = { _ in }
   var menu: () -> Void = {}
+  var play: () -> Void = {}
+  var retreat: () -> Void = {}
+  var closeGame: () -> Void = {}
+  @Published var invitation = false
+  @Published var peeking: CGFloat = 0
+  private var invitationTimeout: Task<Void, Never>?
+  private var firstOffer = Date().addingTimeInterval(240)
+  var available: Bool {
+    guard let r = resident else { return false }
+    return !quiet && !offline && !moving && !connecting && !expanded && !saving && !r.asleep
+      && r.destination == nil && r.returned == nil && r.status == "在家休息"
+  }
+  func deferPlay(hours: Double, at now: Date = Date()) {
+    UserDefaults.standard.set(now.addingTimeInterval(3600 * hours), forKey: "nextInvitation")
+  }
+  @discardableResult func offer(at now: Date) -> Bool {
+    let after = UserDefaults.standard.object(forKey: "nextInvitation") as? Date ?? .distantPast
+    guard available, now >= firstOffer, now >= after else { return false }
+    dismissal?.cancel()
+    tapped = false
+    line = ""
+    invitation = true
+    expanded = true
+    deferPlay(hours: 1.5, at: now)
+    invitationTimeout = Task {
+      try? await Task.sleep(for: .seconds(18))
+      if !Task.isCancelled { self.finishInvitation() }
+    }
+    return true
+  }
+  func finishInvitation() {
+    guard invitation else { return }
+    invitationTimeout?.cancel()
+    invitation = false
+    expanded = false
+  }
+  func decline() {
+    finishInvitation()
+    deferPlay(hours: 4)
+    retreat()
+  }
 
   var heading: String {
+    if invitation { return (resident?.name ?? "小鲸鱼") + " · 浪花接力" }
     if offline {
       return lastSync.map { "离线 · " + $0.formatted(date: .omitted, time: .shortened) + " 同步" }
         ?? "暂时离线"
@@ -59,6 +104,7 @@ final class Companion: ObservableObject {
     return r.name + " · " + (r.destination ?? r.status)
   }
   var body: String {
+    if invitation { return "捡到一颗球！要一起玩一局吗？" }
     if !line.isEmpty { return line }
     if offline { return "我在这里等网络回来。" }
     if connecting { return "沿着浪花游过来啦…" }
@@ -71,6 +117,13 @@ final class Companion: ObservableObject {
   func receive(_ next: Resident?) {
     let changed = next?.id != resident?.id
     let first = connecting
+    if changed {
+      firstOffer = Date().addingTimeInterval(240)
+      closeGame()
+    }
+    if changed || next?.status != "在家休息" || next?.returned != nil || next?.destination != nil {
+      finishInvitation()
+    }
     if changed || first || next?.activity != resident?.activity || next?.event != resident?.event {
       dismissal?.cancel()
       line = ""
@@ -100,12 +153,14 @@ final class Companion: ObservableObject {
   }
 
   func clear() {
+    closeGame()
     receive(nil)
     lastSync = nil
     expanded = !quiet
   }
 
   func greet() {
+    finishInvitation()
     dismissal?.cancel()
     expanded = true
     if offline {
@@ -147,6 +202,7 @@ struct FloatingWhale: View {
         Text(state.heading).font(.system(size: 12, weight: .semibold)).lineLimit(1)
         Spacer(minLength: 0)
         Button {
+          state.finishInvitation()
           state.expanded = false
         } label: {
           Image(systemName: "xmark").frame(width: 18, height: 18)
@@ -155,12 +211,24 @@ struct FloatingWhale: View {
       Text(state.body).font(.system(size: 14, weight: .medium)).lineLimit(2)
         .fixedSize(horizontal: false, vertical: true).minimumScaleFactor(0.88)
       HStack(spacing: 8) {
-        Button(action: state.onOpen) {
-          Label(state.resident == nil ? "打开鲸语" : "回海湾", systemImage: "house.fill")
-        }
-        Spacer()
-        if state.resident?.returned != nil && !state.offline {
-          Button(state.saving ? "同步中…" : "看过了", action: state.acknowledge).disabled(state.saving)
+        if state.invitation {
+          Button("下次吧", action: state.decline)
+          Spacer()
+          Button(action: state.play) {
+            Label("接球！", systemImage: "figure.volleyball")
+              .padding(.vertical, 3).padding(.horizontal, 8)
+              .background(Color.yellow.opacity(0.55), in: Capsule())
+          }
+        } else {
+          Button(action: state.onOpen) {
+            Label(state.resident == nil ? "打开鲸语" : "回海湾", systemImage: "house.fill")
+          }
+          Spacer()
+          if state.resident?.returned != nil && !state.offline {
+            Button(state.saving ? "同步中…" : "看过了", action: state.acknowledge).disabled(state.saving)
+          } else {
+            Button("一起玩", action: state.play)
+          }
         }
       }.foregroundStyle(Color(red: 0.1, green: 0.34, blue: 0.62))
         .font(.system(size: 12, weight: .bold)).padding(.top, 3)
@@ -188,7 +256,8 @@ struct FloatingWhale: View {
           .frame(width: 119, height: 91).padding(.bottom, 5)
           .shadow(color: .black.opacity(0.15), radius: 3, y: 4)
           .offset(y: !reduced && float ? -5 : 0)
-          .rotationEffect(.degrees(state.moving && !reduced ? -12 : 0))
+          .rotationEffect(.degrees(reduced ? 0 : state.moving ? -12 : state.peeking * 13))
+          .scaleEffect(x: state.peeking > 0.03 ? -1 : 1, y: 1)
           .scaleEffect(!state.line.isEmpty && !reduced ? 1.06 : 1)
           .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.moving)
           .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.line)
@@ -214,6 +283,7 @@ struct FloatingWhale: View {
       .gesture(
         DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { value in
           if !state.moving && hypot(value.translation.width, value.translation.height) > 3 {
+            state.finishInvitation()
             state.moving = true
             state.move(true)
           } else if state.moving {

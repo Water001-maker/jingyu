@@ -19,10 +19,13 @@ import {
   Info,
   Footprints,
   FastForward,
+  Volleyball,
   MailOpen,
 } from "lucide-react"
 import { api, Face } from "./Den"
 import { Pop } from "./Pop"
+import { RallyGame } from "./RallyGame"
+import { whaleSrc } from "./whale-sprite"
 import { BayCabin } from "./BayCabin"
 import { BayDiary } from "./BayDiary"
 import { BayIcon } from "./BayIcon"
@@ -60,6 +63,7 @@ const sections = [
   "海湾小屋",
   "我的鲸群",
   "关于海湾",
+  "浪花接力",
 ]
 const hints = [
   "随心出发，不带东西",
@@ -128,7 +132,7 @@ export function Bay({
   const [data, setData] = useState<BayResponse | null>(trial ? demoStart : null)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("")
-  const [section, show] = useState(-1),
+  const [section, show] = useState(() => trial && typeof window !== "undefined" && new URLSearchParams(location.search).get("play") === "ball" ? 9 : -1),
     [selected, setSelected] = useState(0),
     [favorites, filter] = useState(false)
   const [diaryDate, setDiaryDate] = useState<string>()
@@ -384,6 +388,9 @@ export function Bay({
           <div className="bay-bubble" aria-live="polite">
             {taps ? (taps === 1 ? moment.greeting : moment.again) : note}
           </div>
+          <button className="bay-ball" onClick={() => open(9)} aria-label="一起玩浪花接力">
+            <Volleyball size={16} />一起玩
+          </button>
           <button className="bay-pause" aria-label={paused ? "播放海景" : "暂停海景"} onClick={toggleMotion}>
             {paused ? <Play size={15} /> : <Pause size={15} />}
           </button>
@@ -790,6 +797,7 @@ export function Bay({
               </>
             )}
             {section === 8 && guide}
+            {section === 9 && <RallyGame name={w.name} src={whaleSrc(w.face, w.picture)} still={paused}/>}
           </div>
         </Pop>
       )}

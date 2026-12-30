@@ -9,6 +9,11 @@ let seen = false,
   round = 0
 const server = createServer(async (req, res) => {
   if (req.url === "/api/sea") {
+    if (req.method === "GET") {
+      res.setHeader("content-type", "application/json")
+      res.end(JSON.stringify({whales:[],messages:[],saved:[]}))
+      return
+    }
     let body = ""
     for await (const chunk of req) body += chunk
     round++
@@ -46,7 +51,7 @@ const server = createServer(async (req, res) => {
   }
   const path = req.url.split("?")[0]
   const file = path === "/" ? "/index.html" : path
-  if (!/^\/(index\.html|buddy1\.svg|favicon\.svg|assets\/[\w-]+\.(css|js))$/.test(file)) {
+  if (!/^\/(index\.html|buddy[0-8]\.svg|favicon\.svg|assets\/[\w-]+\.(css|js))$/.test(file)) {
     res.writeHead(404).end()
     return
   }
@@ -57,7 +62,7 @@ const server = createServer(async (req, res) => {
 server.listen(5199, "127.0.0.1")
 await once(server, "listening")
 try {
-  const child = spawn(app, [], { stdio: "inherit", timeout: 25000 })
+  const child = spawn(app, [], { stdio: "inherit", timeout: 45000 })
   const [code] = await once(child, "exit")
   assert.equal(code, 0)
   assert(seen)

@@ -25,6 +25,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let site = URL(string: "https://101.37.15.189")!
   #endif
   let state = Companion()
+  let court = Court()
+  var swim: Task<Void, Never>?
+  var restingPoint: NSPoint?
+  var nextPeek = Date().addingTimeInterval(110)
+  var menuOpen = false
   let panel = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 236, height: 230),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -57,6 +62,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.menu = { [weak self] in self?.showOptions() }
     state.move = { [weak self] moving in self?.drag(moving) }
     panel.showMenu = state.menu
+    state.play = { [weak self] in self?.playBall() }
+    state.retreat = { [weak self] in self?.goPeek() }
+    state.closeGame = { [weak self] in self?.court.window.close() }
+    court.window.delegate = self
+    Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.activityTick() }
+    }
     let screen = NSScreen.main!.visibleFrame
     panel.setFrameOrigin(NSPoint(x: screen.maxX - 260, y: screen.minY + 28))
     panel.setFrameAutosaveName("JingyuPet")
@@ -121,13 +133,18 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       return
     }
     let mouse = NSEvent.mouseLocation
-    if dragOrigin == nil { dragOrigin = (mouse, panel.frame.origin) }
+    if dragOrigin == nil {
+      stopSwim(restore: false)
+      dragOrigin = (mouse, panel.frame.origin)
+    }
     guard let (start, p) = dragOrigin,
       let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
     else { return }
     position(NSPoint(x: p.x + mouse.x - start.x, y: p.y + mouse.y - start.y), screen: screen)
   }
   func showOptions() { options.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+  func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+  func menuDidClose(_ menu: NSMenu) { menuOpen = false }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     func item(_ title: String, _ command: Selector) {
@@ -135,15 +152,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     item("打开我的海湾", #selector(openBay))
     item("看看近况", #selector(checkIn))
+    item("一起玩浪花接力", #selector(playBall))
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
     item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
     item(panel.isVisible ? "暂时隐藏" : "显示鲸鱼", #selector(toggle))
     item("退出鲸语桌宠", #selector(quit))
   }
-  @objc func quit() { NSApp.terminate(nil) }
+  @objc func quit() {
+    stopSwim(restore: true)
+    NSApp.terminate(nil)
+  }
   @objc func toggle() {
     if panel.isVisible {
+      state.finishInvitation()
+      stopSwim(restore: true)
       panel.orderOut(nil)
     } else {
       panel.orderFrontRegardless()
@@ -151,6 +174,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
   }
   @objc func checkIn() {
+    stopSwim(restore: true)
+    state.finishInvitation()
     panel.orderFrontRegardless()
     state.line = ""
     state.expanded = true
@@ -163,7 +188,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
-  func windowWillClose(_ note: Notification) { sync() }
+  func windowWillClose(_ note: Notification) {
+    if let closing = note.object as? NSWindow, closing === court.window {
+      court.discard()
+      return
+    }
+    sync()
+  }
 
   func connect() {
     guard !channel.isLoading else { return }

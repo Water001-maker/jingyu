@@ -1235,3 +1235,21 @@
   .bay-return-links { gap: 2px; justify-content: space-between; }
   .bay-return-links button { padding: 0 5px; font-size: 13px; }
 }
+.bay-ball {
+  position: absolute;
+  right: 57px;
+  bottom: 16px;
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #5e3b21;
+  background: #ffdf87;
+  box-shadow: 0 2px #bc7848;
+  border-radius: 24px;
+}
+.bay-ball:hover { background: #fff0ae; }
+@media (max-width:795px) {
+  .bay-ball { right: 46px; bottom: 10px; height: 28px; font-size:12px; padding: 0 9px; gap:4px; }
+}
