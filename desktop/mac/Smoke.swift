@@ -55,14 +55,19 @@
         testDesktopBall()
         await testSwim()
         playBall()
-        let served = fetch!.ball
+        state.pauseGame()
+        let served = fetch!.time
+        try? await Task.sleep(for: .milliseconds(100))
+        precondition(fetch!.paused && fetch!.time == served)
+        state.pauseGame()
         try? await Task.sleep(for: .milliseconds(180))
-        precondition(fetch!.ball != served && clock?.isValid == true)
+        precondition(fetch!.time > served && clock?.isValid == true)
         endBall()
         precondition(fetch == nil && clock == nil)
 
         print(
-          "PASS · native desktop ball, click, drag, throw, chase, six catches, replay and restore")
+          "PASS · native desktop ball, pointer control, pause, misses, six catches, replay and restore"
+        )
         // Drop a poll and resume on a different selected whale. The old
         // resident must not be retained once the session disappears.
         sync()

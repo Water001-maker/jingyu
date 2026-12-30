@@ -30,6 +30,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   var lastFrame: TimeInterval = 0
   var startPoint: CGPoint?
   let ballView = BallView(frame: NSRect(x: 0, y: 0, width: 68, height: 68))
+  let scorePanel = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 326, height: 54),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let ballPanel = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 68, height: 68),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -72,16 +75,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.play = { [weak self] in self?.playBall() }
     state.retreat = { [weak self] in self?.goPeek() }
     state.closeGame = { [weak self] in self?.endBall() }
-    ballPanel.isOpaque = false
-    ballPanel.backgroundColor = .clear
-    ballPanel.hasShadow = false
-    ballPanel.level = .floating
-    ballPanel.collectionBehavior = panel.collectionBehavior
-    ballPanel.hidesOnDeactivate = false
-    ballPanel.isReleasedWhenClosed = false
+    state.pauseGame = { [weak self] in self?.pauseBall() }
+    for overlay in [ballPanel, scorePanel] {
+      overlay.isOpaque = false
+      overlay.backgroundColor = .clear
+      overlay.hasShadow = false
+      overlay.level = .floating
+      overlay.collectionBehavior = panel.collectionBehavior
+      overlay.hidesOnDeactivate = false
+      overlay.isReleasedWhenClosed = false
+    }
+    scorePanel.contentView = NSHostingView(rootView: ScoreBar(state: state))
+    scorePanel.showMenu = state.menu
+    ballPanel.ignoresMouseEvents = true
     ballPanel.contentView = ballView
     ballView.setAccessibilityElement(true)
-    ballView.setAccessibilityLabel("鲸鱼的沙滩球，点一下传球，或拖动后松手")
+    ballView.setAccessibilityLabel("沙滩球，移动鼠标让鲸鱼游到球下方")
     NotificationCenter.default.addObserver(
       self, selector: #selector(endBall), name: NSApplication.didChangeScreenParametersNotification,
       object: nil)
@@ -130,15 +139,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.panel.isVisible, !self.state.moving else { return }
+        guard self.fetch == nil else { return }
         let point = self.panel.mouseLocationOutsideOfEventStream
-        let controls =
-          self.state.game.map {
-            NSRect(x: 12 + $0.offset, y: 106, width: 212, height: 60).contains(point)
-          } ?? false
         let inside =
-          controls || NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
-          || (self.state.game == nil && self.state.expanded
-            && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
+          NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
+          || (self.state.expanded && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
         if self.panel.ignoresMouseEvents == inside { self.panel.ignoresMouseEvents = !inside }
       }
     }

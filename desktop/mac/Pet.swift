@@ -50,6 +50,7 @@ final class Companion: ObservableObject {
   var menu: () -> Void = {}
   var play: () -> Void = {}
   var retreat: () -> Void = {}
+  var pauseGame: () -> Void = {}
   var closeGame: () -> Void = {}
   @Published var invitation = false
   @Published var game: GameBadge?
@@ -106,7 +107,7 @@ final class Companion: ObservableObject {
     return r.name + " · " + (r.destination ?? r.status)
   }
   var body: String {
-    if invitation { return "我把球顶给你，你再扔给我？" }
+    if invitation { return "你动动鼠标，带我去接球吧！" }
     if !line.isEmpty { return line }
     if offline { return "我在这里等网络回来。" }
     if connecting { return "沿着浪花游过来啦…" }
@@ -251,29 +252,7 @@ struct FloatingWhale: View {
   var body: some View {
     VStack(spacing: 4) {
       Spacer(minLength: 0)
-      if let badge = state.game {
-        HStack(spacing: 5) {
-          if badge.count == Fetch.goal {
-            Button("再来一局", action: state.play).foregroundStyle(Color.blue)
-          } else {
-            Text("\(badge.count)/\(Fetch.goal)").monospacedDigit().foregroundStyle(
-              Color(red: 0, green: 0.41, blue: 0.48))
-          }
-          Text(badge.text).lineLimit(1).minimumScaleFactor(0.85)
-          Button(action: state.closeGame) {
-            Image(systemName: "xmark.circle.fill").font(.system(size: 17)).frame(
-              width: 22, height: 24)
-          }.help("结束接球，回到原位")
-        }
-        .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
-        .foregroundColor(Color(red: 0.11, green: 0.22, blue: 0.35))
-        .padding(.vertical, 4).padding(.leading, 12).padding(.trailing, 6)
-        .frame(maxWidth: 210)
-        .background(Color(red: 0.92, green: 0.99, blue: 1), in: Capsule())
-        .overlay(Capsule().stroke(.white, lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
-        .offset(x: badge.offset)
-      } else if state.expanded {
+      if state.game == nil && state.expanded {
         bubble
       }
       ZStack(alignment: .bottom) {
@@ -338,5 +317,45 @@ struct FloatingWhale: View {
         }
       }
     }.padding(.bottom, 10).frame(width: 236, height: 230)
+  }
+}
+
+// Keep controls stationary while the whale follows the mouse.
+struct ScoreBar: View {
+  @ObservedObject var state: Companion
+  var body: some View {
+    ZStack {
+      if let badge = state.game {
+        HStack(spacing: 8) {
+          HStack(spacing: 4) {
+            Image(systemName: "volleyball.fill")
+            Text("\(badge.count)/\(Fetch.goal)").monospacedDigit()
+          }
+          .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 30)
+          .background(Color(red: 0.04, green: 0.43, blue: 0.5), in: Capsule())
+          Text(badge.text).lineLimit(1).minimumScaleFactor(0.85)
+          Spacer(minLength: 0)
+          if badge.count == Fetch.goal {
+            Button("再来一局", action: state.play).foregroundStyle(Color.blue)
+          } else {
+            Button(action: state.pauseGame) {
+              Image(systemName: badge.paused ? "play.fill" : "pause.fill")
+                .frame(width: 28, height: 30).contentShape(Rectangle())
+            }.help(badge.paused ? "继续接球" : "暂停接球")
+          }
+          Button(action: state.closeGame) {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 19))
+              .frame(width: 28, height: 30).contentShape(Rectangle())
+          }.help("结束接球，回到原位")
+        }
+        .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+        .foregroundColor(Color(red: 0.11, green: 0.22, blue: 0.35))
+        .padding(.vertical, 5).padding(.leading, 5).padding(.trailing, 8)
+        .frame(width: 310)
+        .background(Color(red: 0.92, green: 0.99, blue: 1), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white, lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+      }
+    }.frame(width: 326, height: 54)
   }
 }
