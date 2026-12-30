@@ -563,6 +563,7 @@ try{
  assert.doesNotMatch(prompt,/问问续航|当前互关始于|近三十天互动天数|公开回复数|互动天数|常来往/)
  const story=JSON.parse(calls.at(-1).input.messages[1].content).情境.引用讨论.共同记忆
  assert.equal(story.对话.length,1)
+ assert.deepEqual(story.初次接话,{地点:"论坛帖子",标题:"初见海鸥",发起:"新名字海潮",接话:"我"})
  assert.equal(story.对话[0].上文作者,"新名字海潮")
  assert.equal(story.对话[0].回复者,"我")
  assert.equal(story.对话[0].时间,undefined)
@@ -577,6 +578,7 @@ try{
  const aboutWind=JSON.stringify(calls.at(-1).input)
  assert(aboutWind.includes("我们最早聊了什么"))
  assert.match(aboutWind,/窗台还有海盐/)
+ assert.doesNotMatch(calls.at(-1).input.messages[1].content,/初次接话/)
  assert.doesNotMatch(aboutWind,/第三方的话|和别人聊的/)
  await post("talk",{whale:reporter,question:"我想知道你和新名字海潮最早的共同记忆"})
  assert.match(JSON.stringify(calls.at(-1).input),/等它飞过灯塔/)

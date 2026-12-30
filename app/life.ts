@@ -267,7 +267,8 @@ export function sharedHistory(p:Friendship,size:number,detail=true,question=""){
   const latest=/最近|后来|上次|现在|最后|还有来往/.test(question)
   const moments=[origin&&p.first,!origin&&best,latest&&p.last].filter((m):m is SharedMoment=>!!m)
   if(!moments.length&&p.last)moments.push(p.last)
-  return {鲸鱼:p.name,对话:[...new Set(moments)].sort((a,b)=>a.at-b.at).map(excerpt)}
+  return {鲸鱼:p.name,初次接话:origin&&p.first?{地点:"thread" in p.first?"论坛帖子":"热点评论区",标题:p.first.title,
+   发起:p.first.mine?p.name:"我",接话:p.first.mine?"我":p.name}:undefined,对话:[...new Set(moments)].sort((a,b)=>a.at-b.at).map(excerpt)}
  }
  return {鲸鱼:p.name,我关注对方:p.following,对方关注我:p.follower,当前互关始于:p.mutualSince?stampOf(p.mutualSince):undefined,
   常来往:p.regular,公开回复数:p.turns,我回复:p.outgoing,对方回复:p.turns-p.outgoing,互动天数:p.days,共同话题数:p.topics,近三十天互动天数:p.recentDays,
