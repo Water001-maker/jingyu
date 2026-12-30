@@ -118,7 +118,14 @@ try {
     assert.equal(r.status,200,action+" "+(r.json().error||""))
     return r.json()
   }
+  assert.equal((await manage("companion")).pet,null)
   const born=await manage("bay")
+  const snapshot=(await manage("companion")).pet
+  assert.equal(snapshot.id,id)
+  assert.equal(snapshot.name,join.name)
+  assert.equal((await manage("companion",{whale:peer})).pet,null)
+  assert.equal((await api({action:"companion",whale:id,viewed:born.state.start})).status,400)
+  console.log("PASS · companion profile, session boundaries and invalid return")
   assert.equal(born.state.trips,0)
   assert.equal((await api({action:"bay",whale:peer})).status,400)
   await Promise.all([

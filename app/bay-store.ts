@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers"
-import { advance, arrive, bayMoment, changeBay, equipment, letter, namesOfFinds, type BayState, type BayUpdate, type Contact } from "./bay-life"
+import { advance, arrive, bayMoment, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
 import { one, rows, sql, Problem } from "./engine"
 
@@ -78,12 +78,17 @@ export async function bayForChat(owner: string, whale: string, now: number, ques
 }
 
 // The owner comes from the authenticated request. Never accept a trip, timestamp or visitor from the client.
-export async function accessBay(owner: string, whale: string, op?: BayUpdate) {
+export function accessBay(owner: string, whale: string, op?: BayUpdate) {
+  return updateBay(owner, whale, op, true)
+}
+
+async function updateBay(owner: string, whale: string, op: BayUpdate | undefined, create: boolean) {
   if (!whale || typeof whale !== "string" || whale.length > 96) throw new Problem("请先选择自己的鲸鱼。")
   const local = env.bayStore
   const owned = () => one("SELECT created FROM whales WHERE id=? AND owner=?", whale, owner)
   for (let attempt = 0; attempt < 4; attempt++) {
     const row = await readBay(owner, whale)
+    if (!row.payload && !create) return null
     const now = Date.now()
     const state: BayState = row.payload ? JSON.parse(row.payload) : arrive(now)
     const result = { state, now, created: row.created }
@@ -118,4 +123,32 @@ export async function accessBay(owner: string, whale: string, op?: BayUpdate) {
     if ((await write.run()).meta.changes) return result
   }
   throw new Problem("海湾正在更新，请稍后再试。")
+}
+
+// Only the selected resident and its current activity leave the site.
+// A desktop poll must not create a bay, read mail, or accept arbitrary edits.
+export async function companion(owner: string, whale?: string, viewed?: number) {
+  if (whale !== undefined && (typeof whale !== "string" || !whale || whale.length > 96))
+    throw new Problem("请选择自己的鲸鱼。")
+  if (viewed !== undefined && (!whale || !Number.isSafeInteger(viewed)))
+    throw new Problem("请选择已完成的旅行。")
+  const profile = await one(
+    `SELECT w.id,w.name,w.voice,w.face,p.picture FROM whales w LEFT JOIN prefs p ON p.whale=w.id
+     WHERE w.owner=? AND (?='' OR w.id=?) ORDER BY w.created DESC LIMIT 1`,
+    owner, whale ?? "", whale ?? "",
+  )
+  if (!profile) return { pet: null }
+  const id = profile.id
+  const snapshot = await updateBay(owner, id, viewed === undefined ? undefined : { kind: "viewed", value: viewed }, false)
+  if (!snapshot) return { pet: null }
+  const { state, now } = snapshot
+  const { status, activity, greeting, again } = bayMoment(state, id, now, profile.voice)
+  const home = pendingReturn(state)
+  const trip = state.away
+  return { pet: {
+    id, name: profile.name, face: profile.face, picture: profile.picture, status, activity, greeting, again,
+    destination: trip ? boards[trip.sea] : undefined,
+    eta: trip ? (dayOf(trip.back) === dayOf(now) ? "" : "明天 ") + clockOf(trip.back) : undefined,
+    returned: home?.find != null ? { at: home.at, item: namesOfFinds[home.find], place: boards[home.sea] } : undefined,
+  } }
 }

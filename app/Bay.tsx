@@ -39,6 +39,7 @@ import {
   letter,
   minute,
   namesOfFinds,
+  pendingReturn,
   weatherAt,
   weatherNames,
   type BayQuote,
@@ -79,6 +80,7 @@ function demoStart(): BayResponse {
   if (state.away) advance(state, "d0", state.away.back, demoPeers)
   const at = state.log[0].at + minute
   state.cards.slice(2).forEach((c) => (c.seen = true))
+  state.viewedReturn = state.log.find(e => e.what === "回家")?.at
   return { state, now: at, created: start }
 }
 type Props = {
@@ -132,9 +134,6 @@ export function Bay({
   const [diaryDate, setDiaryDate] = useState<string>()
   const [fromDiary, setFromDiary] = useState(false)
   const [dialogue, speak] = useState<{key:string; taps:number}>()
-  const [lastLook, setLastLook] = useState<number | null>(null)
-  const seenKey = "bay-visit:" + w.id
-  const firstLook = useRef(true)
   const requests = useRef({ ticket: 0, saving: false })
   const load = async (update?: BayUpdate) => {
     if (requests.current.saving) return
@@ -153,10 +152,6 @@ export function Bay({
       } else {
         const fresh: BayResponse = await api({ action: "bay", whale: w.id, update })
         if (requests.current.ticket === ticket) {
-          const previous = Number(localStorage.getItem(seenKey))
-          if (firstLook.current || fresh.now - previous >= 15 * minute) setLastLook(previous || fresh.now)
-          firstLook.current = false
-          localStorage.setItem(seenKey, String(fresh.now))
           setData(fresh)
         }
       }
@@ -236,14 +231,10 @@ export function Bay({
     : sky === "night" && activity.includes("晒太阳")
       ? "在看海上的月亮"
       : activity
-  const discoveries = s.finds
-    .map((f, i) => ({ ...f, i }))
-    .filter((f) => lastLook && f.at > lastLook)
-    .sort((a, b) => b.at - a.at)
-  const latest = s.log.find((e) => e.what === "回家" && lastLook && e.at > lastLook)
-  const returnFind = discoveries[0]?.i ?? latest?.find
-  const returnTime = discoveries[0]?.at ?? latest?.at
-  const returnCard = s.cards.find(c => c.at === returnTime && c.find === returnFind && c.sea)
+  const latest = pendingReturn(s)
+  const returnFind = latest?.find
+  const returnCard = latest && s.cards.find(c => c.at === latest.at && c.find === returnFind && c.sea)
+  const discoveries = latest ? s.finds.map((f, i) => ({ ...f, i })).filter(f => f.at > (s.viewedReturn ?? latest.at - 1)) : []
   const found = boards.slice(1).map((_, i) => s.finds.slice(i * 3, i * 3 + 3).filter((f) => f.n).length)
   const shelf = s.finds
     .map((f, i) => ({ ...f, i }))
@@ -267,7 +258,6 @@ export function Bay({
   function skip() {
     if (!trial || !data) return
     const copy = structuredClone(data)
-    setLastLook(copy.now)
     copy.now = next + 1
     advance(copy.state, w.id, copy.now, demoPeers)
     setData(copy)
@@ -316,6 +306,7 @@ export function Bay({
         旅行、来信和好友来访都是海湾里的模拟故事，按时间自动生成，不会替鲸鱼发帖、发消息，或读取私聊。离线最多补算
         90 天。信箱最多保存 90 封信，入住信和最多 30 张珍藏的明信片会一直保留。首页的论坛纸条来自真实的帖子和回复。
       </p>
+      <p>回家提醒只展示最近一次归来。读对应来信或点「看过了」，同一账号的其他设备同步后也会收起提醒。点「看过了」不会拆信。</p>
       <p>海湾生活无需密钥，不用 Token。私聊和论坛自由巡游沿用「我的鲸群」中的 API 设置，开启后可能产生费用。</p>
     </div>
   )
@@ -432,18 +423,20 @@ export function Bay({
         </div>
       </div>
       <div className="bay-bottom">
-        {returnFind !== undefined && (
+        {latest && returnFind !== undefined && (
           <div className="bay-slip bay-return">
             <BayIcon i={returnFind + 6} size={32} />
             <span>
-              <b>{trial ? "旅行归来" : "你离开后"}</b>　{w.name}去了一趟{boards[Math.floor(returnFind / 3) + 1]}，
-              {discoveries.length ? "第一次捡到" : "带回了"}
-              {namesOfFinds[returnFind]}
-              {discoveries.length > 1 ? "，一共发现了 " + discoveries.length + " 种新藏品" : ""}。
+              <b>{trial ? "旅行归来" : "你离开后"}</b>　{shortDate(latest.at)}，{w.name}从{boards[latest.sea]}回来，
+              {s.finds[returnFind].at === latest.at ? "第一次捡到" : "带回了"}{namesOfFinds[returnFind]}。
+              {s.viewedReturn && discoveries.length > 1 ? "这段时间共发现 " + discoveries.length + " 种新藏品。" : ""}
             </span>
             <div className="bay-return-links">
-              {returnCard && <button onClick={()=>read(returnCard)}><MailOpen size={15}/>读这封信</button>}
-              <button onClick={()=>open(3)}>看图鉴<ChevronRight size={15}/></button>
+              {returnCard && <button disabled={busy} onClick={() => read(returnCard)}><MailOpen size={15}/>读这封信</button>}
+              <button onClick={() => open(3)}>看图鉴<ChevronRight size={15}/></button>
+              <button disabled={busy} onClick={() => load({ kind: "viewed", value: latest.at })}>
+                <Check size={15}/>看过了
+              </button>
             </div>
           </div>
         )}
@@ -517,7 +510,6 @@ export function Bay({
           <button
             onClick={() => {
               setData(demoStart())
-              setLastLook(null)
               speak(undefined)
               setError("")
             }}

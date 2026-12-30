@@ -1228,3 +1228,10 @@
   .bay-slip.bay-return { flex-wrap: wrap; }
   .bay-return-links { width: 100%; justify-content: flex-end; }
 }
+.bay-return-links { flex-wrap: wrap; }
+.bay-return-links button:last-child { color: #38633c; background: #e5f1d6; }
+.bay-return-links button:last-child:hover { background: #cbe8b5; }
+@media (max-width: 420px) {
+  .bay-return-links { gap: 2px; justify-content: space-between; }
+  .bay-return-links button { padding: 0 5px; font-size: 13px; }
+}

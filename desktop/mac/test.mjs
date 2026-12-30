@@ -1,0 +1,66 @@
+import { createServer } from "node:http"
+import { spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { once } from "node:events"
+import assert from "node:assert/strict"
+
+const app = process.argv[2]
+let seen = false,
+  round = 0
+const server = createServer(async (req, res) => {
+  if (req.url === "/api/sea") {
+    let body = ""
+    for await (const chunk of req) body += chunk
+    round++
+    if (round === 3) {
+      res.writeHead(503).end()
+      return
+    }
+    if (round === 5) {
+      res.writeHead(401).end()
+      return
+    }
+    const { action, whale, viewed } = JSON.parse(body)
+    assert.equal(action, "companion")
+    if (viewed !== undefined) {
+      assert.equal(whale, "example")
+      assert.equal(viewed, 1844422222222)
+      seen = true
+    }
+    res.setHeader("content-type", "application/json")
+    res.end(
+      JSON.stringify({
+        pet: {
+          id: round === 4 ? "next" : "example",
+          name: "喵！",
+          status: round === 4 ? "在家睡觉" : "旅行归来",
+          activity: "在擦刚带回的彩虹贝",
+          greeting: "快看我的彩虹贝！",
+          again: "要摆在门口吗？",
+          face: 1,
+          returned: seen ? undefined : { at: 1844422222222, item: "彩虹贝", place: "泡泡湾" },
+        },
+      }),
+    )
+    return
+  }
+  const path = req.url.split("?")[0]
+  const file = path === "/" ? "/index.html" : path
+  if (!/^\/(index\.html|buddy1\.svg|favicon\.svg|assets\/[\w-]+\.(css|js))$/.test(file)) {
+    res.writeHead(404).end()
+    return
+  }
+  const types = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml" }
+  res.setHeader("content-type", types[file.split(".").pop()])
+  res.end(readFileSync("outputs/aliyun/site/public" + file))
+})
+server.listen(5199, "127.0.0.1")
+await once(server, "listening")
+try {
+  const child = spawn(app, [], { stdio: "inherit", timeout: 25000 })
+  const [code] = await once(child, "exit")
+  assert.equal(code, 0)
+  assert(seen)
+} finally {
+  server.close()
+}

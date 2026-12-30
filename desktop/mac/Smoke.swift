@@ -1,0 +1,56 @@
+#if SMOKE
+  import AppKit
+  import WebKit
+  extension App {
+    func smoke() {
+      Task { @MainActor in
+        for _ in 0..<100 where state.connecting { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let r = state.resident, let image = state.avatar, image.size.width > 50,
+          r.returned?.item == "彩虹贝"
+        else {
+          print("FAIL: missing snapshot", ready, state.offline)
+          exit(2)
+        }
+        precondition(state.expanded)
+        let view = panel.contentView!
+        view.layoutSubtreeIfNeeded()
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try! bitmap.representation(using: .png, properties: [:])!.write(
+          to: URL(fileURLWithPath: "outputs/desktop-preview.png"))
+        state.greet()
+        precondition(state.line == r.greeting)
+        state.greet()
+        precondition(state.line == r.again)
+        state.quiet = true
+        state.receive(r)
+        precondition(!state.expanded)
+        state.quiet = false
+        state.acknowledge()
+        for _ in 0..<100 where state.saving { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(
+          state.resident?.id == r.id && state.resident?.returned == nil && !state.offline)
+        // Drop a poll and resume on a different selected whale. The old
+        // resident must not be retained once the session disappears.
+        sync()
+        for _ in 0..<100 where syncing { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(state.offline && state.resident?.id == r.id)
+        state.greet()
+        precondition(state.body.contains("摸到我"))
+        sync()
+        for _ in 0..<100 where state.offline { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(
+          state.resident?.id == "next" && state.line.isEmpty && state.resident?.asleep == true)
+        precondition(!state.expanded)
+        sync()
+        for _ in 0..<100 where syncing { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(!state.offline)
+        precondition(state.resident == nil && state.avatar == nil)
+        print(
+          "PASS · WebKit avatar, SwiftUI panel, repeated touch, quiet, acknowledgement, reconnect, switched resident, sleep and logout cleanup"
+        )
+        exit(0)
+      }
+    }
+  }
+#endif

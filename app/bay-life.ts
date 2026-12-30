@@ -39,6 +39,7 @@ export type BayState = {
   away: Trip | null
   gear: number
   display: number
+  viewedReturn?: number
   trips: number
   cards: Card[]
   visits: Visit[]
@@ -46,7 +47,7 @@ export type BayState = {
   log: { at: number; what: "出发" | "回家" | "入住" | "来访"; sea: number; find?: number; guest?: string }[]
 }
 export type BayResponse = { state: BayState; now: number; created: number }
-export type BayUpdate = { kind: "pack" | "display" | "read" | "star"; value: number; on?: boolean }
+export type BayUpdate = { kind: "pack" | "display" | "read" | "star" | "viewed"; value: number; on?: boolean }
 export type Contact = { id: string; since: number }
 const day = 24 * hour
 export const bayHour = (at: number) => Math.floor((at + 8 * hour) / hour) % 24
@@ -134,15 +135,29 @@ export function advance(s: BayState, id: string, now: number, peers: Contact[]) 
   }
   return s
 }
+// The progress marker identifies a completed trip, never a device clock.
+// Old saves with a previously opened latest letter need no new reminder.
+export function pendingReturn(s: BayState) {
+  const home = s.log.find(e => e.what === "回家")
+  if (!home || home.at <= (s.viewedReturn ?? 0) || s.cards.some(c => c.at === home.at && c.seen)) return
+  return home
+}
+
 export function changeBay(s: BayState, op: BayUpdate) {
   if (!Number.isSafeInteger(op?.value)) return false
   const n = op.value
   if (op.kind === "pack" && n >= 0 && n < equipment.length) s.gear = n
   else if (op.kind === "display" && (n === -1 || s.finds[n]?.n)) s.display = n
-  else {
+  else if (op.kind === "viewed") {
+    if (!s.log.some(e => e.what === "回家" && e.at === n)) return false
+    s.viewedReturn = Math.max(s.viewedReturn ?? 0, n)
+  } else {
     const card = s.cards.find((c) => c.at === n)
     if (!card) return false
-    if (op.kind === "read") card.seen = true
+    if (op.kind === "read") {
+      card.seen = true
+      if (card.sea) s.viewedReturn = Math.max(s.viewedReturn ?? 0, n)
+    }
     else if (op.kind === "star" && typeof op.on === "boolean") {
       if (op.on && !card.star && s.cards.filter((c) => c.star).length >= 30) return false
       card.star = op.on

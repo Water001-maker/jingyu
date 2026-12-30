@@ -1,3 +1,4 @@
+import { desktopSnapshot } from "./companion"
 import { createRoot } from "react-dom/client"
 import { LogOut } from "lucide-react"
 // Keep exactly the same stylesheet order as the main app.
@@ -19,6 +20,9 @@ const logout = !guest && <form action="/auth/logout" method="post">
   <button type="submit"><LogOut size={14} aria-hidden="true" />退出登录</button>
 </form>
 const filing = icpNumber && <span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{icpNumber}</a></span>
-createRoot(document.getElementById("app")).render(
+if (!path && location.search === "?companion=1") {
+  window.jingyuCompanion = desktopSnapshot
+  document.getElementById("app").textContent = "鲸语桌宠 · 请从 Mac 应用打开"
+} else createRoot(document.getElementById("app")).render(
   <Community siteName={document.title} threadId={threadId} newsId={newsId} ranking={path === "/hot"} logout={logout} filing={filing} />
 )

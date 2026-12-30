@@ -1,7 +1,7 @@
-import {accessBay} from "../../bay-store"
+import {accessBay,companion} from "../../bay-store"
 import {env} from "cloudflare:workers"
 import {getChatGPTUser} from "../../chatgpt-auth"
-import {manage,Problem,one,rows,artConfigured} from "../../engine"
+import {manage,Problem,rows,artConfigured} from "../../engine"
 import {dailyTopic,matchesDaily,type DailyQuestion} from "../../daily"
 import {bulletin} from "../../news"
 import {publishedOpinions,searchNews} from "../../news-discovery"
@@ -80,7 +80,8 @@ export async function POST(req:Request){
  const owner=await identity(req),db=env.DB!
  if(!owner)return err("请先登录后操作",401)
  if(req.headers.get("x-jingyu")!=="1"||!req.headers.get("content-type")?.includes("application/json"))return err("无效请求",403)
- const x=await (req.json() as Promise<any>).catch(()=>null)
+ type Input=Record<string,unknown> & {whale:string,viewed?:number,update?:Parameters<typeof accessBay>[2]}
+ const x=await (req.json() as Promise<Input>).catch(()=>null)
  if(!x)return err("请求内容有误")
  // Earlier private archives can still be cleared. New files stay in the browser.
  if(x.action==="memory"&&x.memory!=="")return err("请在「本机记忆」选择文件或文件夹。")
@@ -109,6 +110,8 @@ export async function POST(req:Request){
   await (x.on?db.prepare("INSERT OR IGNORE INTO saved VALUES (?,?,?)").bind(k,owner,x.post):db.prepare("DELETE FROM saved WHERE id=? AND owner=?").bind(k,owner)).run()
   return reply({ok:true})
  }
- try{return reply(x.action==="bay"?await accessBay(owner,x.whale,x.update):await manage(owner,x))}
+ try{
+  if(x.action==="companion")return reply(await companion(owner,x.whale,x.viewed))
+  return reply(x.action==="bay"?await accessBay(owner,x.whale,x.update):await manage(owner,x))}
  catch(e){return err(e instanceof Problem?e.message:"操作未完成，请稍后再试。")}
 }

@@ -1,0 +1,280 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+final class PetPanel: NSPanel {
+  override var canBecomeKey: Bool { false }
+  override var canBecomeMain: Bool { false }
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .rightMouseDown {
+      showMenu?()
+      return
+    }
+    super.sendEvent(event)
+  }
+  var showMenu: (() -> Void)?
+}
+
+@MainActor
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate,
+  NSMenuDelegate
+{
+  #if SMOKE
+    let site = URL(string: "http://127.0.0.1:5199")!
+  #else
+    let site = URL(string: "https://101.37.15.189")!
+  #endif
+  let state = Companion()
+  let panel = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 236, height: 230),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 1060, height: 730),
+    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+  let tray = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  let options = NSMenu()
+  let channel = WKWebView()
+  let web = WKWebView()
+  var dragOrigin: (NSPoint, NSPoint)?
+  var ready = false
+  var epoch = 0
+  var signingOut = false
+  var syncing = false
+  var pendingSync = false
+  var bayURL: URL { URL(string: "/?bay=1", relativeTo: site)!.absoluteURL }
+
+  func applicationDidFinishLaunching(_ note: Notification) {
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.level = .floating
+    panel.hidesOnDeactivate = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    panel.isReleasedWhenClosed = false
+    panel.contentView = NSHostingView(rootView: FloatingWhale(state: state))
+    state.onOpen = { [weak self] in self?.openBay() }
+    state.onAck = { [weak self] r in self?.sync(r) }
+    state.menu = { [weak self] in self?.showOptions() }
+    state.move = { [weak self] moving in self?.drag(moving) }
+    panel.showMenu = state.menu
+    let screen = NSScreen.main!.visibleFrame
+    panel.setFrameOrigin(NSPoint(x: screen.maxX - 260, y: screen.minY + 28))
+    panel.setFrameAutosaveName("JingyuPet")
+    position(panel.frame.origin, screen: panel.screen ?? NSScreen.main!)
+    window.title = "鲸语 · 我的海湾"
+    window.isReleasedWhenClosed = false
+    window.minSize = NSSize(width: 420, height: 550)
+    window.contentView = web
+    window.delegate = self
+    window.center()
+    window.setFrameAutosaveName("JingyuBay")
+    for view in [channel, web] { view.navigationDelegate = self }
+    let menu = NSMenu()
+    let edit = menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "")
+    let actions = NSMenu(title: "编辑")
+    for (title, selector, key) in [
+      ("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"),
+      ("全选", "selectAll:", "a"),
+    ] {
+      actions.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
+    }
+    edit.submenu = actions
+    NSApp.mainMenu = menu
+    tray.button?.image = NSImage(systemSymbolName: "water.waves", accessibilityDescription: "鲸语桌宠")
+    tray.button?.toolTip = "鲸语桌宠"
+    tray.menu = options
+    options.delegate = self
+    #if SMOKE
+      smoke()
+    #else
+      panel.orderFrontRegardless()
+    #endif
+    connect()
+    Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.sync() }
+    }
+    // Only the visible whale and bubble intercept clicks on the desktop.
+    Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.panel.isVisible, !self.state.moving else { return }
+        let point = self.panel.mouseLocationOutsideOfEventStream
+        let inside =
+          NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
+          || (self.state.expanded && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
+        if self.panel.ignoresMouseEvents == inside { self.panel.ignoresMouseEvents = !inside }
+      }
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(refresh), name: NSWorkspace.didWakeNotification, object: nil)
+  }
+
+  func position(_ point: NSPoint, screen: NSScreen) {
+    let frame = screen.visibleFrame
+    panel.setFrameOrigin(
+      NSPoint(
+        x: max(frame.minX, min(point.x, frame.maxX - panel.frame.width)),
+        y: max(frame.minY, min(point.y, frame.maxY - panel.frame.height))))
+  }
+  func drag(_ moving: Bool) {
+    if !moving {
+      dragOrigin = nil
+      return
+    }
+    let mouse = NSEvent.mouseLocation
+    if dragOrigin == nil { dragOrigin = (mouse, panel.frame.origin) }
+    guard let (start, p) = dragOrigin,
+      let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+    else { return }
+    position(NSPoint(x: p.x + mouse.x - start.x, y: p.y + mouse.y - start.y), screen: screen)
+  }
+  func showOptions() { options.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    func item(_ title: String, _ command: Selector) {
+      menu.addItem(withTitle: title, action: command, keyEquivalent: "").target = self
+    }
+    item("打开我的海湾", #selector(openBay))
+    item("看看近况", #selector(checkIn))
+    item("立即同步", #selector(refresh))
+    menu.addItem(.separator())
+    item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
+    item(panel.isVisible ? "暂时隐藏" : "显示鲸鱼", #selector(toggle))
+    item("退出鲸语桌宠", #selector(quit))
+  }
+  @objc func quit() { NSApp.terminate(nil) }
+  @objc func toggle() {
+    if panel.isVisible {
+      panel.orderOut(nil)
+    } else {
+      panel.orderFrontRegardless()
+      sync()
+    }
+  }
+  @objc func checkIn() {
+    panel.orderFrontRegardless()
+    state.line = ""
+    state.expanded = true
+    sync()
+  }
+  @objc func refresh() { sync() }
+  @objc func mute() { state.quiet.toggle() }
+  @objc func openBay() {
+    if web.url != bayURL || !window.isVisible || signingOut { web.load(URLRequest(url: bayURL)) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+  func windowWillClose(_ note: Notification) { sync() }
+
+  func connect() {
+    guard !channel.isLoading else { return }
+    ready = false
+    channel.load(URLRequest(url: URL(string: "/?companion=1", relativeTo: site)!.absoluteURL))
+  }
+  func sync(_ acknowledging: Resident? = nil) {
+    guard !signingOut, ready else {
+      state.saving = false
+      if !signingOut { connect() }
+      return
+    }
+    if syncing && acknowledging == nil {
+      pendingSync = true
+      return
+    }
+    epoch += 1
+    let token = epoch
+    syncing = true
+    var args: [String: Any] = ["id": "", "seen": NSNull()]
+    if let resident = acknowledging, let returned = resident.returned {
+      args = ["id": resident.id, "seen": NSNumber(value: returned.at)]
+    }
+    channel.callAsyncJavaScript(
+      """
+      // WebKit may finish navigation before deferred modules execute.
+      for (let i = 0; i < 50 && typeof window.jingyuCompanion !== "function"; i++)
+        await new Promise(resolve => setTimeout(resolve, 100))
+      return await window.jingyuCompanion(id, seen ?? undefined)
+      """, arguments: args, in: nil,
+      in: .page
+    ) { [weak self] result in
+      guard let self, token == self.epoch else { return }
+      self.syncing = false
+      self.state.saving = false
+      if case .success(let json as String) = result,
+        let response = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+      {
+        self.state.receive(response.pet)
+        if acknowledging != nil && response.pet?.returned == nil { self.state.expanded = false }
+      } else {
+        #if SMOKE
+          if case .failure(let error) = result { print("Sync error during offline test", error) }
+        #endif
+        self.state.connecting = false
+        self.state.offline = true
+        self.ready = false
+      }
+      if self.pendingSync {
+        self.pendingSync = false
+        self.sync()
+      }
+    }
+  }
+
+  func webView(
+    _ view: WKWebView, decidePolicyFor action: WKNavigationAction,
+    decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let url = action.request.url, url.scheme == site.scheme, url.host == site.host,
+      url.port == site.port,
+      action.targetFrame?.isMainFrame == true
+    else {
+      decisionHandler(.cancel)
+      return
+    }
+    if view === web && url.path == "/auth/logout" {
+      signingOut = true
+      epoch += 1
+      syncing = false
+      state.saving = false
+      state.clear()
+    }
+    decisionHandler(.allow)
+  }
+  func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+    if view === channel { ready = true } else { signingOut = false }
+    sync()
+  }
+  func webView(
+    _ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    #if SMOKE
+      print("WK", error)
+    #endif
+    if (error as NSError).code == NSURLErrorCancelled { return }
+    failed(view)
+  }
+  func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    failed(view)
+  }
+  func webViewWebContentProcessDidTerminate(_ view: WKWebView) { failed(view) }
+  func failed(_ view: WKWebView) {
+    if view === channel {
+      ready = false
+      epoch += 1
+      syncing = false
+      state.saving = false
+      state.connecting = false
+      state.offline = true
+    } else {
+      state.expanded = true
+      state.line = "暂时连不上，稍后再打开海湾。"
+      window.orderOut(nil)
+    }
+  }
+}
+
+let application = NSApplication.shared
+let delegate = App()
+application.delegate = delegate
+application.setActivationPolicy(.accessory)
+application.run()

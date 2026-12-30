@@ -277,6 +277,9 @@ try{
  // Test the real bay route with an isolated clock, no network and no scheduler.
  const beforeBayCalls=calls.length
  const bay=update=>post("bay",{whale:reader,update})
+ const pet=(viewed)=>post("companion",{whale:reader,viewed})
+ assert.equal((await pet()).pet,null)
+ assert.equal((await post("companion",{whale:other})).pet,null)
  const arrival=await bay()
  assert.equal(arrival.state.cards.length,1)
  assert.equal(arrival.state.trips,0)
@@ -290,6 +293,12 @@ try{
  const departure=await bay()
  assert.equal(departure.state.away.gear,1)
  assert.equal(departure.state.gear,0)
+ const awayPet=(await pet()).pet
+ assert.equal(awayPet.destination,data.boards[departure.state.away.sea])
+ assert(!awayPet.returned)
+ assert(!/owner|persona|vault|voice|guest|find|cards|secret|messages/.test(JSON.stringify(awayPet)))
+ assert(!JSON.stringify(awayPet).includes(bayLife.namesOfFinds[departure.state.away.find]))
+ await post("companion",{whale:reader,viewed:departure.state.away.back},400)
  await bay({kind:"pack",value:2})
  now=departure.state.away.back+1
  const returned=await bay()
@@ -298,6 +307,11 @@ try{
  assert.equal(returned.state.cards.length,2)
  assert.equal(returned.state.finds[returned.state.cards[0].find].n,1)
  const value=returned.state.cards[0].at
+ assert.equal((await pet()).pet.returned.at,value)
+ assert.equal((await pet(value)).pet.returned,undefined)
+ assert.equal((await pet(value)).pet.returned,undefined)
+ assert.equal((await bay()).state.viewedReturn,value)
+ assert.equal((await bay()).state.cards[0].seen,false)
  await bay({kind:"read",value})
  await bay({kind:"star",value,on:true})
  await bay({kind:"display",value:-1})
@@ -353,6 +367,9 @@ try{
   await assert.rejects(bayStore.bayForChat("wrong-owner",traveller,now,"旅行"),/自己的海湾/)
  }finally{delete env.bayStore}
  assert((await post("bay",{whale:traveller})).state.cards.some(c=>c.find===trip.find&&!c.seen))
+ assert.equal((await post("companion",{whale:traveller})).pet.returned.item,souvenir)
+ await post("bay",{whale:traveller,update:{kind:"read",value:trip.back}})
+ assert.equal((await post("companion",{whale:traveller})).pet.returned,undefined)
  console.log("PASS · private trip recall, clock catch-up, unrevealed rewards, owner isolation and topic switch")
  // A retained card survives eviction from the trip log. Pin by server time,
  // ignore client-authored claims and never spend tokens for an invalid card.

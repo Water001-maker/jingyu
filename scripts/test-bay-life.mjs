@@ -6,7 +6,7 @@ const source = readFileSync(new URL("../app/bay-life.ts", import.meta.url), "utf
 const js = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText
-const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, bayMoment, minute, hour, letter, namesOfFinds } =
+const { arrive, advance, changeBay, weatherAt, bayHour, bayStatus, bayMoment, pendingReturn, minute, hour, letter, namesOfFinds } =
   await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"))
 const day = 24 * hour,
   morning = Date.parse("2026-01-02T09:00:00+08:00")
@@ -147,3 +147,24 @@ for (const gear of [1,4]) {
   assert.equal(bayMoment(state,"resident",morning+14*hour).action,"sleep")
 }
 console.log("PASS · contextual touch, personality, deterministic props, linked letters and sleep")
+
+const progress = structuredClone(one)
+const firstAt = pendingReturn(progress).at
+assert(!update(progress, "viewed", progress.start))
+assert(!update(progress, "viewed", firstAt + 1))
+assert(update(progress, "viewed", firstAt))
+assert.equal(pendingReturn(progress), undefined)
+assert(!progress.cards[0].seen)
+go(progress, progress.next)
+assert(!update(progress, "viewed", progress.away.back))
+go(progress, progress.away.back)
+const secondAt = pendingReturn(progress).at
+assert(update(progress, "read", firstAt))
+assert.equal(pendingReturn(progress).at, secondAt)
+progress.cards = progress.cards.filter(c => c.at !== secondAt)
+assert(update(progress, "viewed", secondAt))
+assert(update(progress, "viewed", firstAt))
+assert.equal(progress.viewedReturn, secondAt)
+assert.equal(pendingReturn(progress), undefined)
+assert.equal(progress.trips, 2)
+console.log("PASS · idempotent shared progress, late and future acknowledgements, return without letter")
