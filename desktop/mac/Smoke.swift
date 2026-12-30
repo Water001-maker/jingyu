@@ -52,38 +52,16 @@
         precondition(state.offer(at: later.addingTimeInterval(14400)))
         playBall()
         precondition(!state.invitation && !state.expanded)
-        for _ in 0..<45 {
-          try? await Task.sleep(for: .milliseconds(100))
-          if (try? await court.view.evaluateJavaScript(
-            "document.querySelector('.rally')?.dataset.phase") as? String) == "ready"
-          {
-            break
-          }
-        }
-        guard
-          let page = try? await court.view.evaluateJavaScript("document.body.innerText") as? String,
-          page.contains("喵！和我")
-        else {
-          print("FAIL: local court", court.window.title)
-          print(
-            (try? await court.view.evaluateJavaScript(
-              "document.body.innerText+':'+typeof window.mountGame+location.href")) ?? "failure")
-          exit(3)
-        }
-        try? await Task.sleep(for: .milliseconds(240))
-        let shot = try! await court.view.takeSnapshot(configuration: nil)
-        let png = NSBitmapImageRep(data: shot.tiffRepresentation!)!.representation(
-          using: .png, properties: [:])!
-        try! png.write(to: URL(fileURLWithPath: "outputs/rally-preview.png"))
-        _ = try! await court.view.evaluateJavaScript(
-          "document.querySelector('.rally-action').click()")
-        try? await Task.sleep(for: .milliseconds(100))
-        let phase =
-          try! await court.view.evaluateJavaScript("document.querySelector('.rally').dataset.phase")
-          as? String
-        precondition(phase == "incoming")
-        court.discard()
-        print("PASS · quiet, defer, invitation, accept, local WebKit game and serve")
+        testDesktopBall()
+        playBall()
+        let served = fetch!.ball
+        try? await Task.sleep(for: .milliseconds(180))
+        precondition(fetch!.ball != served && clock?.isValid == true)
+        endBall()
+        precondition(fetch == nil && clock == nil)
+
+        print(
+          "PASS · native desktop ball, click, drag, throw, chase, six catches, replay and restore")
         // Drop a poll and resume on a different selected whale. The old
         // resident must not be retained once the session disappears.
         sync()

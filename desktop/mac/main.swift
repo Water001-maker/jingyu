@@ -25,7 +25,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let site = URL(string: "https://101.37.15.189")!
   #endif
   let state = Companion()
-  let court = Court()
+  var fetch: Fetch?
+  var clock: Timer?
+  var lastFrame: TimeInterval = 0
+  var startPoint: CGPoint?
+  let ballView = BallView(frame: NSRect(x: 0, y: 0, width: 68, height: 68))
+  let ballPanel = PetPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 68, height: 68),
+    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   var swim: Task<Void, Never>?
   var restingPoint: NSPoint?
   var nextPeek = Date().addingTimeInterval(110)
@@ -64,8 +71,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     panel.showMenu = state.menu
     state.play = { [weak self] in self?.playBall() }
     state.retreat = { [weak self] in self?.goPeek() }
-    state.closeGame = { [weak self] in self?.court.window.close() }
-    court.window.delegate = self
+    state.closeGame = { [weak self] in self?.endBall() }
+    ballPanel.isOpaque = false
+    ballPanel.backgroundColor = .clear
+    ballPanel.hasShadow = false
+    ballPanel.level = .floating
+    ballPanel.collectionBehavior = panel.collectionBehavior
+    ballPanel.hidesOnDeactivate = false
+    ballPanel.isReleasedWhenClosed = false
+    ballPanel.contentView = ballView
+    ballView.setAccessibilityElement(true)
+    ballView.setAccessibilityLabel("鲸鱼的沙滩球，点一下传球，或拖动后松手")
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(endBall), name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(endBall), name: NSWorkspace.willSleepNotification, object: nil)
     Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
       Task { @MainActor in self?.activityTick() }
     }
@@ -110,9 +131,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       Task { @MainActor in
         guard let self, self.panel.isVisible, !self.state.moving else { return }
         let point = self.panel.mouseLocationOutsideOfEventStream
+        let controls =
+          self.state.game.map {
+            NSRect(x: 12 + $0.offset, y: 106, width: 212, height: 60).contains(point)
+          } ?? false
         let inside =
-          NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
-          || (self.state.expanded && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
+          controls || NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
+          || (self.state.game == nil && self.state.expanded
+            && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
         if self.panel.ignoresMouseEvents == inside { self.panel.ignoresMouseEvents = !inside }
       }
     }
@@ -152,7 +178,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     item("打开我的海湾", #selector(openBay))
     item("看看近况", #selector(checkIn))
-    item("一起玩浪花接力", #selector(playBall))
+    if fetch != nil {
+      item("收起沙滩球", #selector(endBall))
+    } else {
+      item("和鲸鱼玩接球", #selector(playBall))
+    }
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
     item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
@@ -160,10 +190,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     item("退出鲸语桌宠", #selector(quit))
   }
   @objc func quit() {
+    endBall()
     stopSwim(restore: true)
     NSApp.terminate(nil)
   }
   @objc func toggle() {
+    endBall()
     if panel.isVisible {
       state.finishInvitation()
       stopSwim(restore: true)
@@ -174,6 +206,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
   }
   @objc func checkIn() {
+    endBall()
     stopSwim(restore: true)
     state.finishInvitation()
     panel.orderFrontRegardless()
@@ -182,17 +215,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     sync()
   }
   @objc func refresh() { sync() }
-  @objc func mute() { state.quiet.toggle() }
+  @objc func mute() {
+    endBall()
+    state.quiet.toggle()
+  }
   @objc func openBay() {
+    endBall()
     if web.url != bayURL || !window.isVisible || signingOut { web.load(URLRequest(url: bayURL)) }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
   func windowWillClose(_ note: Notification) {
-    if let closing = note.object as? NSWindow, closing === court.window {
-      court.discard()
-      return
-    }
     sync()
   }
 

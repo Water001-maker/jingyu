@@ -63,7 +63,8 @@ server.listen(5199, "127.0.0.1")
 await once(server, "listening")
 try {
   const child = spawn(app, [], { stdio: "inherit", timeout: 45000 })
-  const [code] = await once(child, "exit")
+  const [code,signal] = await once(child, "exit")
+  if (signal) console.error("Mac smoke test stopped",signal)
   assert.equal(code, 0)
   assert(seen)
 } finally {

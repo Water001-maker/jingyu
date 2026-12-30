@@ -1,65 +1,6 @@
 import AppKit
-import WebKit
-
-// A separate non-persistent WebKit view with read access only to the bundled
-// court. Names and rendered PNGs are passed as values, never executable text.
-@MainActor
-final class Court: NSObject, WKNavigationDelegate {
-  let window = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 454, height: 442),
-    styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-  let view: WKWebView
-  let folder = Bundle.main.resourceURL!.appendingPathComponent("Court")
-  var page: URL { folder.appendingPathComponent("court.html") }
-  private var player: [String: String] = [:]
-  override init() {
-    let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
-    view = WKWebView(frame: .zero, configuration: config)
-    super.init()
-    view.navigationDelegate = self
-    window.contentView = view
-    window.title = "鲸语 · 浪花接力"
-    window.isReleasedWhenClosed = false
-    window.center()
-  }
-  func play(_ state: Companion) {
-    if !window.isVisible {
-      window.title = "鲸语 · 浪花接力"
-      let preview = Bundle.main.url(forResource: "blue-spout", withExtension: "png")!
-      let image =
-        state.resident?.avatar ?? (try? Data(contentsOf: preview).base64EncodedString()) ?? ""
-      player = ["name": state.resident?.name ?? "小蓝鲸", "png": image]
-      view.loadFileURL(page, allowingReadAccessTo: folder)
-    }
-    #if !SMOKE
-      window.makeKeyAndOrderFront(nil)
-      NSApp.activate(ignoringOtherApps: true)
-    #endif
-  }
-  func discard() {
-    player.removeAll()
-    view.stopLoading()
-    view.loadHTMLString("", baseURL: nil)
-  }
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    guard webView.url?.absoluteString == page.absoluteString, !player.isEmpty else { return }
-    webView.callAsyncJavaScript("window.mountGame(name,png)", arguments: player, in: nil, in: .page)
-    { [weak self] result in
-      if case .failure = result { self?.window.title = "球场加载失败，请重新打开" }
-    }
-  }
-}
 
 extension App {
-  @objc func playBall() {
-    state.finishInvitation()
-    state.deferPlay(hours: 2)
-    state.expanded = false
-    stopSwim(restore: true)
-    court.play(state)
-  }
-
   // The panel's coordinates are all we need. No window list, accessibility
   // permissions or screen content is read. Return to the chosen spot afterwards.
   func stopSwim(restore: Bool) {
@@ -101,7 +42,7 @@ extension App {
     }
   }
   var canWander: Bool {
-    state.available && panel.isVisible && !window.isVisible && !court.window.isVisible && !menuOpen
+    state.available && panel.isVisible && !window.isVisible && fetch == nil && !menuOpen
       && !NSWorkspace.shared.isVoiceOverEnabled
   }
   func activityTick() {

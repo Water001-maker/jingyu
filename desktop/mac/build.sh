@@ -7,7 +7,6 @@ app="$dir/鲸语桌宠.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dir/Whale.iconset" outputs
 cp desktop/mac/Info.plist "$app/Contents/"
 cp public/blue-spout.png "$app/Contents/Resources/"
-node desktop/mac/rally-build.mjs "$app/Contents/Resources/Court"
 node --input-type=module - "$dir/Whale.iconset" <<'JS'
 import sharp from "sharp"
 for(const n of [16,32,128,256,512])for(const scale of [1,2]){
