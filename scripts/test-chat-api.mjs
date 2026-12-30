@@ -641,6 +641,13 @@ try{
  const label=await post("talk",askFriend)
  assert.equal(label.pair.answer,"在《初见海鸥》里，我说想等它回来再拍照。")
  assert.equal(JSON.parse(calls.at(-1).input.messages[1].content).候选.length,1)
+ db.prepare("UPDATE messages SET body=? WHERE id=?").run("看见一艘帆船钻进了彩虹里。","old-start")
+ db.prepare("UPDATE messages SET body=? WHERE id=?").run("我想给这集起名《彩虹尽头》。","old-answer")
+ storyPick={story:"我想给帆船取名叫《彩虹尽头》。",brief:"我给这集起了个名字叫《彩虹尽头》。",short:"对方说帆船穿过彩虹，我想拿《彩虹尽头》当这集的名字。"}
+ reviewPick={pick:1,prior:"一艘帆船",reply:"这集"}
+ const proposed=await post("talk",askFriend)
+ assert.deepEqual(JSON.parse(calls.at(-1).input.messages[1].content).候选,[storyPick.short])
+ assert.equal(proposed.pair.answer,storyPick.short)
  storyPick=reviewPick=undefined
  console.log("PASS · verified paraphrases, copy rejection, fabricated turns, failed review and speaker checks")
  db.exec("ROLLBACK TO proof; RELEASE proof")
