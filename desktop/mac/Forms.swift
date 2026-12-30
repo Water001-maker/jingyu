@@ -14,18 +14,25 @@ enum PetForm: String, CaseIterable {
     PetForm(rawValue: UserDefaults.standard.string(forKey: "desktopForm") ?? "") ?? .whale
   }
 
+  enum Layer { case whole, body, head }
   private struct Frame: Hashable {
+    let layer: Layer
     let form: PetForm
     let step: Int
     let blink, wag: Bool
   }
   @MainActor private static var frames: [Frame: NSImage] = [:]
   // A shared 28 x 24 pixel grid keeps foot placement and the catch hitbox stable.
-  @MainActor func portrait(step: Int = 0, blink: Bool = false, wag: Bool = false) -> NSImage {
-    let key = Frame(form: self, step: step, blink: blink, wag: wag)
+  @MainActor func portrait(
+    step: Int = 0, blink: Bool = false, wag: Bool = false, layer: Layer = .whole
+  ) -> NSImage {
+    let key = Frame(
+      layer: layer, form: self, step: layer == .head ? 0 : step,
+      blink: layer == .body ? false : blink, wag: layer == .head ? false : wag)
     if let frame = Self.frames[key] { return frame }
     var grid = Array(repeating: Array(repeating: Character("."), count: 28), count: 24)
-    func paint(_ x: Int, _ y: Int, _ rows: [String]) {
+    func paint(_ x: Int, _ y: Int, _ rows: [String], head: Bool = false) {
+      if layer != .whole && head != (layer == .head) { return }
       for (j, row) in rows.enumerated() {
         for (i, pixel) in row.enumerated() where pixel != "." {
           grid[y + j][x + i] = pixel
@@ -74,7 +81,7 @@ enum PetForm: String, CaseIterable {
           "...nppppmmpppppdnn..",
           "....nndppppppdnn....",
           "......nnnnnnnn......",
-        ])
+        ], head: true)
     } else {
       let cat = self == .cat
       paint(
@@ -146,7 +153,7 @@ enum PetForm: String, CaseIterable {
             "..nwwwwnnnnwwwwwin..",
             "...nniiiirrriiinn...",
             ".....nnnnrrnnnn.....",
-          ])
+          ], head: true)
     }
     let tile = TileCache.get(grid.map { String($0) })
     let frame = NSImage(
@@ -168,12 +175,20 @@ struct WalkingFriend: View {
       let walking = !reduced && (running || pose.effort > 0.08)
       let step = walking ? [1, 0, 2, 0][Int(t * 9) % 4] : 0
       let blink = Int(t * 10) % 43 == 42
-      let image = form.portrait(step: step, blink: blink, wag: Int(t * 3) % 2 == 1)
-      Image(nsImage: image).resizable().interpolation(.none)
-        .frame(width: 105, height: 90)
-        .scaleEffect(x: pose.right ? -1 : 1, y: 1)
-        .rotationEffect(.degrees(reduced ? 0 : pose.pitch * (pose.right ? -0.38 : 0.38)))
-        .offset(y: step == 0 ? 0 : -3)
+      let body = form.portrait(step: step, wag: Int(t * 3) % 2 == 1, layer: .body)
+      let head = form.portrait(blink: blink, layer: .head)
+      let peek = reduced ? CGPoint.zero : pose.peek
+      ZStack {
+        Image(nsImage: body).resizable().interpolation(.none)
+        Image(nsImage: head).resizable().interpolation(.none)
+          .rotationEffect(.degrees(peek.y * 14), anchor: UnitPoint(x: 0.44, y: 0.62))
+          .offset(x: peek.x * (pose.right ? -7 : 7), y: -peek.y * 3)
+      }
+      .frame(width: 105, height: 90)
+      .scaleEffect(x: pose.right ? -1 : 1, y: 1)
+      .rotationEffect(.degrees(peek.x * 2.4), anchor: .bottom)
+      .rotationEffect(.degrees(reduced ? 0 : pose.pitch * (pose.right ? -0.38 : 0.38)))
+      .offset(y: step == 0 ? 0 : -3)
     }.allowsHitTesting(false)
   }
 }

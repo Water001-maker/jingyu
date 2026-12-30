@@ -54,6 +54,8 @@ extension App {
     guard talk.job == nil && state.remark == nil else { return }
     if canWander && talk.snoozedUntil <= now && state.offer(at: now) {
       nextPeek = now.addingTimeInterval(480)
+    } else if ProcessInfo.processInfo.systemUptime < pointerPeek.nearUntil {
+      return
     } else if canWander && !anchored && now >= nextPeek {
       nextPeek = now.addingTimeInterval(Double.random(in: 540...900))
       goPeek()

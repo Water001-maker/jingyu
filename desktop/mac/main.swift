@@ -64,6 +64,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   let ballPanel = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 68, height: 68),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  var pointerPeek = PointerPeek()
   var swim: Task<Void, Never>?
   var restingPoint: NSPoint?
   var anchored = UserDefaults.standard.bool(forKey: "fixedPetLocation")
@@ -198,6 +199,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         guard let self, self.panel.isVisible, !self.state.moving else { return }
         guard !self.state.playing else { return }
         let point = self.panel.mouseLocationOutsideOfEventStream
+        self.watchPointer(point)
         let inside =
           NSRect(x: 47, y: 6, width: 142, height: 106).contains(point)
           || (self.state.expanded && NSRect(x: 7, y: 106, width: 222, height: 124).contains(point))
@@ -224,6 +226,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     }
     let mouse = NSEvent.mouseLocation
     if dragOrigin == nil {
+      state.motor.watch(.init())
       hideDeck()
       if returnTask != nil {
         returnTask?.cancel()
@@ -274,6 +277,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     hideDeck()
     endBall()
     if panel.isVisible {
+      state.motor.watch(.init())
       state.endComment()
       state.finishInvitation()
       stopSwim(restore: true)

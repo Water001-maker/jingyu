@@ -8,6 +8,13 @@ struct SwimPose {
   private(set) var effort: CGFloat = 0
   private(set) var phase: CGFloat = 0
   private(set) var turn: CGFloat = 0
+  private(set) var peek = CGPoint.zero
+  mutating func easePeek(to target: CGPoint, dt: CGFloat) {
+    let amount = 1 - exp(-min(0.08, dt) * (target == .zero ? 12 : 21))
+    peek.x += (target.x - peek.x) * amount
+    peek.y += (target.y - peek.y) * amount
+    if hypot(target.x - peek.x, target.y - peek.y) < 0.006 { peek = target }
+  }
   private var vx: CGFloat = 0
   private var vy: CGFloat = 0
 
@@ -60,14 +67,27 @@ struct SwimPose {
 @MainActor final class SwimMotor: ObservableObject {
   @Published private(set) var pose = SwimPose()
   private var distance = CGPoint.zero
+  private var aim = CGPoint.zero
   private var look: Bool?
   private var timer: Timer?
   private var last = 0.0
   func track(from: CGPoint, to: CGPoint, lookRight: Bool? = nil) {
+    aim = .zero
     distance.x += to.x - from.x
     distance.y += to.y - from.y
     look = lookRight
-    guard timer == nil, distance != .zero || (lookRight != nil && pose.right != lookRight) else {
+    animateIfNeeded()
+  }
+  func watch(_ target: PointerPeek.Aim) {
+    // An inactive cursor must never override facing during play or movement.
+    if aim == .zero && target.direction == .zero { return }
+    aim = target.direction
+    if aim != .zero, let right = target.right { look = right }
+    animateIfNeeded()
+  }
+  private func animateIfNeeded() {
+    guard timer == nil, distance != .zero || pose.peek != aim || (look != nil && pose.right != look)
+    else {
       return
     }
     last = ProcessInfo.processInfo.systemUptime
@@ -80,12 +100,13 @@ struct SwimPose {
   private func tick() {
     let now = ProcessInfo.processInfo.systemUptime
     var next = pose
-    next.step(
-      distance: distance, dt: now - last, lookRight: look,
-      reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    if reduced { aim = .zero }
+    next.easePeek(to: aim, dt: now - last)
+    next.step(distance: distance, dt: now - last, lookRight: look, reduced: reduced)
     distance = .zero
     last = now
-    if next.settled && (look == nil || look == next.right) {
+    if next.settled && next.peek == aim && (look == nil || look == next.right) {
       timer?.invalidate()
       timer = nil
       next.rest()
@@ -108,7 +129,8 @@ struct SwimmingWhale: View {
       let h = w / aspect
       let fish = context.resolve(Image(nsImage: image).interpolation(.none))
       let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-      context.translateBy(x: size.width / 2, y: size.height / 2)
+      let peek = reduced ? CGPoint.zero : pose.peek
+      context.translateBy(x: size.width / 2 + peek.x * 9, y: size.height / 2 - peek.y * 6)
       context.scaleBy(x: pose.right ? -1 : 1, y: 1)
       // Draw the wake in water coordinates, always behind the moving flukes.
       for i in 0..<4 where power > 0.12 {
@@ -122,7 +144,7 @@ struct SwimmingWhale: View {
         context.fill(ring, with: .color(.cyan.opacity(0.44 * power * (1 - age))))
         context.stroke(ring, with: .color(.white.opacity(power * (1 - age))), lineWidth: 1.2)
       }
-      let angle = reduced ? 0 : pose.pitch + sin(pose.phase) * power * 3.4 + turn * 8
+      let angle = reduced ? 0 : pose.pitch + peek.y * 17 + sin(pose.phase) * power * 3.4 + turn * 8
       context.rotate(by: .degrees(angle))
       context.scaleBy(x: 1 - 0.29 * turn, y: 1 + 0.07 * turn)
       if power < 0.025 {

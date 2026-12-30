@@ -58,7 +58,77 @@
       print("PASS · 300 roaming routes, new resting spot, pin, resume, quiet and drag delay")
     }
 
+    private func testPointer() async {
+      var tracker = PointerPeek()
+      let left = tracker.sample(CGPoint(x: -92, y: 68), now: 0)
+      precondition(left.right == false && left.direction.x < -0.7 && left.direction.y > 0.5)
+      for x in [-3, 4, -8, 9, 13] {
+        let high = tracker.sample(CGPoint(x: x, y: 90), now: 0.1)
+        precondition(high.right == false && high.direction.y > 0.9)
+      }
+      let right = tracker.sample(CGPoint(x: 87, y: -58), now: 0.5)
+      precondition(right.right == true && right.direction.y < -0.4)
+      precondition(tracker.nearUntil > 3)
+      precondition(tracker.sample(CGPoint(x: 87, y: -58), now: 3).direction == .zero)
+      let far = tracker.sample(CGPoint(x: -2400, y: 400), now: 4)
+      precondition(far.right == false && far.direction.x > left.direction.x && far.direction.x < 0)
+      precondition(tracker.sample(nil, now: 5).direction == .zero && tracker.nearUntil < 5)
+      var pose = SwimPose()
+      pose.easePeek(to: left.direction, dt: 0.025)
+      precondition(pose.peek.x > left.direction.x && pose.peek.x < 0)
+      for _ in 0..<30 { pose.easePeek(to: .zero, dt: 0.025) }
+      precondition(pose.peek == .zero)
+      if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        && !NSWorkspace.shared.isVoiceOverEnabled
+      {
+        let origin = panel.frame.origin
+        let form = state.form
+        if anchored { toggleRoaming() }
+        watchPointer(CGPoint(x: 68, y: 108))
+        roam(on: panel.screen ?? NSScreen.main!)
+        watchPointer(CGPoint(x: 68, y: 108))
+        precondition(swim != nil)
+        watchPointer(CGPoint(x: 70, y: 100))
+        precondition(swim == nil && nextRoam.timeIntervalSinceNow > 5)
+        for f in PetForm.allCases {
+          state.form = f
+          for high in [true, false] {
+            watchPointer(high ? CGPoint(x: 48, y: 165) : CGPoint(x: 197, y: 3))
+            try? await Task.sleep(for: .milliseconds(360))
+            let live = state.motor.pose
+            precondition(live.right != high && (high ? live.peek.y > 0.6 : live.peek.y < -0.4))
+            precondition(panel.frame.origin == origin && live.effort < 0.01)
+            let view = panel.contentView!
+            view.layoutSubtreeIfNeeded()
+            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: image)
+            let name = "outputs/peek-\(f.rawValue)-\(high ? "up" : "down").png"
+            try! image.representation(using: .png, properties: [:])!.write(
+              to: URL(fileURLWithPath: name))
+          }
+        }
+        state.form = form
+        state.quiet = true
+        watchPointer(CGPoint(x: 0, y: 140))
+        try? await Task.sleep(for: .milliseconds(600))
+        precondition(state.motor.pose.peek == .zero)
+        state.quiet = false
+        state.moving = true
+        watchPointer(CGPoint(x: 0, y: 120))
+        state.moving = false
+        menuOpen = true
+        watchPointer(CGPoint(x: 210, y: 120))
+        menuOpen = false
+        try? await Task.sleep(for: .milliseconds(150))
+        precondition(state.motor.pose.peek == .zero && panel.frame.origin == origin)
+      }
+      print(
+        "PASS · cursor direction, dead zone, reach, idle, stationary panel, all forms, quiet, drag and menu"
+      )
+    }
+
     func testSwim() async {
+      await testPointer()
       await testRoaming()
       var pose = SwimPose()
       func glide(_ x: CGFloat, _ y: CGFloat, reduce: Bool = false) {
