@@ -636,6 +636,11 @@ try{
  assert.equal(copy.pair.source,"record")
  assert.equal(calls.length,copyLimit+1)
  assert.doesNotMatch(copy.pair.answer,/拍张照|海鸥说/)
+ storyPick={story:"新名字海潮说「海鸥说‘晚安’」。",brief:"我们又聊了一个小时。",short:"在「初见海鸥」里，我说想等它回来再拍照。"}
+ reviewPick={pick:1,prior:"海鸥",reply:"拍张照"}
+ const label=await post("talk",askFriend)
+ assert.equal(label.pair.answer,"在《初见海鸥》里，我说想等它回来再拍照。")
+ assert.equal(JSON.parse(calls.at(-1).input.messages[1].content).候选.length,1)
  storyPick=reviewPick=undefined
  console.log("PASS · verified paraphrases, copy rejection, fabricated turns, failed review and speaker checks")
  db.exec("ROLLBACK TO proof; RELEASE proof")
