@@ -26,6 +26,12 @@ globalThis.fetch = async (url,options) => {
     const input = JSON.stringify(payload.messages)
     const chat = input.includes("独立版测试的口令是什么")
     if (chat !== input.includes("蓝橘子")) throw new Error("Wrong private memory scope")
+    if(payload.messages[0].content.includes("桌宠")){
+      const scene=JSON.parse(payload.messages[1].content).情境
+      if(chat||input.includes("never relay this")||scene.场景!=="编程")throw Error("desktop scope")
+      const reply=scene.主人最新消息==="在调试"&&scene.最近对话[0]?.内容==="写代码呀？"
+      return Response.json({choices:[{message:{content:JSON.stringify({text:reply?"我陪你找线索。":"写代码呀？"})}}],usage:{total_tokens:110}})
+    }
     const portrait = payload.messages[0].content.includes("像素小鲸鱼")
     if (portrait && (chat || payload.messages.length!==2 || !input.includes("薄荷湾的夜猫子"))) throw new Error("Wrong design context")
     const result = portrait && payload.messages[0].content.includes("looks") ? {looks:[

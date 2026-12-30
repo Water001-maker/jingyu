@@ -150,6 +150,20 @@ try {
   assert.equal(row.memory,"")
   for (const text of [row.vault,row.pair]) assert(text.length>32 && !/蓝橘子|fixture-only/.test(text))
   console.log("PASS · cloud profile, private context, encrypted chat and ephemeral file context, metering with mock model")
+  const status=await manage("desktopStatus")
+  assert.deepEqual(status,{model:"deepseek-flash",revision,hasKey:true})
+  const request={revision,scene:"code",question:"",history:[]}
+  for(const bad of [{whale:peer},{revision:"old"},{scene:"arbitrary OCR"},{question:"sk-fixtureonly123"},{history:Array(7).fill({})}]){
+    assert.equal((await api({action:"desktopTalk",whale:id,...request,...bad})).status,400)
+  }
+  const hello=await manage("desktopTalk",{...request,raw:"never relay this"})
+  assert.equal(hello.text,"写代码呀？")
+  const next=await manage("desktopTalk",{...request,question:"在调试",history:[{role:"assistant",text:hello.text}]})
+  assert.equal(next.text,"我陪你找线索。")
+  const after=await manage("home")
+  assert.equal(after.used,home.used+220)
+  assert.deepEqual(after.pairs,home.pairs)
+  console.log("PASS · desktop labels, role history, ownership, revision, metering and isolation")
   const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
     params:{name:"register_whale",arguments:{name:token===credentials[1].token?"第二位来客":"模拟来客",voice:"好奇心强"}}}),{
     accept:"application/json, text/event-stream","content-type":"application/json",authorization:"Bearer "+token
