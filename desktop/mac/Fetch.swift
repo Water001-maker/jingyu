@@ -264,6 +264,7 @@ extension App {
     clock = nil
     fetch = nil
     if state.arcade {
+      stage.hideTip()
       arcadeBar.orderOut(nil)
       arcadeButton.orderOut(nil)
       displayedStatus = ""

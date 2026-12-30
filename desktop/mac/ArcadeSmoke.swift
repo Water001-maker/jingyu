@@ -55,7 +55,7 @@
     print("PASS · 150 randomized pearl layouts, short shots, baseball timing, coral swim win/loss")
   }
   extension App {
-    private func captureStage() {
+    private func captureStage(_ suffix: String = "") {
       func image(_ view: NSView) -> NSImage {
         view.layoutSubtreeIfNeeded()
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -68,24 +68,36 @@
       let bar = image(arcadeBar.contentView!)
       let button = image(arcadeButton.contentView!)
       let pet = image(panel.contentView!)
+      let w = Int(ceil(800 * stage.factor))
+      let h = Int(ceil(480 * stage.factor))
+      let frame = CGRect(
+        x: arena.frame.midX - CGFloat(w) / 2, y: arena.frame.minY, width: CGFloat(w),
+        height: CGFloat(h))
       let bitmap = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: 800, pixelsHigh: 480, bitsPerSample: 8,
+        bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
         bytesPerRow: 0, bitsPerPixel: 0)!
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-      scene.draw(in: NSRect(x: 0, y: 0, width: 800, height: 480))
-      bar.draw(in: NSRect(x: 138, y: 430, width: 524, height: 44))
-      if stage.action != nil && stage.action != "" {
-        button.draw(in: NSRect(x: 52, y: 20, width: 112, height: 42))
+      func place(_ image: NSImage, _ rect: CGRect) {
+        image.draw(in: rect.offsetBy(dx: -frame.minX, dy: -frame.minY))
       }
-      let point = stage.pet
-      pet.draw(in: NSRect(x: point.x - 118, y: point.y - 58, width: 236, height: 230))
+      place(scene, arena.frame)
+      bar.draw(in: NSRect(x: (CGFloat(w) - 524) / 2, y: CGFloat(h) - 50, width: 524, height: 44))
+      if stage.action != nil { place(button, arcadeButton.frame) }
+      place(pet, panel.frame)
       NSGraphicsContext.restoreGraphicsState()
-      precondition(bitmap.colorAt(x: 380, y: 235)!.alphaComponent == 0)
-      precondition(bitmap.colorAt(x: 165, y: 28)!.alphaComponent > 0.8)
+      precondition(bitmap.colorAt(x: w / 2, y: 60)!.alphaComponent == 0)
+      precondition(bitmap.colorAt(x: w / 2, y: 28)!.alphaComponent > 0.8)
+      if stage.kind == .sling {
+        for tower in stage.sling.towers {
+          let pt = stage.screenPoint(tower.center)
+          let pixel = bitmap.colorAt(x: Int(pt.x - frame.minX), y: Int(frame.maxY - pt.y))!
+          precondition(pixel.alphaComponent > 0.9)
+        }
+      }
       try! bitmap.representation(using: .png, properties: [:])!.write(
-        to: URL(fileURLWithPath: "outputs/arcade-\(stage.kind).png"))
+        to: URL(fileURLWithPath: "outputs/arcade-\(stage.kind)\(suffix).png"))
     }
     func testArcade() async {
       testRounds()
@@ -112,7 +124,14 @@
           arena.ignoresMouseEvents && !arcadeBar.ignoresMouseEvents
             && !arcadeButton.ignoresMouseEvents)
         if kind == .sling {
+          let anchor = stage.screenPoint(PearlShot.start)
+          precondition(
+            abs(arcadeButton.frame.midX - anchor.x) < 1
+              && abs(arcadeButton.frame.midY - anchor.y) < 1)
+          try? await Task.sleep(for: .milliseconds(420))
+          captureStage("-idle")
           input(.leftMouseDown, 27, 27)
+          precondition(!stage.showTip)
           input(.leftMouseDragged, 27 - 46 * stage.factor, 27 - 68 * stage.factor)
           precondition(abs(stage.sling.launch.x - 368) < 1 && abs(stage.sling.launch.y - 544) < 1)
         }

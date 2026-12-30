@@ -14,7 +14,33 @@ final class ArcadeView: NSView {
   var close: () -> Void = {}
   var choose: () -> Void = {}
   override func draw(_ dirtyRect: NSRect) { render() }
-  var factor: CGFloat { bounds.width / 800 }
+  // Keep the physics, drawing and mouse coordinates in the same local space.
+  var factor: CGFloat { min(bounds.width / 800, kind == .sling ? 1.06 : 1.32) }
+  var offset: CGPoint {
+    CGPoint(x: (bounds.width - 800 * factor) / 2, y: kind == .sling ? -49 * factor : 0)
+  }
+  func screenPoint(_ p: CGPoint) -> CGPoint {
+    let origin = window?.frame.origin ?? .zero
+    return CGPoint(x: origin.x + offset.x + p.x * factor, y: origin.y + offset.y + p.y * factor)
+  }
+  var hoveringPearl = false
+  var showTip = false
+  private var tipTask: Task<Void, Never>?
+  func hideTip() {
+    tipTask?.cancel()
+    tipTask = nil
+    showTip = false
+    hoveringPearl = false
+    needsDisplay = true
+  }
+  func welcome() {
+    hideTip()
+    showTip = true
+    tipTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(4)) } catch { return }
+      self?.hideTip()
+    }
+  }
   var finished: Bool {
     switch kind {
     case .sling: sling.finished
@@ -35,7 +61,9 @@ final class ArcadeView: NSView {
   var pet: CGPoint {
     switch kind {
     case .sling:
-      return CGPoint(x: 80, y: sling.pull == nil ? 128 : 184)
+      let pull = sling.pull ?? PearlShot.start
+      let lean = min(1, max(0, (PearlShot.start.x - pull.x - 10) / 56))
+      return CGPoint(x: 77 - 9 * lean, y: 129 + lean * (pull.y - 60))
     case .baseball:
       let kick = baseball.swung && !reduced ? sin(min(1, baseball.time * 3.8) * .pi) : 0
       return CGPoint(x: 87 + kick * 18, y: 139 + kick * 22)
@@ -119,7 +147,9 @@ final class ArcadeView: NSView {
       return
     } else {
       switch kind {
-      case .sling: sling.begin(PearlShot.start)
+      case .sling:
+        hideTip()
+        sling.begin(PearlShot.start)
       case .baseball: baseball.tap()
       case .dive: dive.started = true
       }
@@ -134,11 +164,33 @@ final class ArcadeView: NSView {
   weak var stage: ArcadeView?
   var isBar = false
   var down: CGPoint?
+  var hoverX: CGFloat = -1
+  private var tracking: NSTrackingArea?
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(
+      rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+      owner: self)
+    addTrackingArea(area)
+    tracking = area
+  }
+  private func hover(_ x: CGFloat) {
+    hoverX = x
+    needsDisplay = true
+    if !isBar, let stage, stage.kind == .sling {
+      stage.hoveringPearl = x >= 0 && stage.action == ""
+      stage.needsDisplay = true
+    }
+  }
+  override func mouseEntered(with event: NSEvent) { hover(event.locationInWindow.x) }
+  override func mouseMoved(with event: NSEvent) { hover(event.locationInWindow.x) }
+  override func mouseExited(with event: NSEvent) { hover(-1) }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
   override func draw(_ dirtyRect: NSRect) {
     guard let stage else { return }
-    drawControl(stage, bar: isBar)
+    drawControl(stage, bar: isBar, hover: hoverX)
   }
   override func mouseDown(with event: NSEvent) {
     guard let stage else { return }
@@ -195,6 +247,7 @@ extension App {
   @objc func playDive() { openArcade(.dive) }
   func openArcade(_ kind: ArcadeKind) {
     if state.arcade {
+      stage.welcome()
       stage.reset(kind)
       return
     }
@@ -225,14 +278,15 @@ extension App {
       arcadeBar.orderFrontRegardless()
       panel.orderFrontRegardless()
     #endif
+    stage.welcome()
     stage.reset(kind)
   }
   func drawArcade() {
     guard state.arcade else { return }
-    let pos = stage.pet
+    let pos = stage.screenPoint(stage.pet)
     let destination = CGPoint(
-      x: (arena.frame.minX + pos.x * stage.factor - panel.frame.width / 2).rounded(),
-      y: (arena.frame.minY + pos.y * stage.factor - 58).rounded())
+      x: (pos.x - panel.frame.width / 2).rounded(),
+      y: (pos.y - 58).rounded())
     let previous = panel.frame.origin
     if destination != previous { panel.setFrameOrigin(destination) }
     // Face the playing field, even when swimming vertically or swinging.
@@ -266,10 +320,12 @@ extension App {
     }
     let drag = action.isEmpty
     let size = drag ? CGSize(width: 54, height: 54) : CGSize(width: 112, height: 42)
-    let anchor = drag ? PearlShot.start : CGPoint(x: 108, y: 41)
+    let anchor = stage.screenPoint(
+      drag
+        ? PearlShot.start : stage.kind == .sling ? CGPoint(x: 400, y: 104) : CGPoint(x: 108, y: 41))
     let frame = CGRect(
-      x: arena.frame.minX + anchor.x * stage.factor - size.width / 2,
-      y: arena.frame.minY + anchor.y * stage.factor - size.height / 2,
+      x: anchor.x - size.width / 2,
+      y: anchor.y - size.height / 2,
       width: size.width, height: size.height)
     if arcadeButton.frame != frame { arcadeButton.setFrame(frame, display: true) }
     arcadeButton.contentView?.setAccessibilityLabel(drag ? "拉动珍珠，松手发射" : action)

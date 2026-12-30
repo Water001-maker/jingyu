@@ -9,6 +9,37 @@ private func color(_ rgb: Int, _ a: CGFloat = 1) -> NSColor {
     srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
     blue: CGFloat(rgb & 255) / 255, alpha: a)
 }
+// Each pixel tile is decoded once, including during continuous aiming.
+@MainActor private enum TileCache {
+  static var tiles: [[String]: CGImage] = [:]
+  static func get(_ rows: [String]) -> CGImage {
+    if let image = tiles[rows] { return image }
+    let palette: [Character: Int] = [
+      "n": 0x143454, "w": 0xffffff, "i": 0xe1ffff, "c": 0x7be6f4, "t": 0x28bbbc, "b": 0x2889ad,
+      "o": 0xdf783a, "y": 0xffb447, "g": 0xffed82, "m": 0x89433a, "v": 0xb35432,
+    ]
+    let w = rows[0].count
+    let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: rows.count, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0)!
+    let bytes = rep.bitmapData!
+    for (y, row) in rows.enumerated() {
+      precondition(row.count == w)
+      for (x, ch) in row.enumerated() {
+        let offset = y * rep.bytesPerRow + x * 4
+        let rgb = palette[ch] ?? 0
+        bytes[offset] = UInt8(rgb >> 16)
+        bytes[offset + 1] = UInt8((rgb >> 8) & 255)
+        bytes[offset + 2] = UInt8(rgb & 255)
+        bytes[offset + 3] = ch == "." ? 0 : 255
+      }
+    }
+    let image = rep.cgImage!
+    tiles[rows] = image
+    return image
+  }
+}
 @MainActor
 extension NSView {
   fileprivate func box(
@@ -44,25 +75,58 @@ extension NSView {
     box(x - s, y - 1, s * 2, 2, rgb)
     box(x - 1, y - s, 2, s * 2, rgb)
   }
-  func drawControl(_ stage: ArcadeView, bar: Bool) {
+  fileprivate func sprite(_ rows: [String], _ x: CGFloat, _ top: CGFloat, pixel: CGFloat = 2) {
+    guard let c = NSGraphicsContext.current?.cgContext else { return }
+    let image = TileCache.get(rows)
+    c.saveGState()
+    c.interpolationQuality = .none
+    c.draw(
+      image,
+      in: CGRect(
+        x: x, y: top - CGFloat(image.height) * pixel, width: CGFloat(image.width) * pixel,
+        height: CGFloat(image.height) * pixel))
+    c.restoreGState()
+  }
+  func drawControl(_ stage: ArcadeView, bar: Bool, hover: CGFloat) {
     NSGraphicsContext.current?.cgContext.clear(bounds)
     if bar {
-      box(1, 1, 522, 42, ink, 0.96, 21)
-      box(6, 6, 117, 32, 0x20667a, 1, 16)
+      box(1, 1, 522, 42, 0x17324c, 0.99, 21)
+      box(2, 2, 520, 40, 0xe6f7fc, 1, 20)
+      box(4, 4, 516, 36, 0xf8fdff, 1, 18)
+      box(6, 6, 116, 32, hover >= 0 && hover < 125 ? 0x117d85 : 0x134460, 1, 16)
       label(stage.kind.rawValue + "   ▾", 64, 22, 14)
-      label(stage.status, 215, 22, 13, mint)
-      if stage.kind == .sling { label("换一关", 337, 22, 13, sun) }
-      label("重试", 398, 22, 13)
-      label(stage.paused ? "继续" : "暂停", 456, 22, 13, stage.finished ? 0x6b8596 : ice)
-      disk(502, 22, 14, 0x38566c)
-      label("×", 502, 23, 19)
+      if stage.kind == .sling && !stage.paused && !stage.finished {
+        let round = stage.sling
+        label("第 \(round.level) 关", 154, 22, 13, ink)
+        box(184, 14, 1, 16, 0xc7dce7)
+        sprite(
+          ["...o...", "..ogo..", "ooygyoo", ".ygggy.", "..ygy..", ".yy.yy.", ".o...o."], 197, 29)
+        label("\(round.saved)/\(round.towers.count)", 232, 22, 13, ink)
+        disk(263, 22, 7, 0x106586)
+        disk(263, 22, 5, 0x4ad4ea)
+        disk(261, 24, 2, 0xffffff)
+        label("×\(round.shots)", 284, 22, 13, ink)
+      } else {
+        label(stage.status, 215, 22, 13, ink)
+      }
+      for (a, z) in [(305, 368), (368, 428), (428, 484), (484, 524)] {
+        if a == 305 && stage.kind != .sling { continue }
+        if hover >= CGFloat(a) && hover < CGFloat(z) && a != 484 {
+          box(CGFloat(a + 2), 7, CGFloat(z - a - 4), 30, 0xdaeff6, 1, 11)
+        }
+      }
+      if stage.kind == .sling { label("换一关", 337, 22, 13, 0x057676) }
+      label("重试", 398, 22, 13, ink)
+      label(stage.paused ? "继续" : "暂停", 456, 22, 13, stage.finished ? 0x8097a5 : ink)
+      disk(502, 22, 13, hover >= 484 ? 0xffc9b9 : 0xdcecf4)
+      label("×", 502, 23, 18, ink)
     } else if let action = stage.action {
       if action.isEmpty {
         // Hit target remains fixed while the drawn pearl stretches back.
         disk(bounds.midX, bounds.midY, 26, ice, 0.07)
       } else {
         box(2, 2, 108, 38, ink, 1, 19)
-        box(5, 5, 102, 32, sun, 1, 16)
+        box(5, 5, 102, 32, hover >= 0 ? 0xffeb95 : sun, 1, 16)
         label(action, 56, 21, 15, ink)
       }
     }
@@ -70,87 +134,174 @@ extension NSView {
 }
 extension ArcadeView {
   private func pearl(_ p: CGPoint) {
-    disk(p.x, p.y, 15, ink)
-    disk(p.x, p.y, 12, 0x49d7ed)
-    disk(p.x - 1, p.y + 2, 9, 0xe7fcff)
-    disk(p.x + 1, p.y, 6, 0x94ecff)
-    disk(p.x - 4, p.y + 5, 3, 0xffffff)
+    sprite(
+      [
+        "....nnnnnn....",
+        "..nnwwwwwwnn..",
+        ".nwwwwcciiccn.",
+        ".nwwwwiccccbn.",
+        "nwwwwiccccccbn",
+        "nwwiicccccccbn",
+        "nwicccccccctbn",
+        "niccccccccttbn",
+        "ncccccccctttbn",
+        "nccccccttttbbn",
+        ".ncttttttwbbn.",
+        ".nbttttwwbbbn.",
+        "..nnbbbbbbnn..",
+        "....nnnnnn....",
+      ], p.x - 14, p.y + 14)
   }
   private func star(_ p: CGPoint) {
-    disk(p.x, p.y, 23, 0x0e5b89)
-    disk(p.x, p.y, 21, 0xdffffc)
-    disk(p.x, p.y, 19, 0x3eb9d7)
-    let shape = NSBezierPath()
-    for i in 0..<10 {
-      let a = CGFloat(i) * CGFloat.pi / 5
-      let r: CGFloat = i % 2 == 0 ? 17 : 9
-      let v = CGPoint(x: p.x + r * sin(a), y: p.y + r * cos(a))
-      if i == 0 { shape.move(to: v) } else { shape.line(to: v) }
-    }
-    shape.close()
-    shape.lineWidth = 3
-    shape.lineJoinStyle = .round
-    color(0xcd6226).setStroke()
-    shape.stroke()
-    color(sun).setFill()
-    shape.fill()
-    for dx: CGFloat in [-4, 4] { box(p.x + dx - 1, p.y, 3, 4, ink) }
-    box(p.x - 2, p.y - 4, 5, 2, 0xa64326)
-    spark(p.x - 14, p.y + 14, 5, 0xffffff)
+    sprite(
+      [
+        ".......nnnnnnn.......",
+        ".....nnwwwwwwwnn.....",
+        "...nnwwciiiiiccwnn...",
+        "..nwwciiiioiiiiiicn..",
+        "..nwwciiioyoicccicn..",
+        ".nwwciiioygyoccccibn.",
+        ".nwciciioygyocccccbn.",
+        "nwciiooooygyoooocccbn",
+        "nwcioygggggggggyoccbn",
+        "nwccioygggggggyocccbn",
+        "niccccogngggngoccccbn",
+        "niccccogngggngocccbbn",
+        "ncccccogggmgggocccbbn",
+        "nbccccoggggggggoccbbn",
+        ".nbccogyyooyooygocbn.",
+        ".nbccoooottttoooccwn.",
+        "..nbbctttttttttcwwn..",
+        "..nbbbtttttttttwwbn..",
+        "...nnbbbtttttbbnn....",
+        ".....nnbbbbbbbnn.....",
+        ".......nnnnnnn.......",
+      ], p.x - 21, p.y + 21)
+    spark(p.x - 16, p.y + 16, 6, 0xffffff)
+    spark(p.x + 16, p.y - 15, 3, sun)
   }
-  private func slingScene() {
-    for t in sling.towers {
-      box(t.x - 34, 72, 68, 8, ink, 1, 4)
-      box(t.x - 32, 76, 64, 5, 0xffbb61, 1, 2)
-    }
-    for r in sling.layout.rocks {
-      box(r.minX, r.minY, r.width, r.height, ink, 1, 6)
-      box(r.minX + 3, r.minY, r.width - 6, r.height - 4, 0x486285, 1, 4)
-      box(r.minX + 6, r.maxY - 12, r.width - 12, 8, 0x98c7da)
-      for i in 0..<Int(r.height / 27) {
-        box(r.minX + 3, r.minY + CGFloat(i * 27), r.width - 6, 4, 0x2d425f)
-        box(r.minX + 6, r.minY + CGFloat(i * 27 + 6), 6, 9, 0x708eb3)
+  private func crate(_ r: CGRect) {
+    sprite(
+      [
+        ".nnnnnnnnnnnnnnnnnnnnnnnn.",
+        "noyyyyyyyyyyyyyyyyyyyyyyon",
+        "nyggyyyyyyyyyyyyyyyyyyggyn",
+        "nyvmmmmmmmmmmmmmmmmmmmmvyn",
+        "nyvyyooovvvvvvvvvvoooyyvyn",
+        "nyvvooyyooovvvvoooyyoovvyn",
+        "nyvmmvooyyooooyyoovmmvmvyn",
+        "nyvmmmmvooyyyyoovmmmmmmvyn",
+        "nyvmmmmvoyyyyyyovmmmmmmvyn",
+        "nyvmmvooyyoovoyyoovmmmmvyn",
+        "nyvvooyyooommmmoooyyoovvyn",
+        "nyvoyyoommmmvmmmmmooyyovyn",
+        "nyvmmmmmmmmmmmmmmmmmmmmvyn",
+        "nogyooooooooooooooooooygon",
+        "nmoooooooooooooooooooooomn",
+        ".nnnnnnnnnnnnnnnnnnnnnnnn.",
+      ], r.minX, r.maxY)
+  }
+  private func ledge(_ x: CGFloat, _ w: CGFloat) {
+    box(x - w / 2 - 4, 68, w + 8, 8, 0x206591, 0.18, 4)
+    box(x - w / 2, 70, w, 9, ink, 1, 4)
+    box(x - w / 2 + 3, 74, w - 6, 5, 0x20a69e)
+    box(x - w / 2 + 4, 77, w - 8, 3, 0x89ffce)
+    box(x - w / 2 + 8, 77, 9, 2, ice)
+    box(x + w / 2 - 18, 71, 6, 3, 0x52dcd3)
+    box(x - w / 2 + 6, 67, 14, 2, 0x47c5c8)
+    box(x + w / 2 - 10, 66, 15, 2, 0x47c5c8)
+  }
+  private func reef(_ r: CGRect) {
+    let x = r.minX
+    let y = r.minY
+    let w = r.width
+    let h = r.height
+    box(x, y, w, h - 4, ink, 1, 3)
+    let rows = Int(ceil(h / 26))
+    for i in 0..<rows {
+      let f = h / CGFloat(rows)
+      let bottom = y + CGFloat(i) * f
+      let cut = floor(w * (i % 2 == 0 ? 0.35 : 0.64))
+      for (a, b) in [(x + 3, cut - 4), (x + cut + 1, w - cut - 4)] {
+        box(a, bottom + 3, b, f - 3, 0x315374)
+        box(a, bottom + 6, b - 3, f - 7, 0x4f7693)
+        box(a, bottom + f - 4, b - 4, 3, 0x77a0af)
+        box(a + 2, bottom + f - 8, 4, 3, 0x96baca)
+        if b > 16 { box(a + b - 9, bottom + 7, 4, 3, 0x355778) }
       }
-      box(r.minX + 2, r.maxY - 4, r.width - 4, 7, 0x57da9f)
-      box(r.minX + 10, r.maxY - 10, 6, 10, 0x57da9f)
     }
-    for t in sling.towers {
-      for i in 0..<t.crates {
-        let r = t.box(i)
-        box(r.minX, r.minY, 52, 32, 0x533347, 1, 3)
-        box(r.minX + 3, r.minY + 3, 46, 26, 0xffbc64)
-        box(r.minX + 7, r.minY + 7, 38, 18, 0xb05b39)
-        for d: CGFloat in [-1, 1] {
-          line(
-            CGPoint(x: t.x - 18 * d, y: r.minY + 7), CGPoint(x: t.x + 18 * d, y: r.maxY - 7), 4,
-            0xf49b47)
-          box(t.x + 20 * d - 2, r.minY + 4, 4, 4, 0x744238)
-          box(t.x + 20 * d - 2, r.maxY - 8, 4, 4, 0x744238)
+    let top = r.maxY
+    box(x - 2, top - 6, w + 4, 9, ink, 1, 3)
+    box(x, top - 4, w, 5, 0x17ac91)
+    box(x + 3, top, w - 6, 3, 0x86f5a7)
+    for (a, b) in [(6, 10), (11, 6), (w - 12, 8)] as [(CGFloat, CGFloat)] {
+      box(x + a, top - b, 5, b, 0x29c798)
+    }
+    sprite(
+      [
+        "..nn....nn..", ".nggn..nttn.", ".ngggnntttn.", "..ntggnttn..", "...nntttn...",
+        ".....ntn....",
+      ], x + w - 24, top + 13)
+    ledge(r.midX, w + 9)
+  }
+  private func launcher(_ pull: CGPoint) {
+    // Carved wood forks with turquoise bindings.
+    for side: CGFloat in [-1, 1] {
+      for layer in 0..<3 {
+        let width = CGFloat([14, 10, 4][layer])
+        let fill = [ink, 0xd87640, 0xffc363][layer]
+        for i in 0...33 {
+          let u = CGFloat(i) / 33
+          let x = 180 + side * (min(1, max(0, (u - 0.29) * 2.4)) * 21).rounded()
+          box(x - width / 2 - (layer == 2 ? 2 : 0), 91 + CGFloat(i) * 2, width, 6, fill)
         }
       }
+      let x = 180 + side * 21
+      box(x - 9, 152, 18, 21, ink, 1, 3)
+      box(x - 6, 155, 12, 15, 0x069291)
+      box(x - 6, 164, 12, 4, mint)
+      box(x - 5, 157, 10, 3, mint)
+      let joint = CGPoint(x: x, y: 166)
+      line(joint, pull, 5, ink)
+      line(joint, pull, 2, sun)
+    }
+    sprite(
+      [
+        "....nnnnnnnnnnnn....",
+        "...nyyyyyyyyyyyyn...",
+        "..nyooooocooooooyn..",
+        ".nyvvooocwcooovvyn..",
+        ".novvvvoctcovvvvon..",
+        ".nmmmmmmmmmmmmmmmn..",
+        "..nnnnnnnnnnnnnnn...",
+      ], 160, 92)
+    ledge(180, 58)
+  }
+  private func slingScene() {
+    for r in sling.layout.rocks { reef(r) }
+    for t in sling.towers {
+      if t.crates > 0 || t.star { ledge(t.x, 65) }
+      for i in 0..<t.crates { crate(t.box(i)) }
       if t.star { star(t.center) }
     }
-    let anchor = PearlShot.start
-    let pull = sling.pull ?? anchor
-    for x: CGFloat in [165, 195] {
-      line(CGPoint(x: 180, y: 90), CGPoint(x: x, y: 168), 15, ink)
-      line(CGPoint(x: 180, y: 90), CGPoint(x: x, y: 168), 9, 0xff9360)
-      line(CGPoint(x: x, y: 168), pull, 6, ink)
-      line(CGPoint(x: x, y: 168), pull, 3, sun)
-    }
-    box(153, 78, 54, 18, ink, 1, 4)
-    box(158, 85, 44, 8, 0xf89e51)
+    let pull = sling.pull ?? PearlShot.start
+    launcher(pull)
     if !sling.flying && !sling.finished {
-      disk(pull.x, pull.y, 23, ice, 0.26)
+      if hoveringPearl && sling.pull == nil { disk(pull.x, pull.y, 21, 0x4ce5ec, 0.38) }
       pearl(pull)
       if sling.pull == nil {
-        line(CGPoint(x: 150, y: 151), CGPoint(x: 126, y: 127), 4, ink)
-        box(124, 125, 12, 4, ink)
-        box(124, 125, 4, 12, ink)
+        spark(pull.x + 13, pull.y + 14, 4, 0xffbc47)
+        if showTip || hoveringPearl {
+          box(124, 197, 112, 28, ink, 1, 14)
+          box(176, 193, 8, 6, ink)
+          label("↙  左下拖动发射", 180, 211, 12, ice)
+        }
       }
-      for dot in sling.guide() {
-        disk(dot.x, dot.y, 4, 0x143e57, 0.7)
-        disk(dot.x, dot.y, 3, 0xffffff)
+      let dots = sling.guide()
+      for (i, dot) in dots.enumerated() {
+        let r = 3.5 - CGFloat(i) / CGFloat(dots.count)
+        disk(dot.x, dot.y, r + 1, ink, 0.85)
+        disk(dot.x, dot.y, r, i % 3 == 0 ? sun : mint)
       }
     } else if sling.flying {
       pearl(sling.point)
@@ -159,9 +310,9 @@ extension ArcadeView {
       for i in 0..<9 {
         let a = CGFloat(i) * 2.4
         let r = splash.age * 116 + 10
-        disk(
-          splash.point.x + cos(a) * r, splash.point.y + sin(a) * r, 4 - splash.age * 10,
-          splash.gold ? sun : ice)
+        spark(
+          splash.point.x + cos(a) * r, splash.point.y + sin(a) * r, 5 - splash.age * 10,
+          splash.gold ? sun : mint)
       }
     }
   }
@@ -246,16 +397,16 @@ extension ArcadeView {
     }
   }
   private var instruction: String? {
-    if paused { return "已暂停" }
+    if paused { return nil }
     if finished {
       switch kind {
-      case .sling: return sling.won ? "海星都自由啦！" : "珍珠用完了，再试一次吧"
+      case .sling: return nil
       case .baseball: return "八球挑战结束 · 击中 \(baseball.hits) 球"
       case .dive: return dive.won ? "满载而归！" : "休息一下，再来潜游吧"
       }
     }
     switch kind {
-    case .sling: return sling.flying || sling.pull != nil ? nil : "向左下拉珍珠，松手救海星"
+    case .sling: return nil
     case .baseball: return baseball.phase == .ready ? "点发球，球进绿区后点挥棒" : nil
     case .dive: return dive.started ? nil : "上下移动鼠标，穿过珊瑚捡珍珠"
     }
@@ -265,6 +416,7 @@ extension ArcadeView {
     c.clear(bounds)
     c.saveGState()
     defer { c.restoreGState() }
+    c.translateBy(x: offset.x, y: offset.y)
     c.scaleBy(x: factor, y: factor)
     c.saveGState()
     c.clip(to: CGRect(x: 0, y: 52, width: 800, height: 372))
@@ -274,7 +426,7 @@ extension ArcadeView {
     case .dive: swimScene()
     }
     c.restoreGState()
-    if let text = instruction {
+    if showTip || finished, let text = instruction {
       box(286, 27, 228, 28, ink, 0.92, 14)
       label(text, 400, 41, 13)
     }
