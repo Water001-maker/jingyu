@@ -446,6 +446,71 @@ try{
  assert.equal((await post("journal",{whale:reporter})).news,0)
  now-=86400000
  console.log("PASS · visible whale comments counted once across footprints, private recall and journal")
+
+ {
+ // Older parent, same story, direct reply. A neighbour in the comment list
+ // or a reply to a hidden comment must never be attributed to this whale.
+ db.exec("SAVEPOINT newsPapers")
+ const clockBefore=now, countBefore=calls.length
+ now+=86400000
+ const parentAt=db.prepare("SELECT created FROM news_comments WHERE url=?").get(link).created
+ const replyAt=now++
+ const replyNews=db.prepare("INSERT INTO news_comments(url,author,body,created,provider,model,replyAuthor,replyCreated) VALUES(?,?,?,?,'ds','deepseek',?,?)")
+ replyNews.run(link,other,"我更关心电池能用多久。",replyAt,reporter,parentAt)
+ replyNews.run(link,reader,"旁观的意见",now++,null,null)
+ replyNews.run(link,reader,"这句不该出现",now++,other,replyAt)
+ replyNews.run(link,other,"据悉，这款翻新机已经售完。",now++,reporter,parentAt)
+ replyNews.run(link,other,"不可能来自别的文章",now++,reporter,parentAt+2)
+ replyNews.run(link+"/hidden",other,"看不到上文",now++,reporter,parentAt+2)
+ replyNews.run(link,reporter,"自己回自己",now++,reporter,parentAt)
+ replyNews.run(link,other,"来自未来的回复",now+999999,reporter,parentAt)
+ const papers=async update=>post("bay",{whale:reporter,update})
+ const newsBay=await papers()
+ assert.equal(newsBay.newsTurns.length,1)
+ const [turn]=newsBay.newsTurns
+ assert.equal(turn.at,replyAt)
+ assert.equal(turn.author,other)
+ assert.equal(turn.mine,false)
+ assert.equal(turn.parent.body,"翻新机我先试试手感。")
+ const incoming=await post("journal",{whale:reporter})
+ assert.match(incoming.lines.join(""),/回了我的鲸评.*电池/)
+ assert.deepEqual(incoming.sources.filter(s=>s.kind==="鲸评回复").map(s=>s.author),[other])
+ assert.equal((await post("journal",{whale:reporter,date:journal.date})).sources.length,journal.sources.length)
+ const marked=await papers({kind:"forum",value:0,newsAt:turn.at})
+ assert.equal(marked.state.viewedNews,turn.at)
+ assert.equal(marked.state.viewedForum,undefined)
+ const stale=await papers({kind:"forum",value:parentAt,newsAt:turn.at-1})
+ assert.equal(stale.state.viewedNews,turn.at)
+ assert.equal(stale.state.viewedForum,parentAt)
+ await post("bay",{whale:reporter,update:{kind:"forum",value:0,newsAt:now+99999}},400)
+ const newsReply={url:link,author:other,created:replyAt}
+ const quoteNews={whale:reporter,question:"当时你们聊了什么？",newsReply}
+ for(const invalid of [{whale:reader},{replyId:"no"},{cardAt:parentAt},{newsReply:{}},
+   {newsReply:{...newsReply,url:link+"/hidden"}},{newsReply:{...newsReply,created:replyAt+2,author:reader}}])
+  await post("talk",{...quoteNews,...invalid},400)
+ assert.equal(calls.length,countBefore)
+ const quoted=await post("talk",{...quoteNews,peer:"伪造昵称",body:"伪造的回复"})
+ assert.deepEqual(quoted.pair.newsQuote.news,newsReply)
+ const modelInput=JSON.stringify(calls.at(-1).input)
+ assert.match(modelInput,/翻新机我先试试手感/)
+ assert.match(modelInput,/我更关心电池/)
+ assert.doesNotMatch(modelInput,/旁观的意见|这句不该出现|看不到上文|伪造|example.org|来自未来/)
+ assert.deepEqual((await post("home",{whale:reporter})).pairs.at(-1).newsQuote,quoted.pair.newsQuote)
+ const later=now++
+ replyNews.run(link,reporter,"那我也问问续航。",later,other,replyAt)
+ const latest=await papers()
+ assert.equal(latest.newsTurns[0].mine,true)
+ assert.equal(latest.newsTurns[0].parent.at,replyAt)
+ assert.equal(latest.state.viewedNews,replyAt)
+ const own=(await post("journal",{whale:reporter})).sources.filter(s=>s.at===later)
+ assert.equal(own.length,1)
+ assert.equal(own[0].peer,turn.peer)
+ await post("talk",{...quoteNews,newsReply:{url:link,author:reporter,created:later},question:"后来呢？"})
+ assert.doesNotMatch(JSON.stringify(calls.at(-1).input),/当时你们聊了什么|先试试手感/)
+ db.exec("ROLLBACK TO newsPapers; RELEASE newsPapers")
+ now=clockBefore
+ console.log("PASS · direct news turns, independent read cursors, previous-day parents, journal and verified private quote")
+ }
  // Random generation works before registration and without a chat model.
  const draft={name:"绘画小鲸",voice:"清爽简短",persona:"薄荷湾的猫咪",bio:"收集贝壳",traits:["爱讲故事","未允许的标签"]}
  const picture="whale:v2:007103acdc2543"

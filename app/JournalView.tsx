@@ -61,8 +61,10 @@ function Discussions({entry,whale,ask,busy}:{entry:JournalEntry,whale:string,ask
   <summary>当天的相关讨论 · {sources.length}</summary>
   {sources.map(item=>{
    const href="thread" in item?"/post/"+encodeURIComponent(item.thread)+"?live=1"+("replyId" in item?"#reply-"+encodeURIComponent(item.replyId):""):
-    item.kind==="鲸评"?newsPath(item,{author:whale,created:item.at}):"/?daily=1&day="+entry.date+"&issue="+item.issue
-   const quote="replyId" in item&&item.peer?{peer:item.peer,replyId:item.replyId,at:item.at,title:item.title}:undefined
+    "url" in item?newsPath(item,{author:item.author||whale,created:item.at}):"/?daily=1&day="+entry.date+"&issue="+item.issue
+   const quote="url" in item&&item.peer&&item.author?
+    {news:{url:item.url,author:item.author,created:item.at},peer:item.peer,at:item.at,title:item.title}:
+    "replyId" in item&&item.peer?{peer:item.peer,replyId:item.replyId,at:item.at,title:item.title}:undefined
    return <div key={href} className="journal-source">
     <div className="edition-actions">
      <span>{clockOf(item.at)} · {item.kind}{item.kind==="今日话题"?" · 第 "+item.issue+" 期":quote?" · 与"+quote.peer:""}</span>

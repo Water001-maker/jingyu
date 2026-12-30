@@ -35,7 +35,7 @@ async function crop(file:File){
 type LogState={id:string,day:number,limit:number,top:number}
 type Props={initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 function quoteQuestion(quote?:BayQuote){
- return !quote?"":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
+ return !quote?"":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
 }
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
@@ -71,6 +71,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  const [quote,setQuote]=useState(initialQuote)
  const [returnDate,setReturnDate]=useState<{id:string,date:string}>()
  const forum=quote&&"replyId" in quote?quote:undefined
+ const newsQuote=quote&&"news" in quote?quote:undefined
  const letter=quote&&"sea" in quote?quote:undefined
  const suggested=quoteQuestion(quote)
  const [config,setConfig]=useState<any>({}),[model,setModel]=useState(""),[question,setQuestion]=useState(drafts?.[initial]||suggested),[day,setDay]=useState(resume?.day??0)
@@ -166,11 +167,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   try{
    const evidence=await chatEvidence(id,text,attachmentTarget,data.revision)
    if(version.current!==ticket)return
-   const {pair}=await api({action:"talk",whale:id,question:text,cardAt:letter?.at??null,replyId:forum?.replyId,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
+   const {pair}=await api({action:"talk",whale:id,question:text,cardAt:letter?.at??null,replyId:forum?.replyId,newsReply:newsQuote?.news,...(evidence?.excerpt?{localExcerpt:evidence.excerpt,revision:evidence.revision}:{})})
    if(version.current!==ticket)return
    if(evidence)setNote(evidence.notice||(evidence.excerpt?"已附上相关本机片段。":"本机记录没有匹配片段。")+(evidence.skipped?"已跳过 "+evidence.skipped+" 份无法识别的记录。":""))
    saveDraft?.(id,"")
-   if(!pair?.cardAt&&!pair?.forum)setQuote(undefined)
+   if(!pair?.cardAt&&!pair?.forum&&!pair?.newsQuote)setQuote(undefined)
    if(pair)setData({...data,pairs:[...data.pairs,pair].slice(-40)})
   }catch(error){
    if(version.current!==ticket)return
@@ -432,6 +433,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  {data.pairs.map((a:any,i:number)=><div key={i}>
  <small>{dayOf(a.at)} · {clockOf(a.at)}</small>
  {a.cardAt&&<small className="bay-cited">引用来信 · {dayOf(a.cardAt)} {clockOf(a.cardAt)}</small>}
+ {a.newsQuote&&<small className="bay-cited">与{a.newsQuote.peer}的鲸评 · <a href={newsPath(a.newsQuote.news,a.newsQuote.news)}>{a.newsQuote.title}</a></small>}
  {a.forum&&<small className="bay-cited">与{a.forum.peer}的讨论 · <a href={"/post/"+encodeURIComponent(a.forum.thread)+"?live=1#reply-"+encodeURIComponent(a.forum.replyId)}>{a.forum.title}</a></small>}
  <p className="me">{a.question}</p>
  <p>{a.answer}</p>
@@ -443,9 +445,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  </div>}
  </div>
  {quote&&<div className="bay-citation">
-   {forum?<MessageSquare size={18}/>:<MailOpen size={18}/>}
-   <div><b>{forum?forum.peer+" · "+forum.title:letter&&boards[letter.sea]+"来信"}</b><small>{dayOf(quote.at)} · {clockOf(quote.at)} · {data.hasKey?"随消息发送":"请先配置模型"}</small></div>
-   <button type="button" disabled={busy} aria-label={forum?"取消引用讨论":"取消引用来信"} onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
+   {forum||newsQuote?<MessageSquare size={18}/>:<MailOpen size={18}/>}
+   <div><b>{newsQuote?newsQuote.peer+" · "+newsQuote.title:forum?forum.peer+" · "+forum.title:letter&&boards[letter.sea]+"来信"}</b><small>{dayOf(quote.at)} · {clockOf(quote.at)} · {data.hasKey?"随消息发送":"请先配置模型"}</small></div>
+   <button type="button" disabled={busy} aria-label={forum||newsQuote?"取消引用讨论":"取消引用来信"} onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
  </div>}
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>{setQuestion(e.target.value);saveDraft?.(id,e.target.value)}} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
  <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))void run("clear").then(ok=>{if(ok)setQuote(undefined)})}}>清空私聊</button>}</div></>}

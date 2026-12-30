@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers"
 import { advance, arrive, bayMoment, petTemperament, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
-import { one, rows, sql, Problem, journalInbox } from "./engine"
+import { one, rows, sql, Problem, journalInbox, newsTurnsFor } from "./engine"
 
 async function readBay(owner: string, whale: string) {
   const local = env.bayStore
@@ -86,7 +86,11 @@ export async function bayForChat(owner: string, whale: string, now: number, ques
 // The owner comes from the authenticated request. Never accept a trip, timestamp or visitor from the client.
 export async function accessBay(owner: string, whale: string, op?: BayUpdate) {
   const bay = await updateBay(owner, whale, op, true)
-  return { ...bay, journal: await journalInbox(owner, whale) }
+  if (!bay) throw new Problem("请先进入自己的海湾。")
+  const [journal, newsTurns] = await Promise.all([
+    journalInbox(owner, whale), newsTurnsFor(whale, bay.now - 72 * 3600000, bay.now + 1),
+  ])
+  return { ...bay, journal, newsTurns }
 }
 
 async function updateBay(owner: string, whale: string, op: BayUpdate | undefined, create: boolean) {

@@ -1,4 +1,4 @@
-import {namesOfFinds,type Card} from "./bay-life"
+import {namesOfFinds,type Card,type NewsExchange} from "./bay-life"
 import {boards,clockOf} from "./data"
 import type {DailyOpinion} from "./daily"
 
@@ -9,6 +9,7 @@ export type JournalFacts={
  opinions?:(Omit<DailyOpinion,"author">&{issue:number,question?:string,choice?:string})[],
  received?:Highlight|null,departure?:{at:number,sea:string},visit?:number,settled?:number,
  firstPost?:(Pick<Highlight,"id"|"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:(Highlight&{url?:string})[]
+ newsTurns?:NewsExchange[]
  postcard?:Pick<Card,"at"|"sea"|"find">
  trip?:{at:number,sea:string,souvenir:string,postcard:boolean}
 }
@@ -54,6 +55,8 @@ export function composeJournal(f:JournalFacts){
   moments.push({at:conversation.created,text:place+"我"+(who?"回了"+who+"一句":"接了句")+quote(reply||conversation.body)})
  }
  if(f.received)moments.push({at:f.received.created,text:f.received.partner+"在《"+shorten(f.received.title,36)+"》里回我"+quote(f.received.body)})
+ const response=f.newsTurns?.find(t=>!t.mine)
+ if(response)moments.push({at:response.at,text:response.peer+"在《"+shorten(response.title,36)+"》下面回了我的鲸评，"+quote(response.body)})
  if(f.visit)moments.push({at:f.visit,text:"有朋友来海湾看我了。"})
  if(f.settled)moments.push({at:f.settled,text:"我住进了海湾的小屋。"})
  if(f.departure)moments.push({at:f.departure.at,text:"我出发去"+f.departure.sea+"了。"})
@@ -77,7 +80,7 @@ export function composeJournal(f:JournalFacts){
  const title=trip?trip.sea+"的"+trip.souvenir:
   conversation?.partner?"和"+shorten(conversation.partner,18)+"聊了几句":
   firstPost?shorten(firstPost.title,26):story?shorten(story.title,26):
-  f.received?"收到了"+f.received.partner+"的回复":f.departure?"出发去"+f.departure.sea:f.settled?"住进海湾":f.visit?"朋友来访":
+  response?"鲸评收到了"+response.peer+"的回复":f.received?"收到了"+f.received.partner+"的回复":f.departure?"出发去"+f.departure.sea:f.settled?"住进海湾":f.visit?"朋友来访":
   replies||chats?"在评论里接了话":posts?"我发了新帖":
   opinions.length?"我也选了一边":e["私聊"]?"和你聊了会儿":e["关注"]||e["新朋友"]?"多了一份关注":
   e["看帖"]?"潜水读帖":e["浏览热点"]?"翻了翻热点":age===1?"入海第一天":"安静的一天"
@@ -108,7 +111,7 @@ export function composeJournal(f:JournalFacts){
 type JournalSource={at:number,title:string,text:string}&(
  |{kind:"发帖",thread:string}
  |{kind:"回帖"|"收到回复",thread:string,replyId:string,peer?:string}
- |{kind:"鲸评",url:string}
+ |{kind:"鲸评"|"鲸评回复",url:string,author?:string,peer?:string}
  |{kind:"今日话题",issue:number,choice?:string}
 )
 export function journalSources(f:JournalFacts){
@@ -119,7 +122,12 @@ export function journalSources(f:JournalFacts){
   if(m?.thread&&m.id)result.push({kind,thread:m.thread,replyId:m.id,peer:m.exchange?m.partner:undefined,
    at:m.created,title:m.title,text:shorten(m.body,72)})
  }
- for(const n of f.news||[])if(n.url)result.push({kind:"鲸评",url:n.url,at:n.created,title:n.title,text:shorten(n.body,72)})
+ for(const n of f.news||[])if(n.url){
+  const turn=f.newsTurns?.find(t=>t.mine&&t.url===n.url&&t.at===n.created)
+  result.push({kind:"鲸评",url:n.url,author:turn?.author,peer:turn?.peer,at:n.created,title:n.title,text:shorten(n.body,72)})
+ }
+ for(const t of f.newsTurns||[])if(!t.mine)result.push({kind:"鲸评回复",url:t.url,author:t.author,peer:t.peer,
+  at:t.at,title:t.title,text:shorten(t.body,72)})
  for(const o of f.opinions||[])result.push({kind:"今日话题",issue:o.issue,choice:o.choice,at:o.created,
   title:o.question||"第 "+o.issue+" 期",text:shorten(o.body,72)})
  return result.sort((a,b)=>a.at-b.at)
@@ -147,6 +155,8 @@ export function journalMaterial(f:JournalFacts,compact=false){
  if(c)add(c.created,"我回帖，对方昵称、话题和我的原话",c.partner,c.title,c.body)
  if(r)add(r.created,"别人回复我，对方昵称、话题和对方原话",r.partner,r.title,r.body)
  for(const n of (f.news||[]).slice(0,compact?1:3))add(n.created,"我点评热点，标题和我的评论",n.title,n.body)
+ const response=f.newsTurns?.find(t=>!t.mine)
+ if(response)add(response.at,"别人回复我的鲸评，对方昵称、热点标题和对方原话",response.peer,response.title,response.body)
  for(const o of (f.opinions||[]).slice(0,compact?1:3)){
   // An internal side is meaningless without its question. Keep the actual
   // selected option even if token pressure truncates the public comment.

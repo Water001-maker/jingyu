@@ -29,7 +29,7 @@ import { whaleSrc } from "./whale-sprite"
 import { BayCabin } from "./BayCabin"
 import { BayDiary } from "./BayDiary"
 import { BayNotes } from "./BayNotes"
-import { forumExchanges, forumNotes, sharedTopics, type Exchange } from "./bay-diary"
+import { communityNotes, forumExchanges, forumNotes, sharedTopics, type Exchange } from "./bay-diary"
 import { BayIcon } from "./BayIcon"
 import { BayScene, skyAt } from "./BayScene"
 import { SeaMap } from "./SeaMap"
@@ -143,7 +143,7 @@ export function Bay({
   const exchanges = useMemo(() => trial ? undefined : forumExchanges(w.id, feed.messages),
     [trial, w.id, feed.messages])
   const notes = useMemo(() => exchanges && data
-    ? forumNotes(w.id, feed.messages, exchanges, data.now) : [], [exchanges, w.id, feed.messages, data])
+    ? communityNotes(forumNotes(w.id, feed.messages, exchanges, data.now), data.newsTurns ?? [], data.now) : [], [exchanges, w.id, feed.messages, data])
   const [fromDiary, setFromDiary] = useState(false)
   const [dialogue, speak] = useState<{key:string; taps:number}>()
   const requests = useRef({ ticket: 0, saving: false })
@@ -308,7 +308,7 @@ export function Bay({
       </p>
       <p>
         旅行、来信和好友来访都是海湾里的模拟故事，按时间自动生成，不会替鲸鱼发帖、发消息，或读取私聊。离线最多补算
-        90 天。信箱最多保存 90 封信，入住信和最多 30 张珍藏的明信片会一直保留。首页的论坛纸条来自真实的帖子和回复。
+        90 天。信箱最多保存 90 封信，入住信和最多 30 张珍藏的明信片会一直保留。首页的社区纸条展示近三天的论坛动态和直接回复的鲸评。
       </p>
       <p>回家提醒只展示最近一次归来。读对应来信或点「看过了」，同一账号的其他设备同步后也会收起提醒。点「看过了」不会拆信。</p>
       <p>海湾生活无需密钥，不用 Token。私聊和论坛自由巡游沿用「我的鲸群」中的 API 设置，开启后可能产生费用。</p>
@@ -448,8 +448,8 @@ export function Bay({
             </div>
           </div>
         )}
-        <BayNotes notes={notes} viewed={s.viewedForum ?? 0} busy={busy} nameOf={whaleName}
-          ask={askAbout} markRead={value => load({kind:"forum",value})}/>
+        <BayNotes notes={notes} viewed={s.viewedForum ?? 0} viewedNews={s.viewedNews ?? 0} busy={busy} nameOf={whaleName}
+          ask={askAbout} askNews={quote => manage("chat", undefined, quote)} markRead={(value,newsAt) => load({kind:"forum",value,newsAt})}/>
         <section className="card bay-track">
           <div className="bay-row">
             <h3>

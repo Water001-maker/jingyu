@@ -1,5 +1,5 @@
 import { boards, clockOf, dayOf, type Note } from "./data"
-import type { BayState } from "./bay-life"
+import type { BayState, NewsExchange, NewsQuote } from "./bay-life"
 import type { Opinion } from "./news-discovery"
 import { newsPath } from "./news-path"
 
@@ -58,6 +58,7 @@ export function sharedTopics(entries: Exchange[] | undefined, asOf: number) {
 
 export type ForumNote = Pick<Exchange, "at" | "author" | "title" | "body" | "thread" | "href"> & {
   exchange?: Exchange
+  newsTurn?: NewsExchange
   peer?: string
 }
 
@@ -93,6 +94,28 @@ export function forumNotes(id: string, messages: Note[], exchanges: Map<string, 
     }
   }
   return [...latest.values()].sort((a,b) => b.at - a.at || a.thread.localeCompare(b.thread))
+}
+
+export function newsReference({url, author, at, title, peer}: NewsExchange): NewsQuote {
+  return { news: {url, author, created: at}, title, at, peer }
+}
+
+// One paper per story. Keep the most recent direct exchange, including a reply
+// to an older comment. Never merge different articles with the same title.
+export function communityNotes(forum: ForumNote[], turns: NewsExchange[], now: number) {
+  const latest = new Map<string, NewsExchange>()
+  for (const turn of turns) {
+    if (turn.at > now || turn.at < now - 72 * 3600000) continue
+    const previous = latest.get(turn.url)
+    if (!previous || turn.at > previous.at) latest.set(turn.url, turn)
+  }
+  const notes = [...forum]
+  for (const turn of latest.values()) {
+    const {author, at, title, body, url} = turn
+    notes.push({author, at, title, body, thread:url, newsTurn:turn,
+      href:newsPath(turn, {author, created:at})})
+  }
+  return notes.sort((a,b) => b.at - a.at || a.href.localeCompare(b.href))
 }
 
 // Replies inherit their thread title. Preserve the exact message / whale-comment anchor.

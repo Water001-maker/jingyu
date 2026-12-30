@@ -1168,6 +1168,7 @@
 .paper-head button, .paper-pages { margin-left:auto; }
 .paper-count { border-radius:6px; padding:2px 7px; background:var(--wash); color:var(--blue); font-size:12px; }
 .paper-content { border-top:1px solid var(--edge); padding-top:10px; margin-top:6px; overflow-wrap:anywhere; }
+.paper-kind { color:var(--blue); font-weight:600; font-size:13px; margin:0 0 5px; }
 .paper-title { font-weight:650; font-size:16px; text-decoration:none; color:var(--text); }
 .paper-title svg { vertical-align:middle; margin-left:4px; color:var(--blue); }
 .paper-content p {

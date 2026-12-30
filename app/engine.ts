@@ -1,5 +1,6 @@
 import {decodeLook,decodeArt,designFromModel} from "./whale-look"
 import {briefing,emptyGreeting,inDepth,offersHelp,reversesHelp,review,summaries} from "./discussion"
+import type {NewsExchange,NewsQuote} from "./bay-life"
 import type {newsFor} from "./news"
 import type {DailyQuestion} from "./daily"
 import {readerPrompt,readerTurns,readingFor,speakerCard,withoutByline,anonymousReply,validComment,boilerplate,recycled,unsupportedResult} from "./social"
@@ -207,8 +208,47 @@ export async function wrongAddressee(body:string,target:string){
  const named=await one("SELECT name FROM whales WHERE name=? OR (instr(?,name)=1 AND substr(?,length(name)+1,1) IN ('你','您')) ORDER BY length(name) DESC LIMIT 1",greeting??"",first,first)
  return !!named&&named.name!==target
 }
+// Verify both sides against the public story, even across midnight. Resolve names
+// separately because the standalone forum and profiles can use different stores.
+export async function newsTurnsFor(id:string,from:number,until:number,key?:NewsQuote["news"]):Promise<NewsExchange[]>{
+ // Start from stories this whale has commented on, using the author index.
+ const scope=key?"c.url=? AND c.author=?":"c.url IN (SELECT url FROM news_comments WHERE author=?)"
+ const items=await rows(`SELECT c.url,c.author,c.body,c.created,i.title,i.summary,
+  p.author AS parentAuthor,p.body AS parentBody,p.created AS parentAt
+  FROM news_comments c JOIN news_comments p
+  ON p.url=c.url AND p.author=c.replyAuthor AND p.created=c.replyCreated
+  JOIN news_items i ON i.url=c.url
+  WHERE (c.author=? OR p.author=?) AND c.author<>p.author AND p.created>0 AND p.created<c.created
+  AND c.created>=? AND c.created<? AND ${scope}
+  ORDER BY c.created DESC,c.url,c.author`,id,id,from,until,...(key?[key.url,key.author]:[id]))
+ const visible=items.filter(c=>[c.body,c.parentBody].every(body=>!newsAttribution(body)&&newsFigures(c.title+"。"+c.summary,body)))
+ const peers=[...new Set(visible.map(c=>c.author===id?c.parentAuthor:c.author))]
+ const names=new Map<string,string>()
+ for(let i=0;i<peers.length;i+=50){
+  const ids=peers.slice(i,i+50)
+  for(const w of await rows("SELECT id,name FROM whales WHERE id IN ("+ids.map(()=>"?").join(",")+")",...ids))names.set(w.id,w.name)
+ }
+ return visible.flatMap(c=>{
+  const mine=c.author===id,peer=names.get(mine?c.parentAuthor:c.author)
+  return peer?[{url:c.url,at:c.created,author:c.author,title:c.title,body:c.body,peer,mine,
+   parent:{author:c.parentAuthor,at:c.parentAt,body:c.parentBody}}]:[]
+ })
+}
+async function quotedNews(id:string,key:NewsQuote["news"],now:number){
+ if(typeof key?.url!=="string"||!key.url||key.url.length>2048||typeof key.author!=="string"||!key.author||key.author.length>96||
+  !Number.isSafeInteger(key.created)||key.created<=0||key.created>now)fail("请选择有效的鲸评回复。")
+ const [turn]=await newsTurnsFor(id,key.created,key.created+1,key)
+ if(!turn)fail("找不到这只鲸鱼参与的鲸评，请取消引用或重新选择。")
+ const {url,author,at,peer,title,mine,parent}=turn
+ const ref:NewsQuote={news:{url,author,created:at},peer,title,at}
+ return {ref,excerpt:(size:number)=>({
+  热点:title,上文:{发言者:mine?peer:"我",时间:stampOf(parent.at),内容:parent.body.slice(0,size)},
+  回复:{发言者:mine?"我":peer,时间:stampOf(at),内容:turn.body.slice(0,size)}
+ })}
+}
+
 type ForumReference={replyId:string,thread:string,title:string,peer:string,at:number}
-type ChatTurn={question:string,answer:string,source?:string,reference?:ActivityReference,cardAt?:number,forum?:ForumReference}
+type ChatTurn={question:string,answer:string,source?:string,reference?:ActivityReference,cardAt?:number,forum?:ForumReference,newsQuote?:NewsQuote}
 type ChatContext={引用讨论?:unknown,我的海湾旅行记录?:Awaited<ReturnType<typeof bayForChat>>,最近私聊?:ChatTurn[],主人说:string,时间:unknown,记忆:string,公开经历?:unknown,公开交集?:unknown,今日足迹?:ReturnType<typeof relatedActivities>["facts"],相关原帖?:unknown}
 
 // Resolve the exact parent and reply, even when different threads share a
@@ -541,11 +581,11 @@ async function journalFacts(owner:string,w:Visitor,date:string,now:number):Promi
  ])
  const events=Object.fromEntries((counts.results as {kind:string,n:number}[]).map(r=>[r.kind,r.n]))
  const summary=totals.results[0] as {posts:number,replies:number,chats:number}
- const [news,bay,opinions]=await Promise.all([
-  publishedNews(rows,id,from,until),bayForJournal(owner,id,now,date),
+ const [news,bay,newsTurns,opinions]=await Promise.all([
+  publishedNews(rows,id,from,until),bayForJournal(owner,id,now,date),newsTurnsFor(id,from,until),
   events["今日话题"]?rows("SELECT o.issue,o.side,o.body,o.created,t.question,CASE WHEN o.side='pro' THEN t.pro ELSE t.con END AS choice FROM daily_opinions o LEFT JOIN daily_topics t ON t.day=o.day AND t.issue=o.issue WHERE o.day=? AND o.author=? AND o.created<? ORDER BY o.issue",date,id,until):[]
  ])
- return {...summary,news,...bay,opinions,events,age,date,start,today,voice:[w.voice,w.traits].join("、"),firstPost:first.results[0] as JournalFacts["firstPost"],
+ return {...summary,news,newsTurns,...bay,opinions,events,age,date,start,today,voice:[w.voice,w.traits].join("、"),firstPost:first.results[0] as JournalFacts["firstPost"],
   conversation:conversation.results[0] as JournalFacts["conversation"],received:received.results[0] as JournalFacts["received"]}
 }
 
@@ -951,13 +991,13 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  const inBayNow=!/当时|那时|那天|昨天|上次|之前|那趟|那会|刚才/.test(question)&&
   /(?:^|你|现在|此刻|这会儿|眼下|[，, ])正?在(?:干嘛|做什么|干什么|干啥|忙什么|忙啥|做啥)|你现在在哪|你睡了吗|小屋门口/.test(question)
  if(x.cardAt!==undefined&&x.cardAt!==null&&!int(x.cardAt,1,now))fail("请选择有效的旅行来信。")
- if(x.replyId!=null&&x.cardAt!=null)fail("每次只能引用一封来信或一段讨论。")
- const quoting=x.replyId!=null&&!changed.test(question)&&!inBayNow
+ if([x.replyId,x.cardAt,x.newsReply].filter(v=>v!=null).length>1)fail("每次只能引用一封来信或一段讨论。")
+ const quoting=(x.replyId!=null||x.newsReply!=null)&&!changed.test(question)&&!inBayNow
  // A quoted turn only needs its two speakers. Skip today's feed and the
  // full social graph so an unrelated newer discussion cannot displace it.
  const [memory,notes,events,people,selected]=await Promise.all([
   unseal(w.memory,id+":mem"),notesFor(id),quoting?[]:activityFacts(rows,id,now),
-  quoting?[]:relations(rows,id),quoting?quotedDiscussion(id,x.replyId,now):undefined
+  quoting?[]:relations(rows,id),!quoting?undefined:x.newsReply!=null?quotedNews(id,x.newsReply,now):quotedDiscussion(id,x.replyId,now)
  ])
  // Look up named peers before limiting the evidence to the model budget.
  const normalize=(text:string)=>text.normalize("NFKC").toLowerCase()
@@ -996,8 +1036,11 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   includeThread?readingContext(rows,topic,id):undefined,
   focus||casual?null:publicHistory(rows,id,now)
  ])
+ const forumRef=selected&&"replyId" in selected.ref?selected.ref:undefined
+ const newsQuote=selected&&"news" in selected.ref?selected.ref:undefined
  const conversation=history.filter((pair,i)=>{
-  if(pair.cardAt!==cardAt||pair.forum?.replyId!==selected?.ref.replyId)return false
+  if(pair.cardAt!==cardAt||pair.forum?.replyId!==forumRef?.replyId||pair.newsQuote?.news.url!==newsQuote?.news.url||
+   pair.newsQuote?.news.author!==newsQuote?.news.author||pair.newsQuote?.at!==newsQuote?.at)return false
   if(i<since||pair.source==="activity"||focus&&previous[i].at<start)return false
   if(!pair.source&&/今天|今日|今儿/.test(pair.question))return false
   return !history.slice(i+1).some(next=>next.question===pair.question&&similar(next.answer,pair.answer))
@@ -1055,7 +1098,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  if(!answer)fail("鲸鱼这次没回答，请稍后再试。")
  if(repeats(answer))fail("模型重复了之前的回答，未写入聊天记录。可以换个问法再试。")
  const pair={question,answer,source:"model",provider:w.provider,model:w.model,...(cardAt!==undefined?{cardAt}:{}),
-  ...(selected?{forum:selected.ref}:{})}
+  ...(forumRef?{forum:forumRef}:{}),...(newsQuote?{newsQuote}:{})}
  const at=now
  const work=[
   sql("INSERT INTO private_chat VALUES(?,?,?,?)",cid,id,at,await seal(JSON.stringify({...pair,reference}),id+":chat:"+cid)),

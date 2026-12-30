@@ -71,7 +71,7 @@ const titleOnly=composeJournal({...base,posts:1,firstPost:{title:"半夜的海",
 assert.match(titleOnly.lines[0],/^凌晨.*半夜的海/)
 console.log("PASS · chronological journal, earned trip priority, private boundaries, quiet days and stable excerpts")
 
-const {speechFor,diaryDay,forumExchanges,sharedTopics,forumNotes}=load("bay-diary",{...load("data"),...load("news-path")})
+const {communityNotes,newsReference,speechFor,diaryDay,forumExchanges,sharedTopics,forumNotes}=load("bay-diary",{...load("data"),...load("news-path")})
 const prior=at("00:00")-1,home=at("08:00")
 const me="A"
 const turns=speechFor(me,[
@@ -145,3 +145,12 @@ assert.equal(updated[0].exchange.parent.body,"早上去吧。")
 assert.equal(updated[0].peer,"B")
 assert.equal(papers([...posts,{id:"self",author:me,thread:"old",created:home+8}],home+8)[0].exchange,undefined)
 console.log("PASS · 72-hour forum notes, thread grouping, new replies on older posts and no unrelated speakers")
+
+const earlierTurn={author:"B",at:at("08:00"),url:"https://example.org/one",title:"相同标题",body:"我试过。",peer:"海盐"}
+const recentTurn={...earlierTurn,author:"A",at:at("11:00"),body:"我也试过。"}
+const storyPapers=communityNotes([], [recentTurn,earlierTurn,{...earlierTurn,url:"https://example.org/two"},
+ {...earlierTurn,url:"https://example.org/future",at:at("14:00")}],at("12:00"))
+assert.equal(storyPapers.length,2)
+assert.match(storyPapers[0].href,/#comment-A-/)
+assert.deepEqual(newsReference(storyPapers[0].newsTurn).news,{url:earlierTurn.url,author:"A",created:recentTurn.at})
+console.log("PASS · community papers keep one latest reply per story and exact comment anchors")

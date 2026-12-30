@@ -32,7 +32,12 @@ export type Card = {
   star: boolean
 }
 export type ForumQuote = { replyId: string; at: number; peer: string; title: string }
-export type BayQuote = Pick<Card, "at" | "sea" | "find"> | ForumQuote
+export type NewsQuote = { news: { url: string; author: string; created: number }; at: number; peer: string; title: string }
+export type NewsExchange = {
+  url: string; author: string; at: number; title: string; body: string; peer: string; mine: boolean
+  parent: { author: string; body: string; at: number }
+}
+export type BayQuote = Pick<Card, "at" | "sea" | "find"> | ForumQuote | NewsQuote
 export type Visit = { id: string; at: number; until: number }
 export type BayState = {
   start: number
@@ -42,14 +47,15 @@ export type BayState = {
   display: number
   viewedReturn?: number
   viewedForum?: number
+  viewedNews?: number
   trips: number
   cards: Card[]
   visits: Visit[]
   finds: { at: number; n: number }[]
   log: { at: number; what: "出发" | "回家" | "入住" | "来访"; sea: number; find?: number; guest?: string }[]
 }
-export type BayResponse = { state: BayState; now: number; created: number; journal?: { total: number; date: string } }
-export type BayUpdate = { kind: "pack" | "display" | "read" | "star" | "viewed" | "forum"; value: number; on?: boolean }
+export type BayResponse = { state: BayState; now: number; created: number; newsTurns?: NewsExchange[]; journal?: { total: number; date: string } }
+export type BayUpdate = { kind: "pack" | "display" | "read" | "star" | "viewed" | "forum"; value: number; newsAt?: number; on?: boolean }
 export type Contact = { id: string; since: number }
 const day = 24 * hour
 export const bayHour = (at: number) => Math.floor((at + 8 * hour) / hour) % 24
@@ -152,8 +158,10 @@ export function changeBay(s: BayState, op: BayUpdate, now?: number) {
   else if (op.kind === "display" && (n === -1 || s.finds[n]?.n)) s.display = n
   else if (op.kind === "forum") {
     // A stale tab must neither restore old reminders nor hide newer replies.
-    if (now === undefined || n <= 0 || n > now) return false
-    s.viewedForum = Math.max(s.viewedForum ?? 0, n)
+    const news = op.newsAt ?? 0
+    if (now === undefined || n < 0 || n > now || !Number.isSafeInteger(news) || news < 0 || news > now || (!n && !news)) return false
+    if (n) s.viewedForum = Math.max(s.viewedForum ?? 0, n)
+    if (news) s.viewedNews = Math.max(s.viewedNews ?? 0, news)
   } else if (op.kind === "viewed") {
     if (!s.log.some(e => e.what === "回家" && e.at === n)) return false
     s.viewedReturn = Math.max(s.viewedReturn ?? 0, n)
