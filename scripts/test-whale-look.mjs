@@ -52,6 +52,10 @@ for (const profile of [cat, neutral, { ...neutral, name: "月亮", voice: "安�
       const art=shared.decodeArt(picture)
       assert.equal(art.width,64)
       assert.equal(art.height,52)
+      for(let x=38;x<62;x++){
+        const column=Array.from({length:52},(_,y)=>art.pixels[y*64+x]).join("")
+        assert.doesNotMatch(column,/[^A]A+[^A]/,"gap trapped under the fluke")
+      }
       assert.equal(history.slice(-18).some(p=>p.body===print.body||p.hat===print.hat),false)
       assert.match(whaleSrc(0,picture),/^data:image\/svg/)
       history.push(print)

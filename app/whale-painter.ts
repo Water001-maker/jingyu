@@ -138,6 +138,7 @@ export function paintBatch(draft: WhaleDraft, history: Print[], sketches?: Sketc
       )
         continue
       const picture = render(shape, coat, shade, accent, eye, hat, mark, z, sketch ? undefined : head)
+      if (!picture) continue
       batch.push({ picture, labels, print })
       recent.push(print)
       break
@@ -269,6 +270,15 @@ function render(
   const left = 22 - hat[0].length
   const anchor = 2 * top[11] + 2
   stamp(left, Math.max(2, anchor - 2 * hat.length), hatInk, 2, 2)
+  // The two-pixel outline can close the gap under a projecting fluke
+  // even when the raw mask has no holes. Check the finished tail, beyond
+  // the widest headpiece, and resample if a column splits into two runs.
+  for (let x = 38; x < 62; x++) {
+    let runs = 0
+    for (let p = x; p < pixels.length; p += 64) {
+      if (pixels[p] !== "." && (p < 64 || pixels[p - 64] === ".") && ++runs > 1) return
+    }
+  }
   const colors =
     "000000" +
     Object.values(palette)
