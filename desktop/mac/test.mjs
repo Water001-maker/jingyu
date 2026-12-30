@@ -16,6 +16,19 @@ const server = createServer(async (req, res) => {
     }
     let body = ""
     for await (const chunk of req) body += chunk
+    const input=JSON.parse(body)
+    if(input.action==="desktopStatus"){
+      res.end(JSON.stringify({model:"mock-model",revision:"fixture",hasKey:true}))
+      return
+    }
+    if(input.action==="desktopTalk"){
+      assert.deepEqual(Object.keys(input).sort(),["action","history","question","revision","scene","whale"])
+      assert.equal(input.revision,"fixture")
+      assert.equal(input.scene,"idle")
+      if(input.question)assert.equal(input.history.at(-1).text,"今天要去看海吗？")
+      res.end(JSON.stringify({text:input.question?"好呀，记得带上我。":"今天要去看海吗？"}))
+      return
+    }
     round++
     if (round === 3) {
       res.writeHead(503).end()

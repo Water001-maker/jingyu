@@ -128,11 +128,16 @@ final class Companion: ObservableObject {
   }
 
   @Published private(set) var remark: Remark?
+  var chat: () -> Void = {}
+  private(set) var ai = false
   var askScreen: () -> Void = {}
   private(set) var showScreenOption = false
   private(set) var sample = false
   var later: () -> Void = {}
-  func comment(_ subject: Remark, sample: Bool = false, showScreenOption: Bool = false) {
+  func comment(
+    _ subject: Remark, sample: Bool = false, showScreenOption: Bool = false, ai: Bool = false
+  ) {
+    self.ai = ai
     dismissal?.cancel()
     self.sample = sample
     self.showScreenOption = showScreenOption
@@ -140,13 +145,14 @@ final class Companion: ObservableObject {
     line = subject.text
     expanded = true
     dismissal = Task { [weak self] in
-      do { try await Task.sleep(for: .seconds(15)) } catch { return }
+      do { try await Task.sleep(for: .seconds(32)) } catch { return }
       self?.endComment()
     }
   }
   func endComment() {
     guard remark != nil else { return }
     dismissal?.cancel()
+    ai = false
     remark = nil
     showScreenOption = false
     sample = false
@@ -155,6 +161,10 @@ final class Companion: ObservableObject {
   }
   func respond() {
     guard let subject = remark else { return }
+    if ai {
+      chat()
+      return
+    }
     line = subject.reply
     celebrate()
     dismissal?.cancel()
@@ -164,7 +174,9 @@ final class Companion: ObservableObject {
     }
   }
   var heading: String {
-    if remark != nil { return sample ? "示例 · 没有读取屏幕" : (resident?.name ?? form.name) + " · 悄悄话" }
+    if remark != nil {
+      return sample ? "示例 · 没有读取屏幕" : (resident?.name ?? form.name) + (ai ? " · AI 悄悄话" : " · 悄悄话")
+    }
     if invitation { return (resident?.name ?? form.name) + " · 陪我玩" }
     if offline {
       return lastSync.map { "离线 · " + $0.formatted(date: .omitted, time: .shortened) + " 同步" }
@@ -223,6 +235,12 @@ final class Companion: ObservableObject {
     if !playing && r.returned != nil && r.event != presented && !quiet && !r.asleep {
       presented = r.event
       expanded = true
+      dismissal?.cancel()
+      dismissal = Task { [weak self] in
+        do { try await Task.sleep(for: .seconds(35)) } catch { return }
+        guard let self, self.line.isEmpty, !self.invitation else { return }
+        self.expanded = false
+      }
     }
     if r.asleep && line.isEmpty && changed { expanded = false }
   }
@@ -255,9 +273,7 @@ final class Companion: ObservableObject {
       guard !Task.isCancelled else { return }
       self.line = ""
       self.tapped = false
-      if self.resident?.returned == nil || self.quiet || self.resident?.asleep == true {
-        self.expanded = false
-      }
+      self.expanded = false
     }
   }
 
@@ -300,8 +316,13 @@ struct FloatingWhale: View {
             Button("安静一小时", action: state.later)
           }
           Spacer()
+          if !state.sample && !state.ai {
+            Button(action: state.chat) {
+              Image(systemName: "text.bubble.fill").frame(width: 21, height: 22)
+            }.help("打字聊聊")
+          }
           if state.line != subject.reply {
-            Button(subject.answer, action: state.respond).padding(.horizontal, 12).padding(
+            Button(subject.answer, action: state.respond).padding(.horizontal, 8).padding(
               .vertical, 4
             )
             .background(Color.seafoam, in: Capsule())

@@ -41,7 +41,7 @@ struct Conversation {
     greeted = true
     lastLine = line.text
     lastSpoke = now
-    next = now.addingTimeInterval(.random(in: 360...600))
+    next = now.addingTimeInterval(.random(in: 180...300))
     pending = nil
   }
   func event(at now: Date) -> Remark? {

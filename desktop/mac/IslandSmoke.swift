@@ -1,5 +1,6 @@
 #if SMOKE
   import AppKit
+  import SwiftUI
 
   func testBeach() {
     for _ in 0..<50 {
@@ -61,6 +62,7 @@
   extension App {
     func testIsland() async {
       testBeach()
+      UserDefaults.standard.removeObject(forKey: "desktopAIRevision")
       func capture(_ window: NSPanel, _ name: String) {
         let v = window.contentView!
         v.layoutSubtreeIfNeeded()
@@ -155,6 +157,34 @@
       talk.conversation.observeIdle(1, now: later.addingTimeInterval(206))
       precondition(
         talk.conversation.event(at: later.addingTimeInterval(206))?.text.contains("回来") == true)
+      precondition(chat.hasKey && !chat.automatic)
+      UserDefaults.standard.set("fixture", forKey: "desktopAIRevision")
+      precondition(chat.automatic)
+      panel.alphaValue = 0
+      panel.ignoresMouseEvents = true
+      panel.orderFrontRegardless()
+      talk.conversation = Conversation()
+      talk.conversation.next = .distantPast
+      considerTalking(now: Date())
+      for _ in 0..<60 where talk.job != nil { try? await Task.sleep(for: .milliseconds(50)) }
+      precondition(state.ai && chat.lines.last?.text == "今天要去看海吗？")
+      try? await Task.sleep(for: .milliseconds(180))
+      capture(panel, "ai-bubble")
+      chat.draft = "一起去吧！"
+      submitChat()
+      for _ in 0..<60 where chat.sending { try? await Task.sleep(for: .milliseconds(50)) }
+      precondition(chat.lines.count == 3 && chat.lines.last?.text == "好呀，记得带上我。")
+      chatPanel.contentView = NSHostingView(rootView: ChatCard(chat: chat, state: state))
+      chatPanel.setContentSize(NSSize(width: 360, height: 424))
+      try? await Task.sleep(for: .milliseconds(200))
+      capture(chatPanel, "chat")
+      resetChat()
+      precondition(chat.lines.isEmpty && chat.scene == nil)
+      UserDefaults.standard.removeObject(forKey: "desktopAIRevision")
+      panel.orderOut(nil)
+      panel.alphaValue = 1
+      panel.ignoresMouseEvents = false
+      print("PASS · AI conversation, consent, WebKit session, history and clear")
       talk.conversation = Conversation()
       print(
         "PASS · timer greeting without capture, quiet, snooze, screen priority, fallback, game and return"

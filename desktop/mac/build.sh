@@ -22,7 +22,10 @@ if [[ "${1:-}" == "--test" ]]; then
     plutil -replace CFBundleIdentifier -string fun.deepocean.jingyu.test "$app/Contents/Info.plist"
 fi
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx13.0 "${args[@]}" desktop/mac/*.swift -o "$app/Contents/MacOS/Jingyu"
-codesign -s - --force "$app"
+# Keep the same Apple Development identity for subsequent local releases.
+identity="${JINGYU_SIGN_IDENTITY:-$(git config --local --get jingyu.macSigningIdentity 2>/dev/null || echo -)}"
+if [[ "${1:-}" == "--test" ]]; then identity=-; fi
+codesign -s "$identity" --force "$app"
 codesign --verify --strict --deep "$app"
 if [[ "${1:-}" == "--test" ]]; then
     node desktop/mac/test.mjs "$app/Contents/MacOS/Jingyu"

@@ -26,6 +26,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   #endif
   let state = Companion()
   let talk = ScreenTalk()
+  let chat = PetChat()
+  let chatPanel = NSPanel(
+    contentRect: NSRect(x: 0, y: 0, width: 360, height: 424), styleMask: [.titled, .closable],
+    backing: .buffered, defer: false)
   let stage = ArcadeView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
   var displayedStatus = ""
   private var displayLayout: [CGRect] = []
@@ -109,6 +113,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     state.resetGame = { [weak self] in self?.endBall() }
     state.pauseGame = { [weak self] in self?.pauseBall() }
     state.chooseGame = { [weak self] in self?.chooseGame() }
+    state.chat = { [weak self] in self?.openChat() }
     state.askScreen = { [weak self] in self?.askTalk() }
     state.later = { [weak self] in self?.snoozeTalk() }
     prepareDeck()
@@ -260,6 +265,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       item("化形与游戏…", #selector(showDeck))
     }
     addGames(to: menu)
+    if !state.playing { item("和我聊聊…", #selector(openChat)) }
     addTalkMenu(menu)
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
@@ -281,6 +287,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       state.endComment()
       state.finishInvitation()
       stopSwim(restore: true)
+      self.chatPanel.orderOut(nil)
       panel.orderOut(nil)
     } else {
       panel.orderFrontRegardless()
@@ -351,8 +358,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       if case .success(let json as String) = result,
         let response = try? JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
       {
-        if self.state.resident?.id != response.pet?.id { self.talk.conversation = Conversation() }
+        if self.state.resident?.id != response.pet?.id {
+          self.talk.cancelJob()
+          self.chatPanel.orderOut(nil)
+          self.chat.disconnect()
+          self.talk.conversation = Conversation()
+          self.talk.last = nil
+          self.talk.next = self.talk.conversation.next
+        }
         self.state.receive(response.pet)
+        self.refreshChat()
         if acknowledging != nil && response.pet?.returned == nil { self.state.expanded = false }
       } else {
         #if SMOKE
@@ -385,6 +400,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       epoch += 1
       syncing = false
       state.saving = false
+      chatPanel.orderOut(nil)
+      talk.cancelJob()
+      chat.disconnect()
       state.clear()
     }
     decisionHandler(.allow)

@@ -4,8 +4,8 @@ import Vision
 
 // The capture worker returns only a topic. No recognized string reaches a bubble,
 // a log, a network request or a persisted preference.
-enum ScreenTopic: CaseIterable, Sendable {
-  case debug, code, design, sheet, reading, video, writing, route, music, task
+enum ScreenTopic: String, CaseIterable, Sendable {
+  case debug, code, design, sheet, reading, video, writing, route, music, task, food, game
   static func privateText(_ text: String) -> Bool {
     let low = text.lowercased().filter { !$0.isWhitespace }
     return [
@@ -55,6 +55,8 @@ enum ScreenTopic: CaseIterable, Sendable {
         .sheet,
         ["sum(", "vlookup(", "worksheet", "pivot table", "条件格式", "数据透视", "工作表", "单元格", "合并居中"]
       ),
+      (.food, ["食谱", "菜谱", "食材", "烤箱", "美食", "食用油", "recipes", "ingredients"]),
+      (.game, ["游戏关卡", "开始游戏", "继续游戏", "游戏设置", "game over", "level up"]),
       (.route, ["directions", "transit", "路线", "出发地", "目的地", "驾车", "步行", "换乘"]),
       (.music, ["播放列表", "正在播放", "歌词", "专辑", "playlist", "lyrics", "now playing"]),
       (.video, ["subtitles", "播放速度", "倍速", "弹幕", "清晰度", "播放进度", "字幕"]),
@@ -74,6 +76,8 @@ enum ScreenTopic: CaseIterable, Sendable {
   var remark: Remark { Remark(lines.randomElement()!, "接话", reply) }
   var lines: [String] {
     switch self {
+    case .food: ["有好吃的吗？给我留一小口吧！", "你喜欢甜口还是咸口？"]
+    case .game: ["这关我来当啦啦队！", "要试试新的玩法吗？"]
     case .debug: ["这个报错看着有点凶。要不要跟我讲讲？", "红字冒头啦。我们先找第一条线索？"]
     case .code: ["又写了好多行呀。今天在造什么？", "我能当你的橡皮鸭吗？讲给我听听。"]
     case .design: ["在调颜色吗？我投薄荷绿一票！", "这么多图层，能给我留一层吗？"]
@@ -88,6 +92,8 @@ enum ScreenTopic: CaseIterable, Sendable {
   }
   var reply: String {
     switch self {
+    case .food: "我只要尝一点点，真的！"
+    case .game: "好，我蹲在旁边给你加油。"
     case .debug: "从刚刚改过的地方开始找吧，我在旁边陪你。"
     case .code: "嗯嗯，先讲第一步。我会认真点头的。"
     case .design: "那我负责在旁边当一颗小色块。"
@@ -110,7 +116,20 @@ enum ScreenTopic: CaseIterable, Sendable {
         return nil
       }
       let lines = request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-      return classify(lines.joined(separator: "\n"))
+      let text = lines.joined(separator: "\n")
+      guard !privateText(text) else { return nil }
+      if let topic = classify(text) { return topic }
+      let visual = VNClassifyImageRequest()
+      try? VNImageRequestHandler(cgImage: image, options: [:]).perform([visual])
+      let foods: Set<String> = [
+        "food", "dessert", "pizza", "cake", "sandwich", "sushi", "noodle", "bread",
+      ]
+      if visual.results?.contains(where: {
+        $0.confidence >= 0.75 && foods.contains($0.identifier.lowercased())
+      }) == true {
+        return .food
+      }
+      return nil
     }
   }
 }
@@ -120,12 +139,20 @@ final class ScreenTalk {
   private(set) var enabled = UserDefaults.standard.bool(forKey: "screenTalk")
   var conversation = Conversation()
   var offeredSetup = false
+  var permission: Bool?
   var next = Date().addingTimeInterval(11)
   var snoozedUntil = UserDefaults.standard.object(forKey: "talkSnooze") as? Date ?? .distantPast
   var last: ScreenTopic?
   var repeatAfter = Date.distantPast
   var job: Task<Void, Never>?
+  var screenStatus = "等待识别"
+  func cancelJob() {
+    job?.cancel()
+    job = nil
+  }
   func setEnabled(_ flag: Bool) {
+    permission = nil
+    screenStatus = "等待识别"
     job?.cancel()
     job = nil
     enabled = flag
@@ -195,21 +222,40 @@ extension App {
       let option = list.addItem(withTitle: name, action: selector, keyEquivalent: "")
       option.target = self
     }
+    item(chat.hasKey ? "模型 · " + chat.model : "模型 · 未连接", nil)
+    if !chat.issue.isEmpty { item(chat.issue, nil) }
+    item(
+      chat.automatic ? "关闭 AI 主动搭话" : chat.hasKey ? "开启 AI 主动搭话…" : "去海湾配置模型…",
+      #selector(toggleAutomatic))
     item(talk.snoozedUntil > Date() ? "恢复搭话" : "安静一小时", #selector(snoozeTalk))
     list.addItem(.separator())
     guard #available(macOS 14, *) else {
       item("看屏幕搭话需要 macOS 14 或更高版本", nil)
       return
     }
-    item("只识别前台窗口 · 本机处理", nil)
+    item(chat.automatic ? "本机识别 · AI 只接收场景标签" : "只识别前台窗口 · 本机处理", nil)
     item(talk.enabled ? "关闭看屏幕搭话" : "开启看屏幕搭话…", #selector(toggleTalk))
     if talk.enabled && !CGPreflightScreenCaptureAccess() {
-      item("等待录屏权限…", #selector(askTalk))
+      item("录屏未获授权 · 打开系统设置…", #selector(repairCapture))
+    } else if talk.enabled {
+      item("录屏已授权 · " + talk.screenStatus, nil)
     }
     item("示例对话（不看屏幕）", #selector(sampleTalk))
   }
+  @objc func repairCapture() {
+    let alert = NSAlert()
+    alert.messageText = "当前版本没有录屏权限"
+    alert.informativeText = "如果系统开关已经打开，请移除旧的鲸语桌宠，重新添加访达里选中的当前版本，开启后退出并重新打开桌宠。未授权也可以用 AI 日常聊天。"
+    alert.addButton(withTitle: "打开设置并定位应用")
+    alert.addButton(withTitle: "稍后")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    NSWorkspace.shared.open(
+      URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+  }
   @objc func toggleTalk() {
     if talk.enabled {
+      chat.scene = nil
       talk.setEnabled(false)
       state.endComment()
     } else {
@@ -217,6 +263,10 @@ extension App {
     }
   }
   @objc func askTalk() {
+    if talk.enabled && !CGPreflightScreenCaptureAccess() {
+      repairCapture()
+      return
+    }
     state.endComment()
     let oldMenu = menuOpen
     menuOpen = true
@@ -224,7 +274,7 @@ extension App {
     let alert = NSAlert()
     alert.messageText = "让桌宠偶尔看看当前窗口？"
     alert.informativeText =
-      "需要 macOS 的屏幕录制权限。桌宠会间隔截取前台应用的单个窗口，在本机识别文字，挑一句相关的话。画面和文字不保存、不上传。会尝试避开敏感内容，但无法保证全部识别。随时可以从菜单关闭。"
+      "需要 macOS 的屏幕录制权限。桌宠会间隔截取前台应用的单个窗口，在本机识别文字，挑一句相关的话。截图和识别原文不保存、不上传。启用 AI 主动搭话后只分享场景标签。会尝试避开敏感内容，但无法保证全部识别。随时可以从菜单关闭。"
     alert.addButton(withTitle: "允许并开启")
     alert.addButton(withTitle: "取消")
     guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -250,14 +300,16 @@ extension App {
     state.endComment()
   }
   var canComment: Bool {
-    !state.quiet && !state.playing && !state.moving && !state.expanded && !state.connecting
+    !chatPanel.isVisible && !chat.sending && !state.quiet && !state.playing && !state.moving
+      && !state.expanded && !state.connecting
       && state.resident?.asleep != true && !state.saving && !state.invitation
       && !deck.isVisible && !window.isVisible && panel.isVisible && swim == nil && returnTask == nil
       && !menuOpen && !NSWorkspace.shared.isVoiceOverEnabled && talk.snoozedUntil <= Date()
   }
   private func say(_ line: Remark, now: Date) {
+    chat.scene = nil
     talk.conversation.didSpeak(line, now: now)
-    talk.next = now.addingTimeInterval(120)
+    talk.next = now.addingTimeInterval(60)
     var offer = false
     if #available(macOS 14, *), !talk.offeredSetup,
       UserDefaults.standard.object(forKey: "screenTalk") == nil
@@ -272,6 +324,15 @@ extension App {
 
   func considerTalking(now: Date) {
     guard talk.job == nil, canComment else { return }
+    if talk.enabled {
+      let granted = CGPreflightScreenCaptureAccess()
+      if talk.permission != granted {
+        talk.permission = granted
+        talk.offeredSetup = false
+        if granted { talk.next = now }
+        chat.log.notice("Screen permission granted: \(granted)")
+      }
+    }
     let idle = min(
       CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved),
       CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
@@ -284,20 +345,31 @@ extension App {
     guard idle < 120 || !talk.conversation.greeted else { return }
     #if !SMOKE
       if #available(macOS 14, *), idle < 120, talk.enabled, now >= talk.next,
-        CGPreflightScreenCaptureAccess(),
+        talk.permission == true,
         let app = NSWorkspace.shared.frontmostApplication,
         ScreenTopic.allowed(app.bundleIdentifier ?? "")
       {
         let pid = app.processIdentifier
-        talk.next = now.addingTimeInterval(120)
+        talk.next = now.addingTimeInterval(60)
         talk.job = Task { [weak self] in
-          defer { if !Task.isCancelled { self?.talk.job = nil } }
-          let result = try? await ScreenTalk.inspect(
-            pid,
-            permitted: {
-              self?.canComment == true && self?.talk.enabled == true
-            })
-          guard !Task.isCancelled, let self, self.canComment, self.talk.enabled else { return }
+
+          let result: (CGWindowID, ScreenTopic)?
+          do {
+            result = try await ScreenTalk.inspect(
+              pid,
+              permitted: {
+                self?.canComment == true && self?.talk.enabled == true
+              })
+            guard !Task.isCancelled else { return }
+            self?.talk.screenStatus = result == nil ? "未匹配或已跳过" : "已识别场景"
+          } catch {
+            guard !Task.isCancelled else { return }
+            self?.talk.screenStatus = "截图失败，请检查授权"
+            result = nil
+          }
+          guard !Task.isCancelled, let self else { return }
+          self.talk.job = nil
+          guard self.canComment, self.talk.enabled else { return }
           var topic: ScreenTopic?
           if let (id, match) = result,
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
@@ -305,7 +377,9 @@ extension App {
           {
             topic = match
           }
+          if topic != nil { self.chat.log.notice("Local scene classified") }
           self.startConversation(screen: topic, now: Date())
+          return
         }
         return
       }
@@ -314,15 +388,64 @@ extension App {
   }
 
   func startConversation(screen: ScreenTopic?, now: Date) {
-    if let screen, screen != talk.last || now >= talk.repeatAfter {
-      talk.last = screen
-      talk.repeatAfter = now.addingTimeInterval(1800)
-      say(screen.remark, now: now)
-      talk.next = talk.conversation.next
-    } else if now >= talk.conversation.next {
-      say(
-        talk.conversation.everyday(
-          at: now, form: state.form, destination: state.resident?.destination), now: now)
+    let topic = screen.flatMap { $0 != talk.last || now >= talk.repeatAfter ? $0 : nil }
+    guard topic != nil || now >= talk.conversation.next else { return }
+    let fallback =
+      topic?.remark
+      ?? talk.conversation.everyday(
+        at: now, form: state.form, destination: state.resident?.destination)
+    func local() {
+      if let topic { rememberTopic(topic, now: now) }
+      say(fallback, now: now)
     }
+    guard chat.automatic, now >= chat.nextAI, !state.offline, let id = state.resident?.id else {
+      local()
+      return
+    }
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    let frontWindow = topic == nil ? nil : front.flatMap(ScreenTalk.frontID)
+    let fields = chat.request(scene: topic, message: "")
+    chat.nextAI = now.addingTimeInterval(90)
+    talk.job = Task { @MainActor in
+      let result = await chatAPI(fields, id: id)
+      guard !Task.isCancelled else { return }
+      talk.job = nil
+      guard chat.automatic, state.resident?.id == id else { return }
+      let received = Date()
+      let answer = result.text
+      if answer == nil {
+        chat.issue = result.error ?? "AI 暂时没有回复。"
+        chat.log.error("Automatic chat failed: \(self.chat.issue, privacy:.public)")
+        chat.nextAI = received.addingTimeInterval(600)
+      } else {
+        chat.issue = ""
+        chat.log.notice("Automatic chat succeeded")
+      }
+      guard canComment else { return }
+      if let topic {
+        guard talk.enabled, CGPreflightScreenCaptureAccess(),
+          let front, front == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+          let frontWindow, frontWindow == ScreenTalk.frontID(front)
+        else { return }
+        rememberTopic(topic, now: received)
+      }
+      guard let answer else {
+        say(fallback, now: received)
+        return
+      }
+      chat.scene = topic
+      chat.sceneUntil = received.addingTimeInterval(300)
+      chat.append(answer)
+      talk.conversation.didSpeak(Remark(answer, "回复", ""), now: received)
+      talk.next = received.addingTimeInterval(90)
+      showAnswer(answer)
+      chat.log.notice("Automatic AI bubble presented, contextual: \(topic != nil)")
+      state.celebrate()
+    }
+  }
+
+  private func rememberTopic(_ topic: ScreenTopic, now: Date) {
+    talk.last = topic
+    talk.repeatAfter = now.addingTimeInterval(600)
   }
 }

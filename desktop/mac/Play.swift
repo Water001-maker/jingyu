@@ -43,12 +43,12 @@ extension App {
     }
   }
   var canWander: Bool {
-    state.available && !deck.isVisible && panel.isVisible && !window.isVisible && fetch == nil
+    !chatPanel.isVisible && state.available && !deck.isVisible && panel.isVisible && !window.isVisible && fetch == nil
       && !menuOpen
       && !NSWorkspace.shared.isVoiceOverEnabled
   }
   func activityTick() {
-    guard panel.isVisible, swim == nil, returnTask == nil else { return }
+    guard !chatPanel.isVisible, panel.isVisible, swim == nil, returnTask == nil else { return }
     let now = Date()
     considerTalking(now: now)
     guard talk.job == nil && state.remark == nil else { return }
