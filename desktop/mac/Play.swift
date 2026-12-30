@@ -2,7 +2,7 @@ import AppKit
 
 extension App {
   // The panel's coordinates are all we need. No window list, accessibility
-  // permissions or screen content is read. Return to the chosen spot afterwards.
+  // permissions or screen content is read. Only a corner peek has a return point.
   func stopSwim(restore: Bool) {
     swim?.cancel()
     swim = nil
@@ -11,7 +11,7 @@ extension App {
   }
 
   func goPeek() {
-    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, canWander,
+    guard !anchored, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, canWander,
       let screen = panel.screen, swim == nil
     else { return }
     let area = screen.visibleFrame
@@ -47,13 +47,15 @@ extension App {
       && !NSWorkspace.shared.isVoiceOverEnabled
   }
   func activityTick() {
-    guard canWander, swim == nil else { return }
+    guard panel.isVisible, swim == nil, returnTask == nil else { return }
     let now = Date()
-    if state.offer(at: now) {
+    if canWander && state.offer(at: now) {
       nextPeek = now.addingTimeInterval(480)
-    } else if now >= nextPeek {
+    } else if canWander && !anchored && now >= nextPeek {
       nextPeek = now.addingTimeInterval(Double.random(in: 540...900))
       goPeek()
+    } else if mayRoam && now >= nextRoam, let screen = panel.screen {
+      roam(on: screen)
     }
   }
 }

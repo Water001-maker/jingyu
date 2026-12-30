@@ -162,6 +162,8 @@ struct GameBadge: Equatable {
 
 extension App {
   @objc func playBall() {
+    let origin = panel.frame.origin
+    let originalScale = state.fishScale
     if state.arcade { endBall() }
     guard let screen = panel.screen ?? NSScreen.main else { return }
     // Replaying during the glide keeps the original home and starts here.
@@ -183,6 +185,7 @@ extension App {
       CGPoint(
         x: screen.visibleFrame.midX - scorePanel.frame.width / 2,
         y: screen.visibleFrame.maxY - scorePanel.frame.height - 6))
+    beginArrival(from: origin, scale: originalScale)
     #if !SMOKE
       panel.orderFrontRegardless()
       ballPanel.orderFrontRegardless()
@@ -211,6 +214,7 @@ extension App {
   }
   func pauseBall() {
     guard var game = fetch, game.turn != .celebrating else { return }
+    stopArrival()
     game.togglePause()
     fetch = game
     lastFrame = ProcessInfo.processInfo.systemUptime
@@ -221,8 +225,7 @@ extension App {
     guard let f = fetch else { return }
     let left = f.whale.x - panel.frame.width / 2
     let petOrigin = CGPoint(x: left.rounded(), y: (f.whale.y - 58).rounded())
-    state.motor.track(from: panel.frame.origin, to: petOrigin)
-    if panel.frame.origin != petOrigin { panel.setFrameOrigin(petOrigin) }
+    movePlayer(to: petOrigin, scale: 1, lookRight: nil)
     let badge = GameBadge(text: f.badge, count: f.catches, paused: f.paused)
     if state.game != badge { state.game = badge }
     if f.turn == .celebrating {
@@ -263,6 +266,8 @@ extension App {
     clock?.invalidate()
     clock = nil
     fetch = nil
+    stopArrival()
+    state.fishScale = 1
     if state.arcade {
       stage.hideTip()
       arcadeBar.orderOut(nil)
@@ -274,6 +279,7 @@ extension App {
     if ballPanel.isVisible { ballPanel.orderOut(nil) }
     panel.ignoresMouseEvents = false
     nextPeek = Date().addingTimeInterval(240)
+    nextRoam = Date().addingTimeInterval(16)
     if won {
       replayTimeout = Task { [weak self] in
         do { try await Task.sleep(for: .seconds(4)) } catch { return }

@@ -102,9 +102,8 @@ extension NSView {
         sprite(
           ["...o...", "..ogo..", "ooygyoo", ".ygggy.", "..ygy..", ".yy.yy.", ".o...o."], 197, 29)
         label("\(round.saved)/\(round.towers.count)", 232, 22, 13, ink)
-        disk(263, 22, 7, 0x106586)
-        disk(263, 22, 5, 0x4ad4ea)
-        disk(261, 24, 2, 0xffffff)
+        sprite(
+          ["...nnnn..", "n.ncttcn.", "nncnttttn", "nntcttttn", "n.nwwwwn.", "...nnnn.."], 253, 28)
         label("×\(round.shots)", 284, 22, 13, ink)
       } else {
         label(stage.status, 215, 22, 13, ink)
@@ -122,7 +121,7 @@ extension NSView {
       label("×", 502, 23, 18, ink)
     } else if let action = stage.action {
       if action.isEmpty {
-        // Hit target remains fixed while the drawn pearl stretches back.
+        // Hit target remains fixed while the fish is pulled back.
         disk(bounds.midX, bounds.midY, 26, ice, 0.07)
       } else {
         box(2, 2, 108, 38, ink, 1, 19)
@@ -284,17 +283,14 @@ extension ArcadeView {
       for i in 0..<t.crates { crate(t.box(i)) }
       if t.star { star(t.center) }
     }
-    let pull = sling.pull ?? PearlShot.start
-    launcher(pull)
-    if !sling.flying && !sling.finished {
-      if hoveringPearl && sling.pull == nil { disk(pull.x, pull.y, 21, 0x4ce5ec, 0.38) }
-      pearl(pull)
+    launcher(sling.pull ?? (sling.recoil != nil ? sling.point : FishShot.start))
+    if !sling.busy && !sling.finished {
       if sling.pull == nil {
-        spark(pull.x + 13, pull.y + 14, 4, 0xffbc47)
-        if showTip || hoveringPearl {
-          box(124, 197, 112, 28, ink, 1, 14)
-          box(176, 193, 8, 6, ink)
-          label("↙  左下拖动发射", 180, 211, 12, ice)
+        spark(206, 185, 4, 0xffbc47)
+        if showTip || hoveringFish {
+          box(113, 201, 134, 28, ink, 1, 14)
+          box(176, 197, 8, 6, ink)
+          label("↙  拉住小鱼，松手飞", 180, 215, 12, ice)
         }
       }
       let dots = sling.guide()
@@ -303,8 +299,6 @@ extension ArcadeView {
         disk(dot.x, dot.y, r + 1, ink, 0.85)
         disk(dot.x, dot.y, r, i % 3 == 0 ? sun : mint)
       }
-    } else if sling.flying {
-      pearl(sling.point)
     }
     for splash in sling.splashes where !reduced {
       for i in 0..<9 {

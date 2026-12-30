@@ -51,6 +51,21 @@ final class Companion: ObservableObject {
   var play: () -> Void = {}
   var chooseGame: () -> Void = {}
   @Published var arcade = false
+  @Published var fishScale: CGFloat = 1
+  @Published private(set) var spray: Date?
+  private var lastSpout = Date.distantPast
+  func spout() {
+    guard !playing, !quiet, !expanded, !moving, resident?.asleep != true,
+      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+      Date().timeIntervalSince(lastSpout) > 7
+    else { return }
+    lastSpout = Date()
+    spray = lastSpout
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(1))
+      self?.spray = nil
+    }
+  }
   var retreat: () -> Void = {}
   var pauseGame: () -> Void = {}
   var closeGame: () -> Void = {}
@@ -261,16 +276,26 @@ struct FloatingWhale: View {
         bubble
       }
       ZStack(alignment: .bottom) {
-        Ellipse().fill(.cyan.opacity(0.24)).frame(width: 85, height: 9).blur(radius: 2)
+        Ellipse().fill(.cyan.opacity(state.fishScale < 1 ? 0 : 0.24)).frame(width: 85, height: 9)
+          .blur(radius: 2)
         SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
           .frame(width: 119, height: 91).padding(.bottom, 5)
           .shadow(color: .black.opacity(0.15), radius: 3, y: 4)
-          .offset(y: !reduced && float ? -5 : 0)
-          .scaleEffect(!state.line.isEmpty && !reduced ? 1.06 : 1)
+          .offset(y: !reduced && float && state.fishScale == 1 ? -5 : 0)
+          .scaleEffect(
+            state.fishScale * (!state.playing && !state.line.isEmpty && !reduced ? 1.06 : 1)
+          )
           .animation(.spring(response: 0.35, dampingFraction: 0.56), value: state.line)
           .onAppear {
             if !reduced {
               withAnimation(.easeInOut(duration: 1.8).repeatForever()) { float = true }
+            }
+          }
+          .overlay(alignment: .bottom) {
+            if let start = state.spray, !reduced, !state.playing, !state.quiet, !state.expanded,
+              !state.moving, state.resident?.asleep != true
+            {
+              WaterSpout(start: start).offset(y: -80)
             }
           }
         if !state.playing
@@ -310,7 +335,10 @@ struct FloatingWhale: View {
       )
       .accessibilityElement().accessibilityLabel("摸摸" + (state.resident?.name ?? "小鲸鱼"))
       .accessibilityAction { if !state.playing { state.greet() } else { state.closeGame() } }
-      .onHover { hovering = $0 }
+      .onHover {
+        hovering = $0
+        if $0 { state.spout() }
+      }
       .overlay(alignment: .bottomTrailing) {
         if !state.playing && (hovering || state.expanded) {
           Button(action: state.menu) {

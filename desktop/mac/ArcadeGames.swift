@@ -1,9 +1,9 @@
 import Foundation
 
 // Shared playfield in points, origin at bottom left. The fixed physics step is
-// small enough that even a full-strength pearl cannot skip through a crate.
+// small enough that even a full-strength shot cannot skip through a crate.
 enum ArcadeKind: String, CaseIterable {
-  case sling = "珍珠弹射"
+  case sling = "小鱼弹射"
   case baseball = "潮汐棒球"
   case dive = "珊瑚潜游"
 }
@@ -50,7 +50,7 @@ struct Splash {
   var age: CGFloat = 0
 }
 
-struct PearlShot {
+struct FishShot {
   static let start = CGPoint(x: 180, y: 168)
   static let gravity: CGFloat = 780
   let layout: ReefLayout
@@ -61,11 +61,16 @@ struct PearlShot {
   var point = start
   var velocity = CGPoint.zero
   var flying = false
+  var recoil: CGPoint?
+  var returningFrom: CGPoint?
+  var reduced = false
+  var busy: Bool { flying || returningFrom != nil }
+  var position: CGPoint { pull ?? point }
   var age: CGFloat = 0
   var splashes: [Splash] = []
   var saved: Int { towers.filter { !$0.star }.count }
   var won: Bool { saved == towers.count }
-  var finished: Bool { won || (!flying && shots == 0 && splashes.isEmpty) }
+  var finished: Bool { !busy && (won || (shots == 0 && splashes.isEmpty)) }
   init(level: Int = 1, layout: ReefLayout? = nil) {
     self.level = level
     let map = layout ?? ReefLayout(level: level)
@@ -74,7 +79,7 @@ struct PearlShot {
     shots = towers.count + 2
   }
   mutating func begin(_ p: CGPoint) {
-    guard !flying, !finished, shots > 0, hypot(p.x - point.x, p.y - point.y) < 44 else { return }
+    guard !busy, !finished, shots > 0, hypot(p.x - point.x, p.y - point.y) < 44 else { return }
     pull = Self.start
   }
   mutating func aim(_ p: CGPoint) {
@@ -87,8 +92,13 @@ struct PearlShot {
   }
   mutating func release() {
     let v = launch
+    let from = pull
     pull = nil
-    guard v.x >= 64, !flying, shots > 0, !finished else { return }
+    guard v.x >= 64, !busy, shots > 0, !finished else { return }
+    if !reduced, let from {
+      recoil = from
+      point = from
+    }
     velocity = v
     shots -= 1
     age = 0
@@ -99,6 +109,7 @@ struct PearlShot {
     guard pull != nil else { return [] }
     var trial = self
     trial.splashes = []
+    trial.reduced = true
     trial.release()
     var dots = [CGPoint]()
     for i in 1...196 {
@@ -137,8 +148,33 @@ struct PearlShot {
         if towers[i].height == base { towers[i].fall = 0 }
       }
     }
+    if let from = returningFrom {
+      age += dt
+      let t = min(1, age / 0.46)
+      let u = t * t * (3 - 2 * t)
+      point = CGPoint(
+        x: from.x + (Self.start.x - from.x) * u,
+        y: from.y + (Self.start.y - from.y) * u + sin(t * .pi) * 66)
+      if t == 1 {
+        returningFrom = nil
+        point = Self.start
+      }
+      return
+    }
     guard flying else { return }
     age += dt
+    if let from = recoil {
+      let u = min(1, age / 0.11)
+      point = CGPoint(
+        x: from.x + (Self.start.x - from.x) * u * u,
+        y: from.y + (Self.start.y - from.y) * u * u)
+      if u == 1 {
+        point = Self.start
+        recoil = nil
+        age = 0
+      }
+      return
+    }
     point.x += velocity.x * dt
     point.y += velocity.y * dt - Self.gravity * dt * dt / 2
     velocity.y -= Self.gravity * dt
@@ -163,7 +199,8 @@ struct PearlShot {
     }
     if point.x < 10 || point.x > 812 || age > 3 || (point.y <= 92 && abs(velocity.y) < 38) || won {
       flying = false
-      point = Self.start
+      age = 0
+      if reduced { point = Self.start } else { returningFrom = point }
       velocity = .zero
     }
   }

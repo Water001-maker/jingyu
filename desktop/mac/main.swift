@@ -33,6 +33,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let layout = NSScreen.screens.map { $0.visibleFrame }
     guard displayLayout != layout else { return }
     displayLayout = layout
+    stopSwim(restore: true)
     endBall()
   }
   let arcadeBar = PetPanel(
@@ -44,6 +45,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   let arena = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  var arrival: GameArrival?
   var fetch: Fetch?
   var clock: Timer?
   var lastFrame: TimeInterval = 0
@@ -59,6 +61,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   var swim: Task<Void, Never>?
   var restingPoint: NSPoint?
+  var anchored = UserDefaults.standard.bool(forKey: "fixedPetLocation")
+  var nextRoam = Date().addingTimeInterval(9)
   var nextPeek = Date().addingTimeInterval(110)
   var menuOpen = false
   let panel = PetPanel(
@@ -129,7 +133,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(endBall), name: NSWorkspace.willSleepNotification, object: nil)
-    Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+    Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
       Task { @MainActor in self?.activityTick() }
     }
     let screen = NSScreen.main!.visibleFrame
@@ -163,6 +167,18 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       smoke()
     #else
       panel.orderFrontRegardless()
+      // The initial guest prompt should not permanently pin the default fish.
+      Task { [weak self] in
+        try? await Task.sleep(for: .seconds(10))
+        guard let self else { return }
+        while self.state.connecting || self.menuOpen || self.state.moving {
+          try? await Task.sleep(for: .seconds(1))
+        }
+        guard self.state.resident == nil, self.state.line.isEmpty,
+          !NSWorkspace.shared.isVoiceOverEnabled
+        else { return }
+        self.state.expanded = false
+      }
     #endif
     connect()
     Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -194,6 +210,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   func drag(_ moving: Bool) {
     if !moving {
       dragOrigin = nil
+      nextRoam = Date().addingTimeInterval(35)
+      nextPeek = max(nextPeek, nextRoam)
       return
     }
     let mouse = NSEvent.mouseLocation
@@ -229,6 +247,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     addGames(to: menu)
     item("立即同步", #selector(refresh))
     menu.addItem(.separator())
+    if !state.playing { item(anchored ? "恢复自由游动" : "固定在这里", #selector(toggleRoaming)) }
     item(state.quiet ? "恢复提醒" : "免打扰", #selector(mute))
     item(panel.isVisible ? "暂时隐藏" : "显示鲸鱼", #selector(toggle))
     item("退出鲸语桌宠", #selector(quit))

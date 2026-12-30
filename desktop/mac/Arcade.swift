@@ -5,7 +5,7 @@ import AppKit
 @MainActor
 final class ArcadeView: NSView {
   var kind: ArcadeKind = .sling
-  var sling = PearlShot()
+  var sling = FishShot()
   var baseball = TideBall()
   var dive = CoralSwim()
   var paused = false
@@ -23,14 +23,14 @@ final class ArcadeView: NSView {
     let origin = window?.frame.origin ?? .zero
     return CGPoint(x: origin.x + offset.x + p.x * factor, y: origin.y + offset.y + p.y * factor)
   }
-  var hoveringPearl = false
+  var hoveringFish = false
   var showTip = false
   private var tipTask: Task<Void, Never>?
   func hideTip() {
     tipTask?.cancel()
     tipTask = nil
     showTip = false
-    hoveringPearl = false
+    hoveringFish = false
     needsDisplay = true
   }
   func welcome() {
@@ -52,7 +52,7 @@ final class ArcadeView: NSView {
     guard !paused, !finished else { return false }
     switch kind {
     case .sling:
-      return sling.flying || !sling.splashes.isEmpty
+      return sling.busy || !sling.splashes.isEmpty
         || sling.towers.contains { $0.star && $0.fall > 0 }
     case .baseball: return baseball.phase != .ready
     case .dive: return dive.started
@@ -61,9 +61,7 @@ final class ArcadeView: NSView {
   var pet: CGPoint {
     switch kind {
     case .sling:
-      let pull = sling.pull ?? PearlShot.start
-      let lean = min(1, max(0, (PearlShot.start.x - pull.x - 10) / 56))
-      return CGPoint(x: 77 - 9 * lean, y: 129 + lean * (pull.y - 60))
+      return sling.position
     case .baseball:
       let kick = baseball.swung && !reduced ? sin(min(1, baseball.time * 3.8) * .pi) : 0
       return CGPoint(x: 87 + kick * 18, y: 139 + kick * 22)
@@ -75,8 +73,9 @@ final class ArcadeView: NSView {
     paused = false
     switch mode {
     case .sling:
-      sling = PearlShot(
+      sling = FishShot(
         level: next ? sling.level + 1 : retry ? sling.level : 1, layout: retry ? sling.layout : nil)
+      sling.reduced = reduced
     case .baseball: baseball = TideBall()
     case .dive: dive = CoralSwim()
     }
@@ -100,7 +99,7 @@ final class ArcadeView: NSView {
     if paused { return "继续" }
     if finished { return kind == .sling ? (sling.won ? "下一关" : "重试本关") : "再来一局" }
     switch kind {
-    case .sling: return sling.flying || sling.shots == 0 ? nil : ""
+    case .sling: return sling.busy || sling.shots == 0 ? nil : ""
     case .baseball: return baseball.phase == .ready ? "发球" : "挥棒！"
     case .dive: return dive.started ? nil : "开始潜游"
     }
@@ -109,8 +108,8 @@ final class ArcadeView: NSView {
     if paused { return "已暂停" }
     switch kind {
     case .sling:
-      if finished { return sling.won ? "海星都自由啦！" : "珍珠用完啦" }
-      return "第 \(sling.level) 关    海星 \(sling.saved)/\(sling.towers.count)    珍珠 \(sling.shots)"
+      if finished { return sling.won ? "海星都自由啦！" : "发射次数用完啦" }
+      return "第 \(sling.level) 关    海星 \(sling.saved)/\(sling.towers.count)    剩余 \(sling.shots) 次"
     case .baseball:
       return "\(baseball.pitches)/8 球    击中 \(baseball.hits)    全垒打 \(baseball.homers)"
     case .dive:
@@ -134,7 +133,8 @@ final class ArcadeView: NSView {
       reset(kind, retry: true)
       return
     } else if (305..<368).contains(x) && kind == .sling {
-      sling = PearlShot(level: sling.level)
+      sling = FishShot(level: sling.level)
+      sling.reduced = reduced
       paused = false
     }
     changed()
@@ -149,7 +149,7 @@ final class ArcadeView: NSView {
       switch kind {
       case .sling:
         hideTip()
-        sling.begin(PearlShot.start)
+        sling.begin(FishShot.start)
       case .baseball: baseball.tap()
       case .dive: dive.started = true
       }
@@ -179,7 +179,7 @@ final class ArcadeView: NSView {
     hoverX = x
     needsDisplay = true
     if !isBar, let stage, stage.kind == .sling {
-      stage.hoveringPearl = x >= 0 && stage.action == ""
+      stage.hoveringFish = x >= 0 && stage.action == ""
       stage.needsDisplay = true
     }
   }
@@ -206,8 +206,8 @@ final class ArcadeView: NSView {
     let p = event.locationInWindow
     stage.sling.aim(
       CGPoint(
-        x: PearlShot.start.x + (p.x - start.x) / stage.factor,
-        y: PearlShot.start.y + (p.y - start.y) / stage.factor))
+        x: FishShot.start.x + (p.x - start.x) / stage.factor,
+        y: FishShot.start.y + (p.y - start.y) / stage.factor))
     if release {
       down = nil
       stage.sling.release()
@@ -225,7 +225,7 @@ extension App {
       item.target = self
       item.image = NSImage(systemSymbolName: image, accessibilityDescription: nil)
     }
-    add("珍珠弹射", #selector(playSling), "scope")
+    add("小鱼弹射", #selector(playSling), "scope")
     add("潮汐棒球", #selector(playBaseball), "baseball.fill")
     add("珊瑚潜游", #selector(playDive), "water.waves")
     add("和鲸鱼玩接球", #selector(playBall), "volleyball.fill")
@@ -246,7 +246,14 @@ extension App {
   @objc func playBaseball() { openArcade(.baseball) }
   @objc func playDive() { openArcade(.dive) }
   func openArcade(_ kind: ArcadeKind) {
+    let origin = panel.frame.origin
+    let originalScale = state.fishScale
     if state.arcade {
+      clock?.invalidate()
+      clock = nil
+      displayedStatus = ""
+      arcadeButton.orderOut(nil)
+      beginArrival(from: origin, scale: originalScale)
       stage.welcome()
       stage.reset(kind)
       return
@@ -273,6 +280,7 @@ extension App {
     stage.choose = { [weak self] in self?.chooseGame() }
     arcadeBar.showMenu = state.menu
     arcadeButton.showMenu = state.menu
+    beginArrival(from: origin, scale: originalScale)
     #if !SMOKE
       arena.orderFrontRegardless()
       arcadeBar.orderFrontRegardless()
@@ -287,48 +295,47 @@ extension App {
     let destination = CGPoint(
       x: (pos.x - panel.frame.width / 2).rounded(),
       y: (pos.y - 58).rounded())
-    let previous = panel.frame.origin
-    if destination != previous { panel.setFrameOrigin(destination) }
-    // Face the playing field, even when swimming vertically or swinging.
-    state.motor.track(
-      from: .zero, to: CGPoint(x: 0, y: max(-20, min(20, destination.y - previous.y))),
-      lookRight: true)
+    let sling = stage.kind == .sling
+    let size: CGFloat = sling ? 0.41 * stage.factor : 1
+    movePlayer(to: destination, scale: size, lookRight: sling && stage.sling.busy ? nil : true)
     stage.needsDisplay = true
-    let status = stage.kind.rawValue + stage.status + (stage.action ?? "-")
+    let status =
+      stage.kind.rawValue + stage.status + (arrival != nil ? "enter" : (stage.action ?? "-"))
     if status != displayedStatus {
       displayedStatus = status
       arcadeBar.contentView?.needsDisplay = true
       arcadeButton.contentView?.needsDisplay = true
       positionAction()
     }
-    if stage.running && clock == nil {
+    let active = stage.running || arrival != nil
+    if active && clock == nil {
       lastFrame = ProcessInfo.processInfo.systemUptime
       let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.tickArcade() }
       }
       clock = timer
       RunLoop.main.add(timer, forMode: .common)
-    } else if !stage.running {
+    } else if !active {
       clock?.invalidate()
       clock = nil
     }
   }
   private func positionAction() {
-    guard let action = stage.action else {
+    guard arrival == nil, let action = stage.action else {
       arcadeButton.orderOut(nil)
       return
     }
     let drag = action.isEmpty
-    let size = drag ? CGSize(width: 54, height: 54) : CGSize(width: 112, height: 42)
+    let size = drag ? CGSize(width: 62, height: 52) : CGSize(width: 112, height: 42)
     let anchor = stage.screenPoint(
       drag
-        ? PearlShot.start : stage.kind == .sling ? CGPoint(x: 400, y: 104) : CGPoint(x: 108, y: 41))
+        ? FishShot.start : stage.kind == .sling ? CGPoint(x: 400, y: 104) : CGPoint(x: 108, y: 41))
     let frame = CGRect(
       x: anchor.x - size.width / 2,
       y: anchor.y - size.height / 2,
       width: size.width, height: size.height)
     if arcadeButton.frame != frame { arcadeButton.setFrame(frame, display: true) }
-    arcadeButton.contentView?.setAccessibilityLabel(drag ? "拉动珍珠，松手发射" : action)
+    arcadeButton.contentView?.setAccessibilityLabel(drag ? "拉动小鱼，松手发射" : action)
     #if !SMOKE
       if !arcadeButton.isVisible { arcadeButton.orderFrontRegardless() }
     #endif
@@ -339,6 +346,10 @@ extension App {
     let dt = now - lastFrame
     lastFrame = now
     guard !menuOpen else { return }
+    if arrival != nil {
+      drawArcade()
+      return
+    }
     if dt > 2 {
       stage.paused = true
       drawArcade()

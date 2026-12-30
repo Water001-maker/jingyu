@@ -4,6 +4,7 @@
   extension App {
     func testDesktopBall() async {
       clock?.invalidate()
+      stopArrival()
       let start = startPoint!
       let sameWhale = panel.contentView
       let area = fetch!.area
@@ -74,6 +75,7 @@
       // An explicit close while far from home also unlocks the pet immediately.
       playBall()
       let target = start.x < area.midX ? right : left
+      stopArrival()
       fetch!.advance(0.45, pointer: target)
       drawTurn()
       state.closeGame()
@@ -84,6 +86,7 @@
       // A new drag owns the pet, even if the previous glide is still sleeping.
       if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         playBall()
+        stopArrival()
         fetch!.advance(0.45, pointer: target)
         drawTurn()
         state.closeGame()
