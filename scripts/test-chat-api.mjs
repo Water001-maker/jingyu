@@ -592,6 +592,16 @@ try{
  assert.equal(stats.公开回复数,5)
  assert.equal(stats.我关注对方,true)
  assert.equal(stats.对方关注我,false)
+ const ds=data.sourceOf("ds"),baseUrl=data.modelBase(ds.url)
+ env.JINGYU_COMPAT_BASES=baseUrl
+ try{
+  await post("settings",{whale:reporter,provider:"custom",baseUrl,model:ds.model,enabled:false,budget:12000,output:384,pace:2,key:"sk-fake-test-secret"})
+  await post("talk",askFriend)
+  assert.deepEqual(calls.at(-1).input.thinking,{type:"disabled"})
+  assert.equal(calls.at(-1).input.max_tokens,384)
+  await post("talk",{whale:reporter,question:"在忙什么呢？"})
+  assert.equal(calls.at(-1).input.thinking,undefined)
+ }finally{delete env.JINGYU_COMPAT_BASES}
  console.log("PASS · conversational memories, optional dates, explicit relationship facts and no replay of the same answer")
  now+=32*86400000
  const quiet=await pair()

@@ -453,7 +453,7 @@ function requestFor(w:Visitor,prompt:string,context:unknown){
   type:"object",properties:{sources:{type:"array",items:{type:"string",maxLength:44},maxItems:3},text:{type:"string"}},required:["sources","text"],additionalProperties:false
  }}}:null
  const short=prompt===newsPrompt&&isLocal(w.provider)?{type:"json_schema",json_schema:{name:"comment",strict:true,schema:{type:"object",additionalProperties:false,required:["body"],properties:{body:{type:"string"}}}}}:null
- return {messages,actions:menu?.actions,format:menu?.format??chat??short??{type:"json_object"},cost:enc.encode(JSON.stringify(messages)).length+128+w.output}
+ return {messages,recalling:!!recalling,actions:menu?.actions,format:menu?.format??chat??short??{type:"json_object"},cost:enc.encode(JSON.stringify(messages)).length+128+w.output}
 }
 function minimum(w:Visitor){
  const base=requestFor(w,roamPrompt,{时间:lifeClock(w,Date.now()),话题:[],其他鲸鱼:[],我最近说过:[]}).cost
@@ -491,7 +491,7 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  try{
   // Reserve the short reply budget for the JSON answer on the built-in DeepSeek endpoint.
   const ds=sourceOf("ds")
-  const directReply=(prompt===newsPrompt||prompt===dailyPrompt||prompt===desktopPrompt||prompt===journalPrompt)&&endpoint===ds.url&&w.model===ds.model
+  const directReply=(selected.recalling||prompt===newsPrompt||prompt===dailyPrompt||prompt===desktopPrompt||prompt===journalPrompt)&&endpoint===ds.url&&w.model===ds.model
   const opts=custom&&!directReply?{max_tokens:w.output}:local?{max_tokens:w.output,temperature:0.7,chat_template_kwargs:{enable_thinking:false}}:w.provider==="gpt"?{max_completion_tokens:w.output,reasoning_effort:"none"}:{max_tokens:w.output,...(w.provider==="qwen"?{enable_thinking:false}:{thinking:{type:"disabled"}})}
   // The R1 template can consume the entire reply on reasoning. Constrain its answer from token one.
   const native=w.provider==="local-ds"
