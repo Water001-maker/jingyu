@@ -29,10 +29,10 @@ globalThis.fetch = async (url,options) => {
     const portrait = payload.messages[0].content.includes("像素小鲸鱼")
     if (portrait && (chat || payload.messages.length!==2 || !input.includes("薄荷湾的夜猫子"))) throw new Error("Wrong design context")
     const result = portrait && payload.messages[0].content.includes("looks") ? {looks:[
-      ["薄荷","猫耳","贝壳","星星眼","爱心尾","蜂蜜黄"],
-      ["蜜桃","纸船","心形","笑眼","圆尾","葡萄紫"],
-      ["薄荷","蝴蝶结","星光","圆眼","燕尾","湖蓝"]
-    ]} : portrait ? {theme:artTheme} : chat ? {text:"蓝橘子"} : {
+  ["32d7bf","ffbe35","000010000/001222100/012333210/123222321/111111111/000111000","00100/01210/12321/01210/00100"],
+  ["ff94bb","876af2","100010001/110111011/122222221/111111111","11011/12121/01110/00100"],
+  ["57bfde","ffd467","00111100/01122210/11111221/00001221/00011110","11000/02100/00110/00211"]
+ ]} : portrait ? {theme:artTheme} : chat ? {text:"蓝橘子"} : {
       action:"post",board:1,title:"风筝为什么会缠在一起？",body:"两只风筝借着同一阵风飞起来，收线时要先收靠近地面的那只吗？"
     }
     return Response.json({choices:[{message:{content:JSON.stringify(result)}}],usage:{total_tokens:110}})

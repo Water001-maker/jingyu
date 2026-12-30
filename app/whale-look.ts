@@ -58,20 +58,36 @@ export function decodeLook(value?: string) {
   if (features.some((v, i) => v >= paintOptions[i].length)) return null
   return { version, features, seed: parseInt(code.slice(6), 16) }
 }
-// New dressed whales use the classic silhouette. Keep existing v2 and art1
-// pictures untouched, including when switching back from a preview.
-export function encodeLook(features: Look) {
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0")
-  return legacyPrefix + features.map((v) => v.toString(16)).join("") + seed
+
+// Only literal pixels and RGB colours cross the model boundary. Trim empty
+// margins before comparing silhouettes so a shifted copy is still a duplicate.
+export type Sketch = { coat: string; accent: string; hat: string[]; mark: string[] }
+export function silhouette(rows: string[]) {
+  return rows.map(row => row.replace(/[123]/g,"1")).join("/")
 }
-export function designFromModel(input: unknown) {
+function grid(value: unknown, maxWidth: number, maxHeight: number) {
+  if (typeof value !== "string" || value.length > (maxWidth+1)*maxHeight || /[^0-3/]/.test(value)) return
+  const rows = value.split("/")
+  if (rows.length > maxHeight || rows.some(r => !r || r.length > maxWidth)) return
+  while (rows.length && !/[123]/.test(rows[0])) rows.shift()
+  while (rows.length && !/[123]/.test(rows[rows.length-1])) rows.pop()
+  const filled = rows.join("").replaceAll("0","").length
+  if (rows.length < 3 || filled < (maxWidth > 7 ? 9 : 4)) return
+  const left = Math.min(...rows.map(r => r.search(/[123]/)).filter(x => x >= 0))
+  const right = Math.max(...rows.map(r => r.replace(/0+$/,"").length))
+  if (right-left < 3 || filled === (right-left)*rows.length) return
+  return rows.map(r => r.padEnd(right,"0").slice(left,right))
+}
+export function designFromModel(input: unknown): Sketch[] | null {
   if (!Array.isArray(input) || input.length !== 3) return null
-  const looks: Look[] = []
-  for (const item of input) {
-    if (!Array.isArray(item) || item.length !== paintOptions.length) return null
-    const features = paintOptions.map((choices, i) => (choices as readonly string[]).indexOf(item[i])) as Look
-    if (features.some((v) => v < 0)) return null
-    looks.push(features)
+  const result: Sketch[] = []
+  for (const row of input) {
+    if (!Array.isArray(row) || row.length !== 4) return null
+    const [coat,accent,head,back] = row
+    if (![coat,accent].every(v=>typeof v==="string" && /^#?[0-9a-fA-F]{6}$/.test(v))) return null
+    const hat = grid(head,13,8), mark = grid(back,7,6)
+    if (!hat || !mark || result.some(s=>silhouette(s.hat)===silhouette(hat))) return null
+    result.push({coat:"#"+coat.slice(-6).toLowerCase(),accent:"#"+accent.slice(-6).toLowerCase(),hat,mark})
   }
-  return new Set(looks.map((v) => v[1])).size === 3 ? looks : null
+  return result
 }

@@ -1,4 +1,4 @@
-import { encodeLook, type Look, type WhaleDraft } from "./whale-look"
+import type { WhaleDraft } from "./whale-look"
 
 // Training examples for the small, offline nearest-neighbour classifier. Each
 // row predicts one label (in the order of paintOptions), not a whole sprite.
@@ -111,41 +111,4 @@ export function matchProfile(d: WhaleDraft) {
       })
       .sort((a, b) => b.score - a.score)
   })
-}
-// When one detail dominates, keep it on two designs and vary the third.
-const companionColors = [11, 5, 9, 6, 10, 9, 3, 11, 0, 2, 4, 1]
-const accents = [0, 0, 7, 2, 3, 0, 3, 4, 0, 1, 0, 6]
-export function localLooks(draft: WhaleDraft, remix = false) {
-  const ranked = matchProfile(draft)
-  // A strong nickname should not crowd out relevant secondary motifs.
-  const choices = ranked.map((group) => group.filter((t) => t.score >= 0.7).map((t) => t.index))
-  // Keep the best match for the first whale. Distinct silhouettes, expressions
-  // and markings should be visible even at the size of a forum avatar.
-  const pick = (axis: number, used: number[]) => {
-    const candidates = choices[axis].filter((n) => !used.includes(n))
-    if (candidates.length && !remix) return candidates[0]
-    if (candidates.length && !used.length) return candidates[Math.floor(Math.random() * candidates.length)]
-    const remaining = ranked[axis].map((t) => t.index).filter((n) => !used.includes(n))
-    return remaining[Math.floor(Math.random() * remaining.length)]
-  }
-  const primary = choices[0][0] ?? pick(0, [])
-  const selected: Look[] = []
-  for (let i = 0; i < 3; i++) {
-    const color =
-      i !== 1
-        ? primary
-        : remix
-          ? pick(0, [primary])
-          : ranked[0][1].score >= 2
-            ? ranked[0][1].index
-            : companionColors[primary]
-    const accent = i === 0 && !remix ? accents[color] : (accents[color] + 1 + Math.floor(Math.random() * 7)) % 8
-    const part = (axis: number) =>
-      pick(
-        axis,
-        selected.map((old) => old[axis]),
-      )
-    selected.push([color, part(1), part(2), part(3), part(4), accent])
-  }
-  return selected.map(encodeLook)
 }

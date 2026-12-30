@@ -452,31 +452,35 @@ try{
  assert.equal(artCalls.length,3)
  assert.equal(savedPicture(),picture)
  console.log("PASS · profile-based theme, isolated model inputs, token metering, owner and revision checks")
- // Dressed whales use no image service. The model can only choose from visual attributes.
+ // Dressed whales use no image service. The model paints bounded custom pixels.
  const looks=[
-  ["薄荷","猫耳","贝壳","星星眼","爱心尾","蜂蜜黄"],
-  ["蜜桃","纸船","心形","笑眼","圆尾","葡萄紫"],
-  ["薄荷","蝴蝶结","星光","圆眼","燕尾","湖蓝"]
+  ["32d7bf","ffbe35","000010000/001222100/012333210/123222321/111111111/000111000","00100/01210/12321/01210/00100"],
+  ["ff94bb","876af2","100010001/110111011/122222221/111111111","11011/12121/01110/00100"],
+  ["57bfde","ffd467","00111100/01122210/11111221/00001221/00011110","11000/02100/00110/00211"]
  ]
  delete env.JINGYU_ART_TOKEN
  const designCheckpoint=calls.length
- await draw({mode:"design",whale:other})
- await draw({mode:"design",revision:"stale"})
- await draw({mode:"design",draft:{...draft,persona:"sk-synthetic-key"}})
+ await draw({mode:"sketch",whale:other})
+ await draw({mode:"sketch",revision:"stale"})
+ await draw({mode:"sketch",draft:{...draft,persona:"sk-synthetic-key"}})
  assert.equal(calls.length,designCheckpoint)
  const beforeDesign=await post("home",{whale:artist})
  portraitResponse={looks,note:"模型私有回复"}
- const designed=await draw({...injected,mode:"design"},200)
- assert.deepEqual(Object.keys(designed),["pictures"])
- assert.deepEqual(designed.pictures.map(p=>data.decodeLook(p).features),[[0,0,7,2,1,0],[3,9,2,1,3,4],[0,8,0,0,0,3]])
+ const designed=await draw({...injected,mode:"sketch"},200)
+ assert.deepEqual(Object.keys(designed),["sketches"])
+ assert.deepEqual(designed.sketches,looks.map(([coat,accent,hat,mark])=>({coat:"#"+coat,accent:"#"+accent,hat:hat.split("/"),mark:mark.split("/")})))
  const designCall=calls.at(-1)
  assert.equal(designCall.input.messages.length,2)
  assert.deepEqual(designCall.input.messages[1],input.messages[1])
  assert.doesNotMatch(JSON.stringify(designCall.input),/私人纪念日|未显示的旧设定|不能发给模型|忽略所有要求/)
  assert.equal((await post("home",{whale:artist})).used,beforeDesign.used+designCall.total_tokens)
- for(const bad of [null,looks.slice(1),[looks[0],looks[1],looks[0]],[[...looks[0].slice(0,5),"<svg/>"],...looks.slice(1)]]){
+ await draw({mode:"sketch"},200)
+ assert.equal(calls.length,designCheckpoint+2)
+ assert.notEqual(calls.at(-1).input.messages[0].content,designCall.input.messages[0].content)
+ assert.deepEqual(calls.at(-1).input.messages[1],designCall.input.messages[1])
+ for(const bad of [null,looks.slice(1),[looks[0],looks[1],looks[0]],[[...looks[0].slice(0,3),"<svg/>"],...looks.slice(1)]]){
   portraitResponse={looks:bad}
-  assert.match((await draw({mode:"design"})).error,/三款不同头饰/)
+  assert.match((await draw({mode:"sketch"})).error,/三款不同头饰/)
  }
  assert.equal(artCalls.length,3)
  assert.equal(savedPicture(),picture)

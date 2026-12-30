@@ -270,12 +270,12 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   return run("join",{...fields,provider:"custom",model:model.trim(),connection:{baseUrl:base,key}})
  }
  const draft={name,voice,bio,persona,traits}
- async function portrait(mode:"random"|"profile"|"design"){
+ async function portrait(mode:"random"|"profile"|"sketch"){
   const ticket=++version.current
   setBusy(true)
   try{
    const result=await api({action:"portrait",mode,whale:id,revision:data?.revision,...(mode!=="random"?{draft}:{})})
-   return result.pictures
+   return result
   }finally{
    if(ticket===version.current){
     setBusy(false)

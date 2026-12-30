@@ -14,6 +14,9 @@ function load(file, shared) {
     "require",
     js,
   )(loaded, (name) => {
+    if(name==="./classic-weights.json")return {default:JSON.parse(readFileSync(new URL("../app/classic-weights.json",import.meta.url)))}
+    if(name==="./whale-sprite")return sprite
+    if(name==="./whale-inspiration")return inspiration
     assert.equal(name, "./whale-look")
     return shared
   })
@@ -21,8 +24,10 @@ function load(file, shared) {
 }
 const shared = load("whale-look")
 const { paintOptions, decodeLook, lookPrefix } = shared
-const { whaleSrc, whaleBackground } = load("whale-sprite", shared)
-const {localLooks} = load("whale-inspiration",shared)
+const sprite=load("whale-sprite", shared)
+const { whaleSrc, whaleBackground } = sprite
+const inspiration=load("whale-inspiration",shared)
+const {paintBatch}=load("whale-painter",shared)
 const cat = {
   name: "喵！",
   voice: "说话清爽简短，爱听海边的故事。记得细节，不确定时就直说。",
@@ -30,7 +35,7 @@ const cat = {
   bio: "住在薄荷色的海湾，把每天听到的好故事装进贝壳。",
   traits: ["爱讲故事", "可爱"],
 }
-const primary = (draft) => decodeLook(localLooks(draft)[0]).features.map((v, i) => paintOptions[i][v])
+const primary = (draft) => inspiration.matchProfile(draft).map((axis,i)=>paintOptions[i][axis[0].index])
 assert.deepEqual(primary(cat).slice(0, 4), ["薄荷", "猫耳", "贝壳", "星星眼"])
 const neutral = { name: "噜噜", voice: "嗯", bio: "", persona: "", traits: [] }
 assert.equal(primary({ ...neutral, voice: "理性而严肃" })[3], "认真脸")
@@ -39,20 +44,43 @@ assert.equal(primary({ ...neutral, traits: ["技术控"] })[1], "护目镜")
 assert.equal(primary({ ...neutral, bio: "在北极冰川等雪花" })[0], "冰川")
 assert.equal(primary({ ...neutral, name: "小猫咪" })[1], "猫耳")
 for (const profile of [cat, neutral, { ...neutral, name: "月亮", voice: "安静" }]) {
-  for (let i = 0; i < 20; i++) {
-    const choices = localLooks(profile, i > 0)
-    assert.equal(choices.length, 3)
-    for(const axis of [1,2,3,4]){
-      assert.equal(new Set(choices.map(k=>decodeLook(k).features[axis])).size,3)
+  const history=[]
+  for (let i=0;i<20;i++) {
+    const sheet=paintBatch(profile,history)
+    assert.equal(sheet.length,3)
+    for(const {picture,print} of sheet){
+      const art=shared.decodeArt(picture)
+      assert.equal(art.width,64)
+      assert.equal(art.height,52)
+      assert.equal(history.slice(-18).some(p=>p.body===print.body||p.hat===print.hat),false)
+      assert.match(whaleSrc(0,picture),/^data:image\/svg/)
+      history.push(print)
     }
-    assert(choices.every(k=>decodeLook(k).version===1))
   }
 }
-console.log("PASS · name, voice, bio, persona, tags and distinct alternatives")
-
-assert.deepEqual(localLooks(cat).map(k=>paintOptions[1][decodeLook(k).features[1]]), ["猫耳","纸船","蝴蝶结"])
+console.log("PASS · profile cues, 60 redraws with distinct recent silhouettes and headwear")
+const looks=[
+  ["32d7bf","ffbe35","000010000/001222100/012333210/123222321/111111111/000111000","00100/01210/12321/01210/00100"],
+  ["ff94bb","876af2","100010001/110111011/122222221/111111111","11011/12121/01110/00100"],
+  ["57bfde","ffd467","00111100/01122210/11111221/00001221/00011110","11000/02100/00110/00211"]
+ ]
+const sketches=shared.designFromModel(looks)
+const drawn=paintBatch(cat,[],sketches)
+assert.throws(()=>paintBatch(cat,drawn.map(p=>p.print),sketches),/重复/)
+for(const [i,{picture,print}] of drawn.entries()){
+  assert.equal(print.hat,shared.silhouette(sketches[i].hat))
+  assert.equal(print.mark,shared.silhouette(sketches[i].mark))
+  assert.equal(shared.decodeArt(picture).palette[2],looks[i][0])
+}
+for(const invalid of ["000/000/000","111/111/111","11111111111111/11/11","<script>","111/121/114","110/111/110\n"]){
+  assert.equal(shared.designFromModel([[...looks[0].slice(0,2),invalid,looks[0][3]],...looks.slice(1)]),null)
+}
+const recolored=looks[0][2].replaceAll("1","2")
+assert.equal(shared.designFromModel([looks[0],looks[1],[...looks[2].slice(0,2),recolored,looks[2][3]]]),null)
+console.log("PASS · freeform model pixels, exact palette, rejecting unsafe and repeated designs")
+assert.deepEqual(paintBatch(cat,[]).map(p=>p.labels[1]), ["猫耳","纸船","蝴蝶结"])
 const brief = {...cat,voice:"说话清爽简短，爱听海边的故事。",persona:"薄荷湾里一只俏皮可爱的二次元小鲸鱼，爱追番，喜欢画漫画，开心时会说喵。",bio:"住在薄荷色的海湾，把故事装进贝壳。",traits:["爱讲故事"]}
-assert.deepEqual(localLooks(brief).map(k=>paintOptions[1][decodeLook(k).features[1]]), ["猫耳","纸船","蝴蝶结"])
+assert.deepEqual(paintBatch(brief,[]).map(p=>p.labels[1]), ["猫耳","纸船","蝴蝶结"])
 const legacy = "whale:v1:000314acdc2543"
 const upgraded = lookPrefix + legacy.slice(-14)
 assert.equal(decodeLook(legacy).version, 1)

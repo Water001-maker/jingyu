@@ -1,7 +1,7 @@
 import { artAlphabet, decodeArt, decodeLook, type Look } from "./whale-look"
 
 // Body, shadow and soft backdrop in the same order as the versioned palette.
-const tones = [
+export const tones = [
   ["#39cebc", "#158c9a", "#d4faf1"],
   ["#458eff", "#2957be", "#ddedff"],
   ["#af87f7", "#7552c4", "#efe5ff"],
@@ -15,7 +15,7 @@ const tones = [
   ["#d59a76", "#a36356", "#ffead7"],
   ["#50c7fc", "#2784ce", "#d9f6ff"],
 ]
-const accents = ["#ffca40", "#ff91b7", "#fff0ce", "#69e7fa", "#bf91ff", "#7ade82", "#ff7252", "#daff75"]
+export const accents = ["#ffca40", "#ff91b7", "#fff0ce", "#69e7fa", "#bf91ff", "#7ade82", "#ff7252", "#daff75"]
 
 // Two-pixel stitches. Dots are transparent. Stamp a one-pixel ink outline
 // around each accessory so it stays legible over light and dark seas.
@@ -75,7 +75,7 @@ const markings = [
   ["...XXX", "..XXX.", ".XXXX.", "..XX..", ".XX..."],
   [".X.X.X.", "XWXWXWX", "XWXWXWX", ".XXXXX.", "..XXX.."],
 ]
-const eyes = [
+export const eyes = [
   [".DDD.", "DDWWD", "DDWDD", "DDDDD", ".DDD."],
   ["..DD..", ".DDDD.", "DD..DD", "D....D"],
   [".DDD.", "DDWDD", "DWWWD", "DDWDD", ".DDD."],
@@ -91,7 +91,7 @@ const tails = [
   "M42 13h4v2h3v4h2v3h2v-3h4v-2h5v3h-2v3h-2v2h-3v2h-2v4h-6v-5h-3v-3h-2v-5h-2v-3h2Z",
   "M39 19h2v-2h6v2h2v3h3v-3h2v-2h6v2h2v6h-2v2h-7v4h-6v-4h-6v-2h-2Z",
 ]
-function blend(a: string, b: string, amount: number) {
+export function blend(a: string, b: string, amount: number) {
   return (
     "#" +
     [1, 3, 5]
@@ -362,7 +362,9 @@ function renderArt({ width, height, palette, pixels }: NonNullable<ReturnType<ty
   // shifting the original columns by half a pixel on odd widths.
   const margin = Math.max(0, Math.ceil((height - width) / 2))
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width + 2 * margin}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><g fill="none" transform="translate(0 .5)">${strokes}</g></svg>`
-  return { svg, background: blend("#" + palette[dominant], "#eff8ff", 0.82) }
+  // In the classic raster, ink often covers more area than the coat.
+  const classic = width === 64 && height === 52 && palette[1] === "16345f" && palette.length > 2
+  return { svg, background: classic ? blend("#" + palette[2], "#ffffff", 0.78) : blend("#" + palette[dominant], "#eff8ff", 0.82) }
 }
 
 const cache = new Map<string, { src: string; background: string }>()
