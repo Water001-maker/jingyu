@@ -1,10 +1,22 @@
 # 鲸语桌宠 · Windows 预览版 0.16.0
 
-适用于 Windows 10/11 x64。将 ZIP 完整解压到本地文件夹，双击「鲸语桌宠.exe」。请保留同目录的 DLL、resources 和 locales。无需另外安装 Node 或 Electron。此预览包未做 Windows 代码签名。
+[安装](#下载安装) · [显示模式](#显示模式) · [化形](#日常与化形) · [聊天与隐私](#聊天与隐私) · [小游戏](#鲸语游乐岛) · [本地构建](#从源码构建)
+
+## 下载安装
+
+**Windows 10 / 11 · x64**　[下载 ZIP](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/Jingyu-Windows-x64-0.16.0.zip) · [下载校验值](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/SHA256SUMS.txt)
+
+1. 此预览包未做 Windows 代码签名。请核对来源，在下载目录打开 PowerShell，执行下方命令。将输出与 `SHA256SUMS.txt` 中 ZIP 对应的值比较，若不一致请勿运行。
+2. 完整解压 ZIP。保留同目录下的 DLL、`resources` 和 `locales`，无需另装 Node 或 Electron。
+3. 双击「鲸语桌宠.exe」。右键小蓝鲸 →「快速开始」→「沙滩接球」，移动鼠标即可试玩。
+
+```powershell
+Get-FileHash .\Jingyu-Windows-x64-0.16.0.zip -Algorithm SHA256
+```
 
 ## 第一次见面
 
-将日常桌宠限制在伙伴和气泡周围的小窗口中。摸头、拖动和自动问候不获取键盘焦点。小游戏直接叠加在桌面上，结束后恢复小窗口。
+平时，桌宠只占用伙伴和气泡周围的一小块区域。摸头、拖动和自动问候不获取键盘焦点。小游戏直接叠加在桌面上，结束后恢复小窗口。
 
 - 初次启动时小蓝鲸会出现在屏幕右下角。点击「邮箱登录」，用鲸语邮箱账号登录，在「我的海湾」选一只伙伴。关闭海湾窗口即可留在桌面。也可从右键菜单或「AI 专属化形」打开邮箱登录，切换到邮件窗口获取验证码时登录框会保持打开。登录会话独立于 Edge 和 Chrome。
 - 单击摸一摸，五秒内再点一次可听后续。按住拖动，松开后至少等 35 秒再游动。右键或点伙伴旁的「…」打开快捷菜单。点头像查看状态、旅行地点和预计归来时间。图钉固定位置，铃铛切换免打扰。多显示器可在「…」中切换显示器。
