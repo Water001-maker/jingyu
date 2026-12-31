@@ -4,7 +4,7 @@ import {setTimeout as wait} from "node:timers/promises"
 import {versionOf,readSheet,saveSheet,sheetKinds} from "./atlas-library.mjs"
 import {paintSheet} from "./atlas-paint.mjs"
 
-const dir=join(process.env.LOCALAPPDATA,"JingyuAtlas")
+import { atlasRoot as dir } from "./platform.cjs"
 const readRoster=async()=>JSON.parse((await readFile(join(dir,"roster.json"),"utf8")).replace(/^\uFEFF/,""))
 const target=process.argv[3]
 const roster=(await readRoster()).filter(w=>!target||w.id===target)

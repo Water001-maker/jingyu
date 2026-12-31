@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 import { paintSheet } from "./atlas-paint.mjs"
 
-const dir=join(process.env.LOCALAPPDATA,"JingyuAtlas")
+import { atlasRoot as dir } from "./platform.cjs"
 const origin="https://101.37.15.189"
 const token=(await readFile(join(dir,"worker.key"),"utf8")).trim()
 const log=message=>appendFile(join(dir,"worker.log"),new Date().toISOString()+" "+message+"\n")

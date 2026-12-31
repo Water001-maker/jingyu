@@ -522,20 +522,29 @@ async function start() {
     return
   }
   if (checkBundle) {
+    activity.notify = () => {} // Check the helper without hiding the test window.
+    activity.start()
     send("snapshot", { pet: null })
     for (let attempt = 0; attempt < 60; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 150))
       const content = await pet.webContents.executeJavaScript("document.body.innerText")
       if (content.includes("登录海湾")) send("action", "deck")
-      if (!content.includes("海湾游乐岛") || !content.includes("专属画册") || !(await pet.webContents.executeJavaScript('document.querySelectorAll("canvas[data-form]").length === 3 && document.querySelectorAll("button.game").length === 7'))) continue
+      if (!content.includes("海湾游乐岛") || !content.includes("专属画册")) continue
+      if (["pending", "failed"].includes(activity.category)) continue
+      const ready = await pet.webContents.executeJavaScript(
+        'document.querySelectorAll("canvas[data-form]").length === 3 && document.querySelectorAll("button.game:not(.surprise)").length === 7'
+      )
+      if (!ready) continue
       const image = await pet.webContents.capturePage(undefined, { stayHidden: true })
       if (image.isEmpty()) continue
       if (process.env.JINGYU_DECK) fs.writeFileSync(process.env.JINGYU_DECK, image.toPNG())
-      console.log("Desktop OK", process.platform, process.arch, app.getVersion(), image.getSize())
+      activity.stop()
+      console.log("Desktop OK", activity.category, process.platform, process.arch, app.getVersion(), image.getSize())
       app.exit(0)
       return
     }
-    throw Error("Packaged desktop did not render the form menu")
+    activity.stop()
+    throw Error("Desktop verification failed, foreground helper: " + activity.category)
   }
   if (verify) {
     setTimeout(() => app.exit(4), 30000)

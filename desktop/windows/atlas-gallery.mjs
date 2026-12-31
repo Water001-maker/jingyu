@@ -8,7 +8,7 @@ import {ZipFile} from "yazl"
 import {sha,versionOf,sheetKinds,readSheet,atomic} from "./atlas-library.mjs"
 import {checkAtlas} from "./atlas-paint.mjs"
 
-const root=join(process.env.LOCALAPPDATA,"JingyuAtlas")
+import { atlasRoot as root } from "./platform.cjs"
 const dir=join(root,"library")
 const roster=JSON.parse((await readFile(join(root,"roster.json"),"utf8")).replace(/^\uFEFF/,""))
 const files=["index.html"],cards=[],seen=new Set(),missing=[]

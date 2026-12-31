@@ -226,7 +226,7 @@ export class School {
         const card=cards.find(c=>c.id===peer.id)
         const previous=localStorage.getItem("school.form."+this.owner+".local:"+peer.id)
         if(previous&&!localStorage.getItem("form."+peer.id))localStorage.setItem("form."+peer.id,previous)
-        this.attach(bayKey(peer.id),peer,card.fishSrc)
+        this.attach(bayKey(peer.id),peer,card.fishSrc,card)
         const m=this.members.at(-1)
         m.style.avatarRig=card.fish
         m.style.catAtlas=card.cat
@@ -296,7 +296,7 @@ export class School {
       cats.add(m.style.catPreview)
     }
   }
-  attach(key, pet, artwork) {
+  attach(key, pet, artwork, card) {
     let m = this.members.find((m) => m.key === key)
     const src = artwork || pet.src || "data:image/png;base64," + pet.avatar
     if (!pet.src && !artwork) syncSheets(pet.id).then(async result => {
@@ -345,14 +345,14 @@ export class School {
     }
     if (saved && saved !== m.style.form)
       localStorage.setItem(this.formKey(m), JSON.stringify({ form: m.style.form }))
-    if (!pet.src && !artwork)
+    if (!pet.src && (!artwork || (card && !card.cat)))
       savedCat(pet.id)
         .then((atlas) => {
           m.style.catAtlas = atlas
         })
         .catch(() => {})
     m.base = m.style.design
-    if (!pet.src && !artwork)
+    if (!pet.src && (!artwork || (card && !card.human)))
       wornDesign(pet.id, m.style.design)
         .then((design) => {
           if (this.members.includes(m)) {
