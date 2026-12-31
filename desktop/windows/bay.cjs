@@ -121,12 +121,12 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       const body=${JSON.stringify(JSON.stringify({ action: "home", whale: id }))}
       const r=await fetch('/api/sea',{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-jingyu':'1'},body,signal:AbortSignal.timeout(12000)})
       if(!r.ok)return null
-      const {card,persona,identity}=await r.json()
+      const {card,persona,identity,gender}=await r.json()
       if(card?.id!==JSON.parse(body).whale)return null
       const brief=(${character.toString()})({...card,forms:identity?.forms},persona,${JSON.stringify(subject.temperament || "balanced")})
-      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(brief)))
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(gender && gender!=="未指定" ? {brief,gender}:brief)))
       const signature=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("")
-      if(${forDrawing})return {signature,brief}
+      if(${forDrawing})return {signature,brief,gender}
       return {...(${profileHints.toString()})(card,persona),signature}
     })()`)
     if (!info || version !== serial || active?.id !== owner || logout) return
@@ -306,10 +306,11 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       throw Error("无法读取当前伙伴的鱼设，请同步后再试。")
     return {
       signature: live.signature,
+      gender: live.gender,
       profile: character(
         {
           name: live.brief.name,
-          forms: live.brief.forms,
+          forms: live.brief.forms && { ...live.brief.forms, gender:live.gender },
           bio: live.brief.biography,
           voice: live.brief.voice,
           traits: live.brief.traits,
@@ -329,7 +330,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     if (!images || !res?.paired || res.atlas?.state!=="ready") return res
     if (res.atlas.local && atlasRoot) {
       const {localPair} = await import("./atlas-library.mjs")
-      const pair=await localPair(atlasRoot,res.atlas.version)
+      const pair=await localPair(atlasRoot,res.atlas.version,res.atlas.total)
       if (version!==serial || logout) return
       if (pair) return {paired:true,atlas:pair}
       if (!res.atlas.backup) return {paired:true,atlas:{...res.atlas,missing:true}}
@@ -401,5 +402,27 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     }
   }
   function leaveTeam(){teamIds=null;linked=null}
-  return { sync, talk, open, requestDesign, brief, school, schoolTurn, atlas, stop, leaveTeam }
+  // Keep member cookies inside the bay partition. Only this fixed endpoint
+  // and a selected actor may receive the explicitly confirmed visual brief.
+  async function portraits(id, options, signal) {
+    if (active?.id !== id || logout || !channel || channel.isDestroyed() || !same(channel.webContents.getURL()))
+      throw Error("请先登录海湾。")
+    const version = serial, wc = channel.webContents
+    const run = code => wc.executeJavaScriptInIsolatedWorld(310, [{code}])
+    const abort = () => { if (!wc.isDestroyed()) run("globalThis.paintTask?.abort()").catch(()=>{}) }
+    signal.throwIfAborted()
+    signal.addEventListener("abort",abort,{once:true})
+    try {
+      const body = JSON.stringify(JSON.stringify({whale:id,...options}))
+      const result = await run("(async()=>{globalThis.paintTask=new AbortController();" +
+        "const r=await fetch('/api/portraits',{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-jingyu':'1'}," +
+        "signal:paintTask.signal,body:" + body + "});return r.json()})()")
+      if (version !== serial || active?.id !== id || logout || signal.aborted) throw Error("已取消绘制。")
+      if (!result?.sheets) throw Error(result?.error || "未收到完整造型。")
+      return result.sheets
+    } finally {
+      signal.removeEventListener("abort",abort)
+    }
+  }
+  return { sync, talk, open, requestDesign, brief, portraits, school, schoolTurn, atlas, stop, leaveTeam }
 }

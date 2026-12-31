@@ -46,7 +46,7 @@ dialog button{background:#f1f4f5}
 .overview article{padding:10px}
 </style>
 <main>
-<header><div><b>鲸 语　 / 　DEEP OCEAN</b><h1>伙伴图鉴<small>小猫与人形</small></h1></div><div id="stats"></div></header>
+<header><div><b>鲸 语　 / 　DEEP OCEAN</b><h1>伙伴图鉴<small>小鱼、小猫与人形</small></h1></div><div id="stats"></div></header>
 <nav><div id="modes"></div><input id="search" type="search" placeholder="搜索名字或猫咪品种" aria-label="搜索名字或猫咪品种"><small>点击角色查看 16 格原图</small></nav>
 <section id="cards"></section>
 <dialog id="detail">
@@ -62,7 +62,7 @@ const overview=new URLSearchParams(location.search).get("omit")
 if(overview)document.body.classList.add("overview")
 const entries=cards.filter(x=>x.version!==overview)
 const modes=["待机","打招呼","走跑","睡觉","被拎起"]
-const labels={cat:"小猫",human:"人形"}
+const labels={fish:"小鱼",cat:"小猫",human:"人形"}
 const views=[]
 let mode=0,timer
 function node(tag,parent,text){
@@ -103,14 +103,14 @@ function show(data,kind,path){
  el("detail").showModal()
 }
 function filter(){
- let count=0
+ let count=0,sheets=0
  const query=el("search").value.toLowerCase().trim()
  Array.from(el("cards").children).forEach((card,i)=>{
   const data=entries[i]
   card.hidden=!(data.name+" "+data.cat+" "+data.human).toLowerCase().includes(query)
-  if(!card.hidden)count++
+  if(!card.hidden){count++;sheets+=data.fishFrames?3:2}
  })
- el("stats").textContent=count+" 位伙伴　　 "+count*2+" 张动作图　　 "+count*32+" 格动作"
+ el("stats").textContent=count+" 位伙伴　　 "+sheets+" 张动作图　　 "+sheets*16+" 格动作"
 }
 el("search").oninput=filter
 el("close").onclick=()=>el("detail").close()
@@ -119,7 +119,8 @@ for(const data of entries){
  const item=node("article",el("cards"))
  const pair=node("div",item)
  pair.className="pair"
- for(const kind of ["cat","human"]){
+ for(const kind of ["fish","cat","human"]){
+  if(!data[kind+"Frames"])continue
   const button=node("button",pair)
   button.setAttribute("aria-label",data.name+"的"+labels[kind]+"动作图")
   const canvas=node("canvas",button)

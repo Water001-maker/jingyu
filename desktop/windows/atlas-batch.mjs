@@ -9,8 +9,9 @@ const readRoster=async()=>JSON.parse((await readFile(join(dir,"roster.json"),"ut
 const target=process.argv[3]
 const roster=(await readRoster()).filter(w=>!target||w.id===target)
 if(!roster.length)throw Error("名单中没有对应的伙伴")
-const jobs=roster.flatMap(w=>sheetKinds.map(kind=>({...w,kind,version:versionOf(w.id,w.forms)})))
-if(new Set(jobs.map(j=>j.version+j.kind)).size!==jobs.length)throw Error("重复任务")
+const planned=roster.flatMap(w=>sheetKinds.map(kind=>({...w,kind,version:versionOf(w.id,w.forms)})))
+const jobs=[]
+if(new Set(planned.map(j=>j.version+j.kind)).size!==planned.length)throw Error("重复任务")
 let failures=0,blocked=false,incomplete=0
 async function log(j,status){
   const line=[new Date().toISOString(),j.name,j.kind,status].join(" ")
@@ -26,7 +27,9 @@ async function work(){
       if(!current || versionOf(current.id,current.forms)!==j.version)throw Error("鱼设已变更，重新载入名单后再画")
       if(Object.values(j.forms).some(v=>/\d+字以?内/.test(v)))throw Error("造型描述不完整")
       await log(j,"start")
-      const data=await paintSheet(join(dir,"cache"),j.forms,j.kind,new AbortController().signal)
+      const ref=j.kind==="cat"?null:await readSheet(dir,j.version,"cat")
+      if(j.kind!=="cat"&&!ref)throw Error("缺少本次形态参考图")
+      const data=await paintSheet(join(dir,"cache"),j.forms,j.kind,new AbortController().signal,undefined,ref)
       await saveSheet(dir,j.version,j.forms,j.kind,data)
       failures=0
       await log(j,"ready")
@@ -38,6 +41,9 @@ async function work(){
     await wait(1000)
   }
 }
-await Promise.all(Array.from({length:Math.min(4,Math.max(1,Number(process.argv[2])||3))},work))
+for(const first of [true,false]){
+  jobs.push(...planned.filter(j=>(j.kind==="cat")===first))
+  if(!blocked)await Promise.all(Array.from({length:Math.min(4,Math.max(1,Number(process.argv[2])||3))},work))
+}
 console.log("remaining",jobs.length+incomplete)
 if(blocked||incomplete)process.exitCode=2

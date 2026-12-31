@@ -15,6 +15,9 @@ const path = require("node:path")
 const fs = require("node:fs")
 const { execFile } = require("node:child_process")
 const { pathToFileURL } = require("node:url")
+// Only the main process uses this opt-in key. Do not pass it to CLI helpers.
+const pairKey = process.env.JINGYU_ZHIENT_API_KEY?.trim()
+delete process.env.JINGYU_ZHIENT_API_KEY
 const painter = require("./painter.cjs")
 const { character, catConcept } = require("./generation.cjs")
 let selected = null,
@@ -249,17 +252,72 @@ async function confirm(type, model) {
   })
   return response === 1
 }
+let pickedReference
+async function chooseReference(id) {
+  if (!id || id !== selected || painting) return
+  const result = await dialog.showOpenDialog({
+    title: "选择角色参考图", properties: ["openFile"],
+    filters: [{ name: "PNG / JPEG", extensions: ["png", "jpg", "jpeg"] }],
+  })
+  if (result.canceled || id !== selected) return
+  try {
+    const file = result.filePaths[0]
+    const stat = fs.lstatSync(file)
+    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw Error()
+    const img = nativeImage.createFromBuffer(fs.readFileSync(file))
+    if (img.isEmpty()) throw Error()
+    const {width, height} = img.getSize()
+    const clean = Math.max(width, height) > 1536 ? img.resize(width > height ? { width: 1536 } : { height: 1536 }) : img
+    const token = require("node:crypto").randomUUID()
+    pickedReference = { id, token, png: clean.toPNG() }
+    return { token, preview: clean.resize(width > height ? { width: 144 } : { height: 144 }).toDataURL() }
+  } catch { return { error: "请选择可读取的 PNG 或 JPEG，最大 16 MB。" } }
+}
+function compactReference(png) {
+  const image = nativeImage.createFromBuffer(png)
+  const {width,height} = image.getSize()
+  for (const side of [1024,768,512,384]) {
+    const size = Math.min(side,Math.max(width,height))
+    const jpg = image.resize(width > height ? {width:size} : {height:size}).toJPEG(84)
+    if (jpg.length <= 175000) return "data:image/jpeg;base64," + jpg.toString("base64")
+  }
+  throw Error("参考图过大，请换一张。")
+}
 async function paint(data) {
   const id = data?.id ?? null
   const owner = data?.owner ?? id
   if (
     owner !== id &&
-    (!owner || !id || data.import || data.outfit || !["cat", "daily", "auto"].includes(data.kind))
+    (!owner || !id || data.import || data.outfit || !["cat", "fish", "daily", "auto"].includes(data.kind))
   )
     return { error: "请重新选择伙伴。" }
   if (painting || owner !== selected) return { error: "请等待当前任务完成，或重新选择伙伴。" }
   const job = (painting = new AbortController())
   try {
+    if (data.kind === "importSet" && id && id === owner) {
+      const result = await dialog.showOpenDialog({
+        title: "导入三形态套装", properties: ["openFile"],
+        filters: [{ name: "鲸语套装", extensions: ["jingyu"] }],
+      })
+      if (result.canceled || id !== selected) return { error: "已取消导入。" }
+      try {
+        const file = result.filePaths[0]
+        const stat = fs.lstatSync(file)
+        if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw Error()
+        const bundle = JSON.parse(fs.readFileSync(file, "utf8"))
+        if (bundle.format !== "jingyu-1") throw Error()
+        const sheets = {}
+        for (const k of ["cat","human","fish"]) {
+          const src = bundle[k]
+          if (typeof src !== "string" || !src.startsWith("data:image/png;base64,")) throw Error()
+          const png = Buffer.from(src.slice(22), "base64")
+          if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(16) > 2560 || png.readUInt32BE(20) > 2560) throw Error()
+          sheets[k] = src
+        }
+        const personality = typeof bundle.personality === "string" ? bundle.personality.slice(0,240) : ""
+        return { sheets, signature: "import", green: bundle.green === true, personality }
+      } catch { return { error: "请使用包含三张动作图的鲸语套装。" } }
+    }
     if (data.import) {
       const result = await dialog.showOpenDialog({
         title: "导入 4 × 4 透明动作图",
@@ -269,30 +327,62 @@ async function paint(data) {
       if (result.canceled || job.signal.aborted) return { error: "已取消导入。" }
       return { src: painter.png(result.filePaths[0]), signature: "import" }
     }
-    const { signature, profile } = id
+    const { signature, profile, gender } = id
       ? await bay.brief(id, owner)
       : { signature: "guest", profile: character({ name: "访客" }, data.persona, "balanced") }
     const outfit = typeof data.outfit === "string" ? data.outfit.trim().slice(0, 120) : ""
+    if (["男", "女", "中性", "未指定"].includes(data.gender)) profile.gender = data.gender
+    const appearance = typeof data.appearance === "string" ? data.appearance.trim().slice(0,400) : ""
+    if (appearance) profile.appearance = appearance
+    const picked = data.token && pickedReference?.id === id && pickedReference.token === data.token ? pickedReference.png : null
+    if (data.token && !picked) return { error: "请重新选择参考图。" }
     const cat = data.kind === "cat" ? catConcept(profile) : null
     const day = data.kind === "daily" ? data.day : null
     if (data.kind === "daily" && (!id || !/^\d{4}-\d{2}-\d{2}$/.test(day)))
       return { error: "请同步伙伴和日期。" }
-    const reference = outfit || day ? painter.referenceImage(data.reference) : null
+    const fish = data.kind === "fish"
+    const reference = picked || (outfit || day || (fish && data.reference) ? painter.referenceImage(data.reference) : null)
     if (!id && !profile.persona && !outfit) return { error: "请写一句人物设定。" }
     if (data.expected && data.expected !== signature) return { error: "鱼设已更新，请重新同步。" }
     if (job.signal.aborted || selected !== owner) return { error: "伙伴已切换。" }
+    if (data.kind === "set") {
+      if (!id || id !== owner) return {error:"请先选择自己的伙伴。"}
+      const options = {
+        appearance,
+        gender: data.gender || gender || "未指定", personality: data.personality || profile.voice,
+        first: data.first || "cat", reference,
+      }
+      if (!smoke) {
+        const { response } = await dialog.showMessageBox(pet, {
+          type: "question", message: "绘制小鱼、小猫和人形？",
+          detail: "鲸语不收费。Zhient 会收到性别、性格、外貌提示词、造型与动作描述" + (reference ? "及所选参考图" : "") + (pairKey ? "。将使用本机接口额度，取消或失败也可能产生渠道费用。" : "。由海湾测试画室转交，完成后保存到本机。"),
+          buttons: ["取消", "开始绘制"], defaultId: 0, cancelId: 0,
+        })
+        if (response !== 1 || job.signal.aborted || selected !== id) return { error: "已取消绘制。" }
+      }
+      const { drawSet } = await import("./atlas-zhient.mjs")
+      const sheets = smoke
+        ? await require("./test/smoke.cjs").set(drawSet, profile.forms, job.signal, options)
+        : pairKey ? await drawSet(profile.forms, job.signal, pairKey, options)
+        : await bay.portraits(id, { ...options, reference: reference ? compactReference(reference) : "" }, job.signal)
+      if (job.signal.aborted || selected !== id) return { error: "已取消绘制。" }
+      if ((await bay.brief(id)).signature !== signature) return { error: "鱼设已更新，已保留旧造型。" }
+      if (job.signal.aborted || selected !== id) return { error: "已取消绘制。" }
+      pickedReference = undefined
+      return { sheets, signature, green: true }
+    }
     const src = smoke
       ? require("./test/smoke.cjs").draw(profile, outfit, reference, data.kind)
-      : await painter.draw(profile, job.signal, outfit, reference, { cat, day })
+      : await painter.draw(profile, job.signal, outfit, reference, { cat, day, fish })
     if (job.signal.aborted || selected !== owner) return { error: "已取消绘制。" }
     return { src, signature, cat }
   } catch (e) {
     return {
       error: job.signal.aborted
         ? "已取消绘制。"
-        : /^(Codex|请|已|无法读取|没有|绘制)/.test(e.message)
+        : /^(Codex|请|已|无法读取|没有|绘制|此账号|画室|未完成整套)/.test(e.message)
           ? e.message
-          : "未完成绘制，请检查网络和 Codex 登录。",
+          : data.kind === "set" ? "绘制未完成，请检查 Zhient 配置和网络，已保留旧造型。" : "未完成绘制，请检查网络和 Codex 登录。",
     }
   } finally {
     if (painting === job) painting = null
@@ -301,6 +391,8 @@ async function paint(data) {
 ipcMain.handle("ask", async (e, name, data) => {
   if (!trusted(e)) return
   switch (name) {
+    case "chooseReference": return chooseReference(data?.id)
+    case "clearReference": pickedReference = undefined; return
     case "paint":
       return paint(data)
     case "atlas":
@@ -335,6 +427,7 @@ ipcMain.handle("ask", async (e, name, data) => {
         smoke,
         area,
         mode: activity.status(),
+        openLooks: process.argv.includes("--open-looks") && !verify,
         courierRun: process.argv.includes("--courier-run") && !verify,
         keepSchool: process.argv.includes("--keep-school"),
         catParty: process.argv.includes("--cat-party") && !verify && !smoke,
@@ -459,7 +552,7 @@ async function start() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: !smoke && !verify,
+      backgroundThrottling: false,
       devTools: !app.isPackaged,
     },
   })
@@ -483,7 +576,7 @@ async function start() {
   pet.webContents.on("will-navigate", (e) => e.preventDefault())
   pet.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
   pet.on("blur", () => {
-    if (!pet.isDestroyed() && pet.isFocusable()) send("blur")
+    if (!pet.isDestroyed() && pet.isFocusable() && !painting) send("blur")
   })
   pet.once("closed", () => {
     stopTimers()
@@ -496,7 +589,7 @@ async function start() {
     (type, value) => {
       if (type === "snapshot") {
         const id = value.pet?.id ?? null
-        if (id !== selected) painting?.abort()
+        if (id !== selected) { painting?.abort(); pickedReference = undefined }
         selected = id
         if (!id) guest = true
       }
@@ -601,6 +694,14 @@ async function start() {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", (_event, argv) => {
+    if(argv.includes("--tour")){
+      if (!manualHide && !locked && !activity?.blocked) send("action","tour")
+      return
+    }
+    if(argv.includes("--open-looks")){
+      if (!manualHide && !locked && !activity?.blocked) send("action","looks")
+      return
+    }
     if(bayTeam&&argv.includes("--school-chat")){
       if (!manualHide && !locked && !activity?.blocked) send("school-chat")
       return

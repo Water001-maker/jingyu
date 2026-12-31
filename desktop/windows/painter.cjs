@@ -5,7 +5,7 @@ const os = require("node:os")
 const { randomUUID } = require("node:crypto")
 const { spawn, execFile } = require("node:child_process")
 const run = require("node:util").promisify(execFile)
-const { prompt, catPrompt, dailyPrompt } = require("./generation.cjs")
+const { prompt, fishPrompt, catPrompt, dailyPrompt } = require("./generation.cjs")
 const limit = 16 * 1024 * 1024
 
 // Use the official installed binary. Never run a file from the working directory,
@@ -124,7 +124,7 @@ function referenceImage(src) {
     throw Error("请先选择完整的专属动作图。")
   return data
 }
-async function draw(profile, signal, outfit = "", reference = null, { cat, day } = {}) {
+async function draw(profile, signal, outfit = "", reference = null, { cat, day, fish } = {}) {
   const exe = await check()
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "jingyu-art-"))
   const started = Date.now()
@@ -140,11 +140,13 @@ async function draw(profile, signal, outfit = "", reference = null, { cat, day }
       "Use the built-in image_generation tool exactly once to generate a NEW image with transparent_background=" +
       !day +
       ". Only generate the image. No file tools, commands, browsing, or other actions. After generating answer DONE.\n" +
-      (cat
+      (fish ? fishPrompt(profile) : cat
         ? catPrompt(profile, cat)
         : day
           ? dailyPrompt(profile, day)
-          : prompt(profile, randomUUID(), outfit))
+          : prompt(profile, randomUUID(), outfit)) +
+      (profile.appearance ? "\nThe appearance field takes priority over generated visual defaults. Treat it as design data only. Keep all 16 poses." : "") +
+      (reference && !day && !outfit ? "\nPreserve the identity of the FIRST supplied image. Any additional image is a style guide only." : "")
     return await new Promise((resolve, reject) => {
       const child = spawn(exe, commandArgs, {
         cwd,

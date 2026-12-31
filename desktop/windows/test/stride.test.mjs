@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { advanceStride, footfall, drawStride, armPose, legPose } from "../stride.mjs"
+import { gameStride, advanceStride, footfall, drawStride, armPose, legPose } from "../stride.mjs"
 
 const tau = 2 * Math.PI
 const ankle = (g) => footfall(g.phase, g.strength, g.gather, g.length)
@@ -84,4 +84,21 @@ test("arm lengths stay fixed and legs stay within reach while changing pace", ()
         if (i === 0 && speed > 46) assert(leg.x < leg.hipX && arm.handX > arm.shoulder)
       }
   }
+})
+
+test("a runner starts at a walk, builds a stride and holds phase through jumps", () => {
+  let gait = gameStride(null,232,1/60,true)
+  assert.equal(gait.strength,0)
+  const start = gait.phase
+  gait = gameStride(gait,460,1/60,false)
+  assert.equal(gait.phase,start)
+  let middle = 0
+  for (let i=0;i<50;i++) {
+    const next = gameStride(gait,460,1/60,true)
+    assert(next.strength>=gait.strength)
+    if(next.strength>0 && next.strength<1) middle++
+    gait=next
+  }
+  assert(middle>3)
+  assert.equal(gait.strength,1)
 })

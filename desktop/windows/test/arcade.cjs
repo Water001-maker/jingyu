@@ -47,6 +47,18 @@ exports.check=async(pet,read,until,shot)=>{
       if(frames.size<3)await shot("debug-"+form+"-"+game)
       assert(frames.size>=3,form+" "+game+" needs movement")
       if(game!=="baseball")await shot("direct-"+form+"-"+game)
+      if (game==="run") {
+        await read("stage.game.crabs=[{x:8000},{x:8400}],stage.game.y=130,stage.game.vy=0,stage.game.landing=0")
+        await wait(100)
+        assert.equal(await read("stage.game.stride.strength"),0)
+        await shot("walk-"+form)
+        await read("stage.game.score=80")
+        await wait(65)
+        const middle=await read("stage.game.stride.strength")
+        assert(middle>=0 && middle<1)
+        await until(()=>read("stage.game.stride.strength===1"))
+        await shot("sprint-"+form)
+      }
       await read("action('pause')")
       const state=await read("JSON.stringify(stage.game)")
       await key()

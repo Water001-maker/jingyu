@@ -26,10 +26,10 @@ export async function checkAtlas(buffer) {
 }
 
 // Retain the validated result across receipt retries or a worker restart.
-export async function paintSheet(dir, forms, kind, signal, painter = draw) {
-  if (!["cat", "human"].includes(kind)) throw Error("未知图集")
-  const design = {cat:forms.cat, human:forms.human, catPose:forms.catPose, humanPose:forms.humanPose}
-  const id = createHash("sha256").update(JSON.stringify([kind,design])).digest("hex")
+export async function paintSheet(dir, forms, kind, signal, painter = draw, reference = null) {
+  if (!["cat", "human", "fish"].includes(kind)) throw Error("未知图集")
+  const design = {cat:forms.cat, human:forms.human, catPose:forms.catPose, humanPose:forms.humanPose,gender:forms.gender}
+  const id = createHash("sha256").update(JSON.stringify([kind,design,reference && createHash("sha256").update(reference).digest("hex")])).digest("hex")
   await mkdir(dir, { recursive:true })
   const path = join(dir, id + ".png")
   const cached = await readFile(path).catch(e=>{ if(e.code!=="ENOENT") throw e })
@@ -39,7 +39,7 @@ export async function paintSheet(dir, forms, kind, signal, painter = draw) {
   }
   const profile = character({ forms:design }, "", "")
   const cat = kind === "cat" ? {breed:design.cat.split("，")[0],marking:design.cat} : null
-  const src = await painter(profile, signal, "", null, {cat})
+  const src = await painter(profile, signal, "", reference, {cat,fish:kind==="fish"})
   const png = Buffer.from(src.split(",")[1], "base64")
   await writeFile(path + ".part", png)
   await checkAtlas(png)

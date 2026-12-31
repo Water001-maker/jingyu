@@ -23,6 +23,7 @@ let draws = 0,
   rejectArt = false
 exports.draw = (profile, outfit, reference, kind) => {
   if (kind) studioJobs.push([profile.name, kind])
+  if (kind === "fish") return require("../painter.cjs").png(path.resolve(__dirname,"../art/mist.png"))
   if (kind === "auto") {
     assert.equal(profile.persona, "慵懒的小布偶猫")
     return require("../painter.cjs").png(path.resolve(__dirname, "../art/mist.png"))
@@ -58,6 +59,22 @@ exports.draw = (profile, outfit, reference, kind) => {
     ),
   )
 }
+let setCalls = 0, invalidSet = false
+exports.set = async (drawSet, forms, signal, settings) => {
+  return drawSet(forms, signal, "fixture", settings, async (url, options) => {
+    setCalls++
+    assert.equal(options.redirect, "error")
+    assert.equal(options.headers.authorization, "Bearer fixture")
+    if (setCalls === 1) { assert(settings.reference?.length > 1000); assert.equal(settings.appearance,"海蓝领巾") }
+    const prompt = options.body.get("prompt")
+    assert(prompt.includes("女") && !prompt.includes(persona))
+    const kind = prompt.includes("forked whale tail") ? "fish" : prompt.includes("same original kitten") ? "cat" : "human"
+    const file = invalidSet && kind === "fish" ? path.resolve(__dirname, "../assets/blue.png")
+      : process.env.PET_CHECK_ATLAS === "accept" ? path.resolve(output, "../" + kind + ".original")
+      : path.resolve(__dirname, "../art", {cat:"cat-cow.png",human:"drum.png",fish:"mist.png"}[kind])
+    return Response.json({ data: [{ b64_json: fs.readFileSync(file).toString("base64") }] })
+  })
+}
 exports.fixture = async () => {
   fs.mkdirSync(output, { recursive: true })
   assert(
@@ -66,6 +83,17 @@ exports.fixture = async () => {
   )
   server = createServer(async (req, res) => {
     const file = req.url.split("?")[0]
+    if (file === "/api/portraits" && req.method==="POST") {
+      assert.equal(req.headers.origin,"http://"+req.headers.host)
+      assert.equal(req.headers["x-jingyu"],"1")
+      let body = ""
+      for await (const chunk of req) body += chunk
+      const input = JSON.parse(body)
+      assert.equal(input.whale,id)
+      assert.equal(input.appearance,"蓝色水手领")
+      assert(!body.includes(persona) && !input.key)
+      return res.end(JSON.stringify({sheets:{cat:"cat",fish:"fish",human:"human"}}))
+    }
     if (file === "/api/sea") {
       if (req.method === "GET") {
         res.setHeader("content-type", "application/json")
@@ -105,6 +133,9 @@ exports.fixture = async () => {
         return send({
           card: { id, name: "小浪花", voice: "好奇", traits: "探索" },
           persona,
+          ...(process.env.PET_CHECK_ATLAS ? { identity: { forms: {
+            cat: "像素奶牛猫", human: "像素星空水手", catPose: "跳", humanPose: "跑",
+          } } } : {}),
           pairs: ["not for the renderer"],
         })
       }
@@ -245,6 +276,8 @@ exports.run = async (pet, bay, activity) => {
       return app.exit(0)
     }
     if (process.env.PET_CHECK_ATLAS) {
+      const fromBay = await bay.portraits(id,{appearance:"蓝色水手领",gender:"女",first:"fish"},new AbortController().signal)
+      assert.deepEqual(fromBay,{cat:"cat",fish:"fish",human:"human"})
       const png = require("../painter.cjs").png
       const local = process.env.PET_CHECK_ATLAS === "local"
       const real = local || process.env.PET_CHECK_ATLAS === "accept"
@@ -254,7 +287,7 @@ exports.run = async (pet, bay, activity) => {
       await read("s.atelier.select(s.pet.id)")
       await until(() => read("!s.atelier.state.loading && s.atelier.state.waiting"))
       assert.equal(downloads, 0)
-      queuedPair = { state: "ready", version: "test-v1", done: 2, cat: sheet("cat"), human: sheet("human") }
+      queuedPair = { state: "ready", version: "test-v1", done: 2, cat: png(path.resolve(__dirname, "../art/cat-rag.png")), human: sheet("human") }
       if (local) {
         const { saveSheet, versionOf } = await import("../atlas-library.mjs")
         const root = process.env.LOCALAPPDATA = fs.mkdtempSync(path.join(app.getPath("temp"), "jingyu-smoke-"))
@@ -277,7 +310,7 @@ exports.run = async (pet, bay, activity) => {
       assert.equal(downloads, local ? 0 : 1)
       assert.equal(studioJobs.length + draws, 0)
       const first = await read("s.atelier.state.active")
-      queuedPair = { state:"ready", version:"test-v2", done:2, cat:sheet("cat"), human:sheet("human") }
+      queuedPair = { state:"ready", version:"test-v2", done:2, cat:png(path.resolve(__dirname, "../art/cat-rex.png")), human:sheet("human") }
       await read("s.atelier.refreshSheets()")
       await until(() => read("s.atelier.state.items.length === 2"))
       assert(await read("s.atelier.state.items.some(item=>item.id===" + JSON.stringify(first) + ")"))
@@ -286,7 +319,71 @@ exports.run = async (pet, bay, activity) => {
       await act("studio.restoreCat")
       assert(await read("!!s.atelier.state.cat && s.atelier.state.note.includes('切换猫造型')"))
       assert.equal(studioJobs.length + draws, 0)
-      console.log("PASS pending, complete pair, cached relaunch, restored cat, retained wardrobe and no local generation")
+      await act("studio")
+      await act("looks")
+      assert.equal(await read("s.opened"), "looks")
+      await act("studio.set")
+      assert.equal(await read("s.opened"), "creation")
+      await act("generate.gender.女")
+      await act("generate.first.cat")
+      await read("(()=>{const e=s.panel.querySelector('[data-appearance]');e.value='海蓝领巾';e.dispatchEvent(new Event('input',{bubbles:true}))})()")
+      const {dialog} = require("electron")
+      const pickFile = async (file, op) => {
+        const original = dialog.showOpenDialog
+        dialog.showOpenDialog = async () => ({canceled:false,filePaths:[file]})
+        try { await act(op) } finally { dialog.showOpenDialog = original }
+      }
+      await pickFile(path.resolve(__dirname, "../art/cat-guide.png"), "generate.reference")
+      assert(await read("!!s.generation.reference?.preview"))
+      await panelShot("three-settings")
+      await act("generate.start")
+      await act("studio")
+      assert.equal(setCalls, 3, await read("s.atelier.state.note"))
+      assert.equal(await read("s.atelier.state.cats.length"), 3, await read("s.atelier.state.note"))
+      assert.equal(await read("s.atelier.state.items.length"), 3)
+      assert.equal(await read("document.querySelectorAll('[data-id^=\"studio.wearCat.\"]').length"), 3)
+      assert.equal(await read("new Set(s.atelier.state.cats.map(c => c.thumb)).size"), 3)
+      const third = await read("s.atelier.state.catId")
+      const latestSheet = await read("s.atelier.state.cat.src")
+      const initial = await read("s.atelier.state.cats[2].id")
+      invalidSet = true
+      const activeFish = await read("s.atelier.state.fishId")
+      assert(await read("!!s.style.fishAtlas"))
+      await act("studio.wearFish.original")
+      assert.equal(await read("!!s.style.fishAtlas"), false)
+      await act("studio.wearFish." + activeFish)
+      assert(await read("!!s.style.fishAtlas"))
+      await panelShot("three-studio")
+      await act("studio.set")
+      assert.equal(await read("s.generation.gender"),"未指定")
+      assert(!await read("s.generation.reference || s.generation.appearance"))
+      await act("generate.gender.女")
+      await act("generate.start")
+      assert.equal(setCalls, 6)
+      assert.equal(await read("s.atelier.state.catId"), third)
+      assert.equal(await read("s.atelier.state.items.length"), 3)
+      await act("studio.wearCat." + initial)
+      await act("art.wear." + first)
+      await read("s.atelier.select(s.pet.id)")
+      await until(() => read("!s.atelier.state.loading && !!s.atelier.state.own"))
+      assert.equal(await read("s.atelier.state.fishId"), activeFish)
+      assert.equal(await read("s.atelier.state.catId"), initial)
+      assert((await read("s.style.catAtlas.src")) !== latestSheet)
+      assert.equal(await read("s.atelier.state.active"), first)
+      await act("studio.wearCat." + third)
+      assert.equal(await read("s.atelier.state.catId"), third)
+      assert((await read("s.style.catAtlas.src")) === latestSheet)
+      assert.equal(setCalls, 6)
+      assert.equal(studioJobs.length + draws, 0)
+      if (process.env.PET_CHECK_ATLAS === "accept") {
+        await act("looks")
+        await pickFile(path.resolve(output, "../塔菲喵-三形态.jingyu"), "studio.importSet")
+        assert.equal(await read("s.atelier.state.saved"), "import", await read("s.atelier.state.note"))
+        assert(await read("!!s.style.fishAtlas && !!s.style.catAtlas && !!s.style.design.atlas"))
+        assert.equal(setCalls, 6)
+        await panelShot("imported-set")
+      }
+      console.log("PASS pending, 3 x 16 generation, failed sheet rollback, three saved looks, cached relaunch and no generation on switch")
       return app.exit(0)
     }
     // Encoding GIFs can outlast the first automatic greeting. Keep it out of the viewport test.
@@ -616,6 +713,7 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("s.style.design.nature==='lively'"))
     rejectArt = true
     await act("art.draw")
+    await act("generate.start")
     rejectArt = false
     assert(await read("s.atelier.state.note.includes('透明') && !!s.style.design.atlas"))
     assert.equal(await read("s.atelier.state.saved"), saved)
@@ -660,12 +758,14 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("!!s.style.catAtlas && s.atelier.state.days.length===1"))
     await act("studio.daily")
     assert.equal(await read("s.atelier.state.days.length"), 1)
-    await until(async () => studioJobs.length >= 5 && (await read("!s.atelier.state.busy")))
+    await until(async () => studioJobs.length >= 7 && (await read("!s.atelier.state.busy")))
     assert.deepEqual(studioJobs, [
       ["小浪花", "cat"],
+      ["小浪花", "fish"],
       ["小浪花", "daily"],
       ["星砂", "cat"],
       ["星砂", "auto"],
+      ["星砂", "fish"],
       ["星砂", "daily"],
     ])
     await act("studio.toggle")
@@ -718,7 +818,7 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("s.opened==='gallery'&&s.gallery.page===1"))
     await act("gallery.back")
     assert(await read("s.opened==='menu'&&!s.gallery"))
-    assert.equal(studioJobs.length, 5)
+    assert.equal(studioJobs.length, 7)
     console.log("PASS CG archive, paging, original PNG, keyboard and no generation")
     await act("deck")
     await read("chat.next=Date.now()+240000")

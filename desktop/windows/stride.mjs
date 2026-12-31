@@ -105,6 +105,16 @@ export function advanceStride(previous, distance, dt) {
   return { phase, strength, gather, length }
 }
 
+// Obstacle speed is in game coordinates, not pixels at the character's feet.
+// Filter score changes and preserve the planted step through a jump or a pause.
+export function gameStride(previous, worldSpeed, dt, grounded) {
+  const target = Math.min(258, 50 + Math.max(0, worldSpeed - 232) * 1.02)
+  const pace = target + ((previous?.pace ?? 50) - target) * Math.exp(-dt / 0.23)
+  const gait = advanceStride(previous, pace * dt, dt)
+  if (!grounded && previous) gait.phase = previous.phase
+  return { ...gait, pace }
+}
+
 export function footfall(phase, strength = 1, gather = 1, length = fullStride) {
   // Signed fraction of a cycle from mid-stance. The rear foot rolls up,
   // passes below the hip and swings forward before the next contact.

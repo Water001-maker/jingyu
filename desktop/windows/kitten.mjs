@@ -67,7 +67,10 @@ export function catFrame(p) {
   const { act, progress: u, t, touch } = p
   if (p.arcade?.cat != null) return p.arcade.cat
   if (touch?.kind === "lift" || p.airborne) return 13
-  if (touch) return touch.kind === "land" ? 15 : 14
+  if (touch?.kind === "land") return 15
+  if (touch?.kind === "feet" || touch?.kind === "again") return 2
+  if (touch?.kind === "press") return 1
+  if (touch && touch.kind !== "settle") return 14
   if (p.rest > 0.4) return 8
   if (p.walk) return 4 + (Math.floor((Math.abs(p.phase) * 2) / PI) % 4)
   if (act === "groom") return u < 0.12 || u > 0.88 ? 9 : sin(PI * 6 * u) > 0 ? 10 : 11
@@ -87,7 +90,10 @@ export function kitten(c, atlas, p) {
   const play = !p.touch && !p.walk && !p.rest
   const jump = play && p.act === "wand" ? Math.max(0, cos(PI * 6 * u)) * 17 : 0
   const x = play && p.act === "pass" && i === 3 ? -6 : Math.round(p.dx * 3)
-  const y = Math.round((p.walk ? 0 : p.dy * 2) - jump - p.dance * 2)
+  const sprint = p.walk ? p.stride?.strength || 0 : 0
+  const flight = sprint * Math.max(0, -cos(2 * p.phase))
+  const y = Math.round((p.walk ? -flight * 4 : p.dy * 2) - jump - p.dance * 2)
+  if (sprint) c.rotate(-0.055 * sprint + 0.035 * flight)
   c.drawImage(
     atlas || previews[0],
     (i % 4) * 288,

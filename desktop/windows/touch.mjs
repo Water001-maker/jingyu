@@ -113,3 +113,26 @@ export function response(kind, elapsed) {
     tilt: 0.1 * Math.sin(15 * t) * Math.exp(-4 * t),
   }
 }
+
+// The visual wake window is local to the touched actor. It never changes bay activity.
+export function contact(actor, drag, now, dt, asleep, reduced) {
+  if (reduced) return { asleep }
+  if (drag) {
+    if (!drag.lifted && now - drag.started >= 165) track(drag, drag.previous, now)
+    return { asleep:false, touch:swing(drag, now, dt) || { kind:"press", y:2 } }
+  }
+  if (!actor.recent) return { asleep }
+  const { kind, start } = actor.recent
+  const elapsed = now - start
+  const touch = response(kind, elapsed)
+  if (!touch && (!asleep || elapsed >= 2400)) {
+    actor.recent = null
+    return { asleep }
+  }
+  return { asleep:false, touch, sleepy:asleep && elapsed >= 2150 }
+}
+
+export function zone(d) {
+  const y = d.y - d.top
+  return y < -10 ? "head" : y > 23 ? "feet" : "tap"
+}

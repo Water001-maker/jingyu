@@ -1,6 +1,6 @@
 # 鲸语游乐岛 · 七款桌面小游戏
 
-[首页](../README.md) · [下载桌宠](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.18.0) · [Windows 安装与设置](../desktop/windows/README.md) · [Mac 安装与设置](../desktop/mac/README.md)
+[首页](../README.md) · [下载桌宠](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0) · [Windows 安装与设置](../desktop/windows/README.md) · [Mac 安装与设置](../desktop/mac/README.md)
 
 **第一次玩，推荐「沙滩接球」。** 右键桌宠 → 快速开始 → 沙滩接球。球自动落下，把鼠标移到它的落点，让伙伴用头把球顶回去。不用按住鼠标。刚接住就看球往哪边飞，提前向下一处落点移动。
 
@@ -11,7 +11,7 @@
 | <img src="desktop/menu.png" alt="快捷菜单中的化形与游戏和快速开始" width="246"> | <img src="desktop/island.png" alt="海湾游乐岛的七张游戏卡片和随机开局" width="392"> |
 | 选「化形与游戏」打开游乐岛。已选好游戏可以直接点「快速开始」。 | 上排换伙伴，下方点游戏卡片。可悬停看提示，也能选「随机开局」。 |
 
-Windows 与 Mac 0.18.0 使用同一套规则。也可以右键系统托盘或菜单栏的鲸鱼图标进入。
+Windows 与 Mac 0.19.0 使用同一套规则。也可以右键系统托盘或菜单栏的鲸鱼图标进入。
 
 1. **入场**　接球自动发球，弹射直接拖动。横行海岸、珊瑚潜游、潮汐棒球按空格或单击游戏区域就开始。拾光和寻宝按提示开始。
 2. **操作**　跳跃、潜游和棒球只在游戏区域内接收左键。空格需要游戏窗口获得焦点，每次按下触发一次，长按不会连发。切到其他应用会暂停这三款游戏，点计分条的「继续」恢复。暂停和结束后空白区域可点击穿透。

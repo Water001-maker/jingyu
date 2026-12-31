@@ -1,4 +1,4 @@
-// Independent of Electron. Only the four short visual fields reach the local painter.
+// Independent of Electron. Only gender and the four short visual fields reach the local painter.
 import { readSheet, saveSheet } from "./atlas-library.mjs"
 import { readFile,appendFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -18,12 +18,12 @@ async function request(body){
   return r.json()
 }
 async function step(){
-  const {lease,forms,kind,version}=await request({op:"claim",protocol:2})
+  const {lease,forms,kind,version}=await request({op:"claim",protocol:3})
   if(!lease)return false
   await log("start "+kind)
   let sha
   try{
-    const image=await readSheet(dir,version,kind) ?? await paintSheet(join(dir,"cache"),forms,kind,new AbortController().signal)
+    const image=await readSheet(dir,version,kind) ?? await paintSheet(join(dir,"cache"),forms,kind,new AbortController().signal,undefined,kind==="cat"?null:await readSheet(dir,version,"cat"))
     sha=await saveSheet(dir,version,forms,kind,image)
   }catch(err){
     await request({lease,version,op:"fail"})

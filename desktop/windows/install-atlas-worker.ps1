@@ -6,7 +6,7 @@ $keyFile = Join-Path $homeDir 'worker.key'
 if (!(Test-Path -LiteralPath $keyFile)) {throw 'Pair an account before installing the drawing worker.'}
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 New-Item -Type Directory -Path $runtime -Force | Out-Null
-foreach ($name in @('atlas-worker.mjs','atlas-library.mjs','atlas-paint.mjs','painter.cjs','generation.cjs','atlas.mjs','stride.mjs','gait-fit.mjs','art/cat-guide.png')) {
+foreach ($name in @('atlas-worker.mjs','platform.cjs','atlas-library.mjs','atlas-paint.mjs','painter.cjs','generation.cjs','atlas.mjs','stride.mjs','gait-fit.mjs','art/cat-guide.png')) {
     $target = Join-Path $runtime $name
     New-Item -Type Directory -Path (Split-Path -Parent $target) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $target -Force

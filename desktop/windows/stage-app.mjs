@@ -19,6 +19,7 @@ export function stageApp(app, platform) {
     "bay.cjs",
     "atelier.mjs",
     "atlas-library.mjs",
+    "atlas-zhient.mjs",
     "atlas.mjs",
     "generation.cjs",
     "painter.cjs",

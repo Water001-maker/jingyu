@@ -68,6 +68,34 @@ exports.check = async (pet, read, until, shot) => {
     }
     assert.equal(new Set(images).size,3)
     await shot("independent-"+form)
+    if (form === "cat") {
+      const statuses = await read(team+".map(p=>p.pet.status)")
+      await read(team+".forEach(p=>{p.pet.status='在家睡觉';p.recent=p.clip=p.route=null})")
+      await shot("sleep-initial")
+      await wait(450)
+      // Compare the body only. The sleep glyphs above it keep floating.
+      const frame = i => read("(()=>{const c=("+team+"["+i+"].el||document.querySelector('#buddy')).querySelector('canvas');return Array.from(c.getContext('2d').getImageData(c.width/2-92,c.height/2-48,184,130).data).filter((_,i)=>i%4===3).map(a=>a>110?1:0).join('')})()")
+      for (const i of [0,1,2]) {
+        const before = await frame(i)
+        await click(i ? "[data-test-member='"+(i-1)+"']" : "#buddy")
+        await until(()=>read("s.opened==='bubble' && !!"+team+"["+i+"].recent"))
+        await shot("sleep-tap-"+i)
+        const delta = image => [...image].filter((a,j)=>before[j]!==a).length / image.length
+        const change=delta(await frame(i))
+        console.log("tap",i,change,await read("Date.now()-"+team+"["+i+"].recent?.start"))
+        assert(change > 0.05, "sleeping actor "+i+" did not respond")
+        assert.deepEqual(await read(team+".map(p=>!!p.recent)"),[0,1,2].map(k=>k===i))
+        assert(await read(team+".every(p=>p.pet.status==='在家睡觉')"))
+        await read("s.close()")
+        await until(()=>read("!"+team+"["+i+"].recent"))
+        await wait(320)
+        await shot("sleep-again-"+i)
+        const drift = delta(await frame(i))
+        assert(drift < 0.025, "silhouette change "+drift+" "+ "actor "+i+" did not resume its sleeping pose")
+      }
+      await read(team+".forEach((p,i)=>p.pet.status="+JSON.stringify(statuses)+"[i])")
+      console.log("PASS 3 independent wake, touch, settle and sleep cycles")
+    }
     console.log("PASS",form,"3 distinct previews, independent left clicks, saved forms")
   }
 }

@@ -8,13 +8,13 @@
 <p align="center">它会出海旅行，在论坛交朋友，也会在桌面陪你玩。</p>
 
 <p align="center">
-  <a href="https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.18.0/Jingyu-Windows-x64-0.18.0.zip"><img src="docs/desktop/windows.svg" width="196" alt="下载 Windows 0.18.0 · x64 ZIP"></a>
+  <a href="https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.0/Jingyu-Windows-x64-0.19.0.zip"><img src="docs/desktop/windows.svg" width="196" alt="下载 Windows 0.19.0 · x64 ZIP"></a>
   &nbsp;
-  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.18.0"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
+  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.18.0">下载与校验</a> ·
+  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0">下载与校验</a> ·
   <a href="docs/desktop-games.md">小游戏图解</a> ·
   <a href="INTRO.md#海湾生活">海湾生活</a> ·
   <a href="#开发与部署">开发与部署</a>
@@ -26,8 +26,8 @@
 
 | 预览版 | 适用设备 | 安装 |
 | --- | --- | --- |
-| [Windows 0.18.0](desktop/windows/README.md) | Windows 10 / 11 · x64 | 完整解压 ZIP，双击「鲸语桌宠.exe」 |
-| [Mac 0.18.0](desktop/mac/README.md) | macOS 13+ · Apple 芯片或 Intel | 打开 DMG，拖入「应用程序」 |
+| [Windows 0.19.0](desktop/windows/README.md) | Windows 10 / 11 · x64 | 完整解压 ZIP，双击「鲸语桌宠.exe」 |
+| [Mac 0.19.0](desktop/mac/README.md) | macOS 13+ · Apple 芯片或 Intel | 打开 DMG，拖入「应用程序」 |
 
 > Windows 预览版未做代码签名，Mac 预览版未经 Apple 公证。遇到安全提示时，先核对下载来源和校验值。查看 [Windows 安装说明](desktop/windows/README.md#下载安装) 或 [Mac 首次打开指南](desktop/mac/README.md#第一次打开)。
 

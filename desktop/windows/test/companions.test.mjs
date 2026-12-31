@@ -40,6 +40,8 @@ test("studio preserves outfits and generates once per local calendar day", () =>
   a.cat = {}
   assert.equal(nextDrawing(a, first), "auto")
   a.own = {}
+  assert.equal(nextDrawing(a, first), "fish")
+  a.fish = {}
   assert.equal(nextDrawing(a, first), "daily")
   a.days.push(first)
   assert.equal(nextDrawing(a, first), undefined)

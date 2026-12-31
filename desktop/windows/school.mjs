@@ -1,6 +1,8 @@
+import { press, track, contact, zone } from "./touch.mjs"
+import { advanceStride } from "./stride.mjs"
 import { clamp, ease } from "./games.mjs"
 import { distinctDesign, chooseIdle } from "./identity.mjs"
-import { savedCat, wornDesign, syncSheets } from "./atelier.mjs"
+import { savedFish, savedCat, wornDesign, syncSheets } from "./atelier.mjs"
 import { Conversation } from "./conversation.mjs"
 import {
   isCat,
@@ -230,6 +232,7 @@ export class School {
         const m=this.members.at(-1)
         m.style.avatarRig=card.fish
         m.style.catAtlas=card.cat
+        m.style.fishAtlas=card.fishAtlas
         if(card.human)m.base={...m.base,atlas:card.human,name:"专属人形",theme:"专属"}
         m.chat=new Conversation(s,m)
         m.next=Date.now()+60000
@@ -256,10 +259,11 @@ export class School {
     for(const m of this.members)m.el.remove()
     this.members=[]
     this.keys=cats.map(c=>"local:"+c.id)
-    cats.forEach(({id,name,cat,human,fishSrc},i)=>{
+    cats.forEach(({id,name,cat,human,fishSrc,fishAtlas},i)=>{
       this.attach(this.keys[i],{id,name,src:fishSrc||"assets/buddy"+(5+i)+".svg",temperament:i?"curious":"lively"})
       const m=this.members[i]
       if(initialForm)m.style.form=initialForm
+      if(fishAtlas)m.style.fishAtlas=fishAtlas
       if(cat)m.style.catAtlas=cat
       if(human)m.style.design=m.base={...m.base,atlas:human,name:"专属人形",theme:"专属"}
     })
@@ -302,6 +306,7 @@ export class School {
     if (!pet.src && !artwork) syncSheets(pet.id).then(async result => {
       if (!result.changed || !this.members.includes(m)) return
       m.style.catAtlas = await savedCat(pet.id)
+      m.style.fishAtlas = await savedFish(pet.id)
       m.base = await wornDesign(pet.id, this.art.identity(pet))
       this.refreshLooks()
     }).catch(() => {})
@@ -345,6 +350,7 @@ export class School {
     }
     if (saved && saved !== m.style.form)
       localStorage.setItem(this.formKey(m), JSON.stringify({ form: m.style.form }))
+    if (!pet.src) savedFish(pet.id).then(img => { if (img) m.style.fishAtlas = img }).catch(() => {})
     if (!pet.src && (!artwork || (card && !card.cat)))
       savedCat(pet.id)
         .then((atlas) => {
@@ -388,10 +394,11 @@ export class School {
     }
     el.onpointerdown = (e) => {
       if (e.button !== 0 || s.drag || this.drag) return
+      const again = s.message?.kind === "forms" && this.selected === m
       s.close()
       this.end()
-      m.route = m.slide = null
-      this.drag = { start: this.position(e), m, x: m.x, y: m.y }
+      m.recent = m.route = m.slide = m.clip = null
+      this.drag = { ...press(this.position(e), m.x, m.y, Date.now()), m, again }
       el.setPointerCapture(e.pointerId)
       s.groupCapture(true)
       s.hit()
@@ -400,12 +407,10 @@ export class School {
       const d = this.drag
       if (!d || d.m !== m) return
       const p = this.position(e)
-      const dx = p.x - d.start.x,
-        dy = p.y - d.start.y
-      if (!d.moved && Math.hypot(dx, dy) < 4) return
-      d.moved = true
-      m.x = d.x + dx
-      m.y = d.y + dy
+      track(d, p, Date.now())
+      if (!d.moved) return
+      m.x = d.left + p.x - d.x
+      m.y = d.top + p.y - d.y
       positionMember(m,s.area)
       s.hit()
     }
@@ -414,13 +419,14 @@ export class School {
       el.onlostpointercapture =
         (e) => {
           if (this.drag?.m !== m) return
-          const { moved } = this.drag
+          const d = this.drag
           this.drag = null
           s.groupCapture(false)
           m.next = Date.now() + 35000
           if (e.type === "pointerup") {
-            if (moved) this.meet(m)
+            if (d.moved) this.meet(m)
             else this.pickForm(m)
+            m.recent = { kind:d.moved || d.lifted ? "land" : d.again ? "again" : zone(d), start:Date.now() }
           }
           s.hit()
         }
@@ -787,7 +793,7 @@ export class School {
     this.encounterAfter = Math.max(this.encounterAfter, time + duration)
     m.route = m.slide = null
   }
-  frame(time) {
+  frame(time, dt = 1 / 60) {
     if (!this.members.length) return
     const s = this.ui,
       { width, height } = s.area
@@ -910,12 +916,14 @@ export class School {
         m.route = m.slide = null
         continue
       }
-      const animate = !s.reduced && awake(m.pet) && !s.quiet
+      const drag = this.drag?.m === m ? this.drag : null
+      const reaction = contact(m, drag, time, dt, !awake(m.pet), s.reduced)
+      const animate = !s.reduced && awake(m.pet) && !s.quiet && !reaction.touch
       if (
         !animate ||
         speaker ||
         this.drag?.m === m ||
-        !isCat(m.style.form) ||
+        (!isCat(m.style.form) && m.style.form !== "sailor") ||
         time >= m.clip?.start + m.clip?.duration
       )
         m.clip = null
@@ -933,7 +941,7 @@ export class School {
         const act = isCat(m.style.form) ? catIdle(m.pet, m.lastAct) : chooseIdle(m.style.design, m.pet, actionPool, m.lastAct)
         this.animate(m, act, time)
       }
-      const oldY = m.y
+      const oldY = m.y, oldX = m.x
       const crowded = (x, y) =>
         [s, ...this.members].some((p) => p !== m && Math.abs(p.x - x) < 145 && Math.abs(p.y - y) < 100)
       if (m.slide) {
@@ -991,6 +999,7 @@ export class School {
       if (speaker && awake(m.pet)) m.right = m.x < (m === speaker ? listener || s : speaker).x
       positionMember(m, s.area)
       const moving = !!(m.route || m.slide)
+      m.stride = moving && animate ? advanceStride(m.stride, Math.hypot(m.x-oldX,m.y-oldY), dt) : null
       const look = animate && gaze(m, s, time)
       follow(m, look?.dx || 0, look?.dy || 0, m.y - oldY, moving, !animate || this.drag?.m === m)
       const pose = {
@@ -1001,14 +1010,13 @@ export class School {
         angle: m.angle,
         t: animate ? time / 1000 + m.offset : 0,
         right: m.right,
-        asleep: !awake(m.pet),
-        staticPose: !animate,
-        phase: time / 130 + m.offset,
-        effort: moving && animate ? 0.55 : 0,
-        touch:
-          this.drag?.m === m && animate
-            ? { kind: "lift", y: 5, tilt: 0.11 * Math.sin(time / 130) }
-            : undefined,
+        ...reaction,
+        now: s.reduced ? undefined : time,
+        staticPose: !animate && !reaction.touch,
+        phase: m.stride?.phase ?? 0,
+        stride: m.stride,
+        running: moving && animate,
+        effort: m.stride ? 0.25 + 0.65 * m.stride.strength : 0,
       }
       this.gesture(m, pose, time)
       const c = m.ctx

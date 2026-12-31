@@ -18,7 +18,7 @@ for(const {name,id,forms} of roster){
   const record={name,version,cat:forms.cat,human:forms.human}
   for(const kind of sheetKinds){
     const buffer=await readSheet(root,version,kind)
-    if(!buffer){missing.push(name+" "+kind);continue}
+    if(!buffer){if(kind!=="fish")missing.push(name+" "+kind);continue}
     const digest=sha(buffer)
     if(seen.has(digest))throw Error("重复动作图 "+name+" "+kind)
     const frames=await checkAtlas(buffer)
@@ -30,6 +30,7 @@ for(const {name,id,forms} of roster){
   if(record.catFrames&&record.humanFrames){
     cards.push(record)
     for(const kind of sheetKinds){
+      if(!record[kind+"Frames"])continue
       const path=version+"/"+kind+".png"
       files.push(path,path+".json")
     }

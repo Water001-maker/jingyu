@@ -646,14 +646,14 @@ footer button {
   margin-top: 4px;
   line-height: 1.5;
 }
-:is(.atelier, .closet) .wide {
+:is(.atelier, .closet, .looks, .creation) .wide {
   width: 100%;
   padding: 10px;
   margin: 4px 0;
   border-radius: 10px;
   font-size: 13px;
 }
-:is(.atelier, .closet) textarea {
+:is(.atelier, .closet, .looks, .creation) textarea {
   resize: none;
   border: 1px solid #b8d4e4;
   border-radius: 10px;
@@ -851,7 +851,13 @@ footer button {
   overflow-wrap: anywhere;
 }
 
-#panel.studio {
+.look-options,.ref-row { display:flex; gap:6px; align-items:center; margin:8px 0 12px }
+.look-options button,.ref-row button { flex:1; padding:8px; border-radius:10px; background:#edf6fb; color:#204561 }
+.look-options .selected { color:#083849; background:#7ee7d2; box-shadow:inset 0 0 0 1px #37c8a9 }
+.ref-row img { width:76px; height:76px; object-fit:contain; border-radius:10px }
+.creation h3,.studio h3 { margin:10px 0 6px }
+.creation .small { line-height:1.55 }
+#panel.creation,#panel.looks,#panel.studio {
   width: min(490px, calc(var(--work-width) - 22px));
 }
 .daily {
@@ -870,11 +876,12 @@ footer button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 30px;
+  gap: min(5vw, 24px);
   background: #eaf7fc;
   padding: 14px;
 }
 .studio-preview canvas {
+  max-width: 28%; object-fit: contain;
   width: 100px !important;
   height: 100px !important;
   image-rendering: pixelated;

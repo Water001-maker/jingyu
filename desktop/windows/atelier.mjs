@@ -57,6 +57,7 @@ export function localDay(d = new Date()) {
 export function nextDrawing(a, day) {
   if (!a.cat) return "cat"
   if (!a.own) return "auto"
+  if (!a.fish && !a.fishes?.length && !a.managed) return "fish"
   if (!a.days.includes(day)) return "daily"
 }
 async function decode(src, cat = false) {
@@ -86,6 +87,58 @@ async function save(a, item, atlas, add = false) {
   a.saved = item.signature
   a.own = atlas
 }
+// Keep large sheets out of the thumbnail index. The active pointer, archive
+// and optional human outfit always change in the same IndexedDB transaction.
+async function saveCat(key, cat, writePair) {
+  const db = await database()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("residents", "readwrite")
+    const store = tx.objectStore("residents")
+    const current = store.get(["cat", key])
+    const previous = store.get(["previousCat", key])
+    const index = store.get(["cats", key])
+    index.onsuccess = () => {
+      const cats = index.result || []
+      function archive(item) {
+        if (!item) return
+        item.id ||= crypto.randomUUID()
+        if (cats.some(c => c.id === item.id)) return
+        cats.unshift({ id: item.id, breed: item.breed, thumb: item.thumb })
+        store.put(item, ["catLook", key, item.id])
+      }
+      // Import both slots from older versions before either gets replaced.
+      archive(previous.result)
+      if (current.result && !current.result.id && current.result.png === cat.png) current.result.id = cat.id
+      archive(current.result)
+      archive(cat)
+      if (current.result && current.result.id !== cat.id) store.put(current.result, ["previousCat", key])
+      store.put(cat, ["cat", key])
+      store.put(cats, ["cats", key])
+    }
+    writePair?.(store)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+}
+async function catState(a) {
+  const cat = await record(["cat", a.key])
+  if (!cat) return
+  if (!cat.id) {
+    // The current legacy slot has no stable id until the first edit.
+    cat.id = cat.remote ? cat.signature : crypto.randomUUID()
+    await saveCat(a.key, cat)
+  }
+  a.cat = await decode(cat.png, true)
+  a.breed = cat.breed
+  a.catId = cat.id
+  a.previousCat = !!(await record(["previousCat", a.key]))
+  a.cats = (await record(["cats", a.key])) || []
+  for (const item of a.cats) {
+    if (item.thumb) continue
+    const old = await record(["catLook", a.key, item.id])
+    if (old) item.thumb = outfit(await decode(old.png, true)).thumb
+  }
+}
 // Fetch a complete pair at most once per version, even when the wardrobe
 // and a second pet are joining at the same time. Keep manual outfits active.
 const downloads = new Map()
@@ -104,14 +157,20 @@ async function importSheets(id) {
   const { atlas } = (await window.desktop.ask("atlas", { id, images: true })) || {}
   if (atlas?.missing) return { managed:true, waiting:true, missing:true }
   if (atlas?.version !== version || !atlas.cat || !atlas.human) return { managed: true, waiting: true }
-  const cat = await prepareSet(atlas.cat, true)
-  const human = await prepareSet(atlas.human)
-  const item = { ...outfit(human, version, "鱼设造型"), remote: true }
-  const png = human.toDataURL(), catPng = cat.toDataURL()
-  const db = await database()
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction("residents", "readwrite")
-    const store = tx.objectStore("residents")
+  await storeSet(key, atlas, version, true)
+  return { managed: true, changed: true }
+}
+async function storeSet(key, atlas, version, remote, valid = () => true, green = false) {
+  const cat = await prepareSet(atlas.cat, true, green)
+  const human = await prepareSet(atlas.human, false, green)
+  const fish = !remote || atlas.fish ? await prepareSet(atlas.fish, false, green, true) : null
+  if (!valid()) return false
+  const item = { ...outfit(human, version, remote ? "鱼设造型" : "专属造型"), remote }
+  const png = human.toDataURL()
+  const kitten = { id: remote ? version : item.id, png: cat.toDataURL(), thumb: outfit(cat).thumb,
+    signature: version, breed: "鱼设小猫", remote }
+  await saveCat(key, kitten, store => {
+    if (fish) saveFish(store, key, item.id, fish)
     const old = store.get(key)
     old.onsuccess = () => {
       const previous = old.result
@@ -122,20 +181,29 @@ async function importSheets(id) {
         items.push({ id: active, label: "初始造型", signature: previous.signature, thumb: previous.png })
         store.put(previous.png, ["outfit", key, active])
       }
-      if (!active || items.find(it => it.id === active)?.remote) active = item.id
-      store.put(png, ["outfit", key, item.id])
-      store.put({ items: [item, ...items], active }, key)
+      const existing = remote && items.find(it => it.remote && it.signature === version)
+      const target = existing || item
+      if (!remote || !active || items.find(it => it.id === active)?.remote) active = target.id
+      store.put(png, ["outfit", key, target.id])
+      store.put({ items: existing ? items : [item, ...items], active }, key)
     }
-    const prior = store.get(["cat",key])
-    prior.onsuccess = () => {
-      if (prior.result) store.put(prior.result, ["previousCat", key])
-      store.put({ png: catPng, signature: version, breed: "鱼设小猫", remote: true }, ["cat", key])
-    }
-    store.put(version, ["remote",key])
-    tx.oncomplete = () => resolve()
-    tx.onabort = () => reject(tx.error)
+    if (remote) store.put(version, ["remote", key])
   })
-  return { managed: true, changed: true }
+  return true
+}
+function saveFish(store, key, id, fish) {
+  const looks = store.get(["fishLooks", key])
+  looks.onsuccess = () => {
+    const thumb = outfit(fish).thumb
+    store.put([{ id, thumb }, ...(looks.result || []).filter(it => it.id !== id)], ["fishLooks", key])
+    store.put(fish.toDataURL(), ["fishLook", key, id])
+    store.put(id, ["fishActive", key])
+  }
+}
+export async function savedFish(id) {
+  const key = "fish." + id
+  const active = await record(["fishActive", key])
+  return active && active !== "original" ? decode(await record(["fishLook", key, active]), true) : null
 }
 export async function savedCat(id) {
   const cat = await record(["cat", "fish." + id])
@@ -193,12 +261,12 @@ export class Atelier {
         a.managed = synced.managed
         a.waiting = synced.waiting
         a.missing = synced.missing
-        a.previousCat = !!(await record(["previousCat", a.key]))
-        const cat = await record(["cat", a.key])
-        if (cat) {
-          a.cat = await decode(cat.png, true)
-          a.breed = cat.breed
-        }
+        await catState(a)
+        a.fishes = (await record(["fishLooks", a.key])) || []
+        a.fishId = (await record(["fishActive", a.key])) || "original"
+        a.fish = await savedFish(a.id)
+        a.personality ??= localStorage.getItem("persona." + a.key) || ""
+
         a.days = (await record(["album", a.key])) || []
         if (a === this.state && a.days.length) await this.viewDay(a, 0)
       }
@@ -264,24 +332,24 @@ export class Atelier {
     if (a.days[a.index] === day) a.picture = src
     if (index === 0) a.latest = src
   }
-  async produce(a, kind, day, owner) {
+  async produce(a, kind, day, owner, input) {
     if (!a.id) throw Error("请先在海湾选中伙伴。")
     if (a.managed && kind === "auto") throw Error("请等待海湾完成动作图。")
     const daily = kind === "daily"
     owner.note =
       (owner === a ? "" : a.name + " · ") +
-      (kind === "auto" ? "正在绘制人形…" : daily ? "正在按专属人形绘制今日 CG…" : "正在画这只猫的 16 个姿势…")
+      (kind === "auto" ? "正在绘制人形…" : daily ? "正在按专属人形绘制今日 CG…" : kind === "fish" ? "正在画小鱼的 16 个姿势…" : "正在画这只猫的 16 个姿势…")
     this.redraw()
     const result = await window.desktop.ask("paint", {
-      owner: owner.id,
+      owner: owner.id, ...input,
       id: a.id,
       kind,
       expected: a.signature,
       day,
-      reference: daily ? a.own.src || a.own.toDataURL() : undefined,
+      reference: daily ? a.own.src || a.own.toDataURL() : kind === "fish" ? a.cat?.src : undefined,
     })
     if (result.error) throw Error(result.error)
-    const img = daily ? new Image() : await prepareSet(result.src, kind === "cat")
+    const img = daily ? new Image() : await prepareSet(result.src, kind === "cat", false, kind === "fish")
     if (daily) {
       img.src = result.src
       await img.decode()
@@ -295,6 +363,19 @@ export class Atelier {
       a.mode = "own"
       localStorage.setItem("art." + a.key, "own")
       a.note = "专属人形已放入衣柜。"
+    } else if (kind === "fish") {
+      const db = await database()
+      const id = crypto.randomUUID()
+      await new Promise((resolve,reject) => {
+        const tx = db.transaction("residents","readwrite")
+        saveFish(tx.objectStore("residents"), a.key, id, img)
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+      a.fishes = await record(["fishLooks", a.key])
+      a.fishId = id
+      a.fish = img
+      a.note = "专属小鱼已保存。"
     } else if (daily) {
       const days = [...a.days, day].sort().reverse()
       await record(["album", a.key], days, [], { day, key: a.key, src: result.src })
@@ -304,14 +385,8 @@ export class Atelier {
       if (!a.index) a.latest = result.src
       a.note = "今日 CG 已保存。"
     } else {
-      const previous = await record(["cat", a.key])
-      if (previous) {
-        await record(["previousCat", a.key], previous)
-        a.previousCat = true
-      }
-      await record(["cat", a.key], { ...result.cat, png: img.toDataURL(), signature: result.signature })
-      a.cat = img
-      a.breed = result.cat.breed
+      await saveCat(a.key, { ...result.cat, png: img.toDataURL(), thumb: outfit(img).thumb, signature: result.signature })
+      await catState(a)
       a.note = "专属小猫已保存。"
     }
   }
@@ -368,6 +443,7 @@ export class Atelier {
           const m = this.ui.school.members.find((p) => p.pet.id === id && !p.pet.src)
           if (m) {
             m.style.catAtlas = a.cat
+            m.style.fishAtlas = a.fish
             if (kind === "auto") m.base = { ...m.base, atlas: a.own }
             this.ui.school.refreshLooks()
           }
@@ -402,25 +478,35 @@ export class Atelier {
         this.roster()
         this.check()
       }
-    } else if (op === "restoreCat" && a.previousCat && !a.busy && !a.loading) {
-      const cat = await record(["previousCat", a.key])
-      const restored = await decode(cat.png, true)
-      const db = await database()
-      await new Promise((resolve,reject)=>{
-        const tx = db.transaction("residents","readwrite")
-        const store = tx.objectStore("residents")
-        const current = store.get(["cat",a.key])
-        current.onsuccess = () => {
-          store.put(current.result, ["previousCat",a.key])
-          store.put(cat, ["cat",a.key])
-        }
-        tx.oncomplete = () => resolve()
-        tx.onabort = () => reject(tx.error)
-      })
-      a.cat = restored
-      a.breed = cat.breed
-      a.note = "已切换猫造型。"
-    } else if (op === "cat" || op === "daily") {
+    } else if (op === "set" || op === "importSet") {
+      return this.paint(op)
+    } else if (a.busy || a.loading) return
+    else if (op.startsWith("wearFish.")) {
+      const id = op.slice(9)
+      if (id !== "original" && !a.fishes?.some(it => it.id === id)) return
+      try {
+        const fish = id === "original" ? null : await decode(await record(["fishLook", a.key, id]), true)
+        await record(["fishActive", a.key], id)
+        a.fishId = id
+        a.fish = fish
+        a.note = "已切换小鱼造型。"
+      } catch { a.note = "无法读取这套小鱼造型。" }
+    } else if ((op === "restoreCat" || op.startsWith("wearCat.")) && !a.busy && !a.loading && !a.syncing) {
+      a.busy = true
+      try {
+        const cat = op === "restoreCat" ? await record(["previousCat", a.key])
+          : await record(["catLook", a.key, op.slice(8)])
+        if (!cat || a !== this.state) return
+        await decode(cat.png, true)
+        await saveCat(a.key, cat)
+        await catState(a)
+        a.note = "已切换猫造型。"
+      } catch {
+        a.note = "无法读取这套猫造型。"
+      } finally {
+        a.busy = false
+      }
+    } else if (op === "cat" || op === "fish" || op === "daily") {
       return this.paint(op)
     }
     if (a === this.state) this.redraw()
@@ -485,8 +571,9 @@ export class Atelier {
     a.auto = !!a.id && on
     localStorage.setItem("autoArt." + a.key, a.auto ? "yes" : "no")
   }
-  async paint(kind) {
+  async paint(kind, draft = {}) {
     const a = this.state
+    const input = { gender:draft.gender, appearance:draft.appearance?.trim(), token:draft.reference?.token }
     if (kind === "cancel") {
       a.cancel = true
       window.desktop.command("cancelPaint")
@@ -495,7 +582,7 @@ export class Atelier {
     if (a.busy || a.loading) return
     const day = localDay()
     if (kind === "daily" && (!a.own || a.days.includes(day))) return
-    if (a.id && ["auto", "cat", "daily"].includes(kind))
+    if (a.id && ["auto", "cat", "fish", "daily"].includes(kind))
       localStorage.setItem("studio.tried." + a.key, day + kind)
     const persona = a.draft?.trim()
     const changing = kind === "dress"
@@ -521,8 +608,33 @@ export class Atelier {
     a.cancel = false
     a.note = ""
     try {
-      if (kind === "cat" || kind === "daily" || (kind === "auto" && !a.own && a.series)) {
-        await this.produce(a, kind, day, a)
+      if (kind === "cat" || kind === "fish" || kind === "daily" || (kind === "auto" && !a.own && a.series)) {
+        await this.produce(a, kind, day, a, input)
+        return
+      }
+      if (kind === "set" || kind === "importSet") {
+        const importing = kind === "importSet"
+        if (!a.id || a.syncing) return
+        a.note = importing ? "正在导入三种形态…" : "正在绘制三种形态，共 48 格动作…"
+        localStorage.setItem("persona." + a.key, a.personality || "")
+        this.redraw()
+        const result = await window.desktop.ask("paint", { id: a.id, kind, expected: a.signature,
+          ...input, first: draft.first, personality: a.personality?.trim() })
+        if (result.error) throw Error(result.error)
+        const valid = () => a === this.state && !a.cancel && (importing || !a.signature || result.signature === a.signature)
+        if (!valid() || !(await storeSet(a.key, result.sheets, result.signature, false, valid, result.green))) {
+          a.note = a.cancel ? "已取消绘制。" : "鱼设已更新，已保留旧造型。"
+          return
+        }
+        if (importing) {
+          this.toggle(false)
+          if (result.personality) localStorage.setItem("persona." + a.key, a.personality = result.personality)
+        }
+        await window.desktop.ask("clearReference")
+        a.mode = "own"
+        localStorage.setItem("art." + a.key, "own")
+        await this.load(a)
+        a.note = "新造型已保存，随时可以切换。"
         return
       }
       if (kind.startsWith("wear.")) {
@@ -541,7 +653,7 @@ export class Atelier {
         this.redraw()
         const result = await window.desktop.ask("paint", {
           id: a.id,
-          persona,
+          persona, ...input,
           outfit: changing ? a.outfit.trim() : undefined,
           reference: changing ? a.own.src || a.own.toDataURL() : undefined,
           import: kind === "import",

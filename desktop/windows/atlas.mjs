@@ -72,7 +72,7 @@ export function regions(bytes, w, h) {
   })
   return { frames, owner, labels }
 }
-export async function prepareSet(src, cat = false) {
+export async function prepareSet(src, cat = false, greenScreen = false, fish = false) {
   const image = new Image()
   image.src = src
   try {
@@ -88,6 +88,15 @@ export async function prepareSet(src, cat = false) {
   const t = tmp.getContext("2d", { willReadFrequently: true })
   t.drawImage(image, 0, 0)
   const rgba = t.getImageData(0, 0, w, h).data
+  if (greenScreen) {
+    for (let i = 0; i < rgba.length; i += 4) {
+      const edge = Math.max(rgba[i], rgba[i + 2])
+      const delta = rgba[i + 1] - edge
+      if (delta <= 34) continue
+      rgba[i + 3] = Math.round(rgba[i + 3] * Math.max(0, 1 - (delta - 34) / 95))
+      rgba[i + 1] = Math.min(rgba[i + 1], edge + 14)
+    }
+  }
   const { frames, owner, labels } = regions(rgba, w, h)
   canvas.width = 4 * 288
   canvas.height = 4 * 272
@@ -119,7 +128,7 @@ export async function prepareSet(src, cat = false) {
     t.putImageData(tile, 0, 0)
     const grip = i === 12 || i === 13,
       run = i >= 4 && i <= 7
-    const target = cat
+    const target = fish ? 210 : cat
       ? Math.min(222, (213 * height) / standard)
       : run
         ? 210
@@ -131,9 +140,9 @@ export async function prepareSet(src, cat = false) {
     const scale = Math.min(target / height, 272 / width)
     const dw = Math.round(width * scale),
       dh = Math.round(height * scale)
-    const pivot = cat ? width / 2 : n ? sum / n : width / 2
+    const pivot = cat || fish ? width / 2 : n ? sum / n : width / 2
     const left = Math.max(5, Math.min(283 - dw, Math.round(144 - (pivot * 0.7 + width * 0.15) * scale)))
-    const top = cat ? 240 - dh : grip ? 20 : i === 9 ? 216 - dh : 240 - dh
+    const top = fish ? Math.round((272 - dh) / 2) : cat ? 240 - dh : grip ? 20 : i === 9 ? 216 - dh : 240 - dh
     const sx = (i % 4) * 288,
       sy = (i >> 2) * 272
     c.drawImage(tmp, 0, 0, width, height, sx + left, sy + top, dw, dh)
@@ -143,6 +152,6 @@ export async function prepareSet(src, cat = false) {
     poses.add(hash)
   }
   if (poses.size < 13) throw Error("动作重复过多，已保留旧形象。")
-  if (!cat) prepareStride(canvas)
+  if (!cat && !fish) prepareStride(canvas)
   return canvas
 }

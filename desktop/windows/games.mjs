@@ -496,27 +496,27 @@ export function arcadeMotion(g, t) {
   if (g.phase === "ready") return idle
   if (g.kind === "run") {
     if (g.y > 131 || g.vy > 0) {
-      return { cat: g.vy > 100 ? 3 : g.vy > -170 ? 4 : 6, human: 9,
+      return { cat: g.vy > 100 ? 3 : g.vy > -170 ? 4 : 6, human: 9, fish: 9,
         tilt: clamp(-g.vy / 2600, -0.2, 0.18), fin: 1 }
     }
-    if (g.landing > 0) return {cat:15, human:14, tilt:0.04, fin:0.8}
+    if (g.landing > 0) return {cat:15, human:14, fish:14, tilt:0.04, fin:0.8}
     return {fin:1}
   }
   if (g.kind === "dive") {
     const stroke = (t * 2.25) % 1
     return {
       cat: g.vy > 128 ? 3 : 4 + Math.floor(stroke * 4),
-      human: g.vy > 0 ? 9 : 10,
+      human: g.vy > 0 ? 9 : 10, fish: g.vy > 128 ? 9 : 4 + Math.floor(stroke * 4),
       tilt: clamp(-g.vy / 1000, -0.26, 0.32),
       fin: 0.85, lift: 1.5 * Math.sin(stroke * Math.PI * 2)
     }
   }
   if (g.kind === "baseball" && g.phase === "result" && g.time < 0.38) {
     const swing = Math.sin(Math.PI * g.time / 0.38)
-    return { cat:3, human:2, lift:7*swing, tilt:0.24*swing, fin:1 }
+    return { cat:3, human:2, fish:2, lift:7*swing, tilt:0.24*swing, fin:1 }
   }
-  if (g.kind === "sling" && g.phase === "flying") return {cat:3,human:9,fin:1}
-  if (g.kind === "shells" && g.phase === "reveal") return { ...idle,cat:2,human:2 }
+  if (g.kind === "sling" && g.phase === "flying") return {cat:3,human:9,fish:9,fin:1}
+  if (g.kind === "shells" && g.phase === "reveal") return { ...idle,cat:2,human:2,fish:2 }
   return idle
 }
 export function score(g) {

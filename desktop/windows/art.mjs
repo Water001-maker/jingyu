@@ -115,7 +115,68 @@ function whaleFrame(state, stroke, fish = avatar) {
   }
   return fish.cache.get(key)
 }
-export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPreview }, pose = {}) {
+// Row 1 expression, row 2 swim cycle, row 3 play, row 4 touch.
+export function fishFrame({ touch, arcade, act, t = 0, phase = 0, effort, running, airborne, held, asleep, progress = 0 }) {
+  if (arcade?.fish != null) return arcade.fish
+  if (touch?.kind === "lift") return touch.kick ? 13 : 12
+  if (touch?.kind === "land") return 14
+  if (touch?.kind === "feet" || airborne) return 9
+  if (touch?.kind === "again" || act === "hiss" || act === "startle") return 15
+  if (touch && touch.kind !== "settle" || held) return 3
+  if (asleep || act === "nap") return 8
+  if (act === "hello") return Math.sin(progress * 20) > -0.6 ? 2 : 0
+  if (act === "star") return 9
+  if (act === "bubbles") return 10
+  if (act === "hum") return 11
+  if (running || effort > 0.025 || arcade?.fin) {
+    const cycle = arcade && !running ? t * (arcade.fin > 0.4 ? 2.5 : 1) : Math.abs(phase) / (Math.PI * 2)
+    return 4 + Math.floor(cycle * 4) % 4
+  }
+  return t % 4.3 > 4.16 ? 1 : 0
+}
+// Only blend discrete changes. Keep locomotion, gaze and the held sprite sharp.
+// Each actor has its own canvas; the incoming and outgoing layers are flattened
+// before mixing so overlapping parts of the same figure stay opaque.
+const transitions = new WeakMap()
+export function portrait(c, style, pose = {}) {
+  if (pose.now == null) {
+    transitions.delete(c)
+    return render(c, style, pose)
+  }
+  const mode = style.form + "/" + (pose.asleep ? "sleep" : pose.touch?.kind || "awake")
+  let state = transitions.get(c)
+  if (!state) {
+    state = { mode }
+    transitions.set(c, state)
+  }
+  if (state.mode !== mode) {
+    state.from = state.last
+    state.mode = mode
+    state.start = pose.now
+    state.duration = pose.asleep ? 185 : pose.touch ? 92 : 125
+  }
+  state.last = { style:{ ...style }, pose }
+  if (!state.from || pose.now - state.start >= state.duration) {
+    state.from = null
+    return render(c, style, pose)
+  }
+  const blend = smooth((pose.now - state.start) / state.duration)
+  const layer = state.layer ??= surface(c.canvas.width, c.canvas.height)
+  const transform = c.getTransform()
+  c.save()
+  c.resetTransform()
+  c.globalCompositeOperation = "lighter"
+  for (const frame of [state.from, state.last]) {
+    layer.resetTransform()
+    layer.clearRect(0,0,c.canvas.width,c.canvas.height)
+    layer.setTransform(transform)
+    render(layer, frame.style, frame.pose)
+    c.globalAlpha = frame === state.from ? 1 - blend : blend
+    c.drawImage(layer.canvas,0,0)
+  }
+  c.restore()
+}
+function render(c, { form, design, avatarRig, coat, catAtlas, fishAtlas, catPreview }, pose = {}) {
   const {
     t = 0,
     phase = 0,
@@ -132,7 +193,7 @@ export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPrevie
   } = pose
   const envelope = act ? smooth(Math.min(u, 1 - u) * 8) : 0
   const rest = asleep ? 1 : act === "nap" ? envelope : 0
-  const closed = rest > 0.4 || (!act && t % 4.3 > 4.16)
+  const closed = pose.sleepy || rest > 0.4 || (!act && t % 4.3 > 4.16)
   const beat = sin(t * (rest ? 2.1 : 2.7))
   const wave = act === "hello" ? envelope * (0.65 + 0.35 * sin(u * Math.PI * 8)) : 0
   const dance = act === "hum" ? Math.round(envelope * Math.max(0, sin(u * Math.PI * 10)) * 1.6) : 0
@@ -148,6 +209,7 @@ export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPrevie
     const pivot = touch.kind === "lift" ? (form === "sailor" ? -60 : -38) : 38
     c.translate(0, pivot + (touch.y || 0))
     c.rotate(touch.tilt || 0)
+    if (touch.kind === "press") c.scale(1.03, 0.95)
     c.translate(0, -pivot)
   }
   c.scale(flip, 1)
@@ -156,11 +218,14 @@ export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPrevie
     const stroke = Math.round(
       touch?.kind === "lift" ? 4 * sin(t * 16) : rest > 0.4 ? 3 + beat : beat + effort * swim * 5 - wave * 5,
     )
-    const img = whaleFrame(rest > 0.4 ? "sleep" : closed ? "blink" : "open", stroke, avatarRig)
+    const img = fishAtlas || whaleFrame(rest > 0.4 ? "sleep" : closed ? "blink" : "open", stroke, avatarRig)
     const k = Math.min(120 / img.width, 92 / img.height)
     c.translate(Math.round(dx * flip * 12), Math.round(dy * 10 + beat * 2 + rest * 9 - wave * 7 - dance * 3))
     c.rotate((angle * flip - dy * 0.1) * (1 - rest) + wave * 0.055 + effort * 0.015 * swim)
-    c.drawImage(img, (-img.width * k) / 2, (-img.height * k) / 2, img.width * k, img.height * k)
+    if (fishAtlas) {
+      const i = fishFrame(pose)
+      c.drawImage(img, (i % 4) * 288, (i >> 2) * 272, 288, 272, -62, -58, 124, 117)
+    } else c.drawImage(img, (-img.width * k) / 2, (-img.height * k) / 2, img.width * k, img.height * k)
   } else {
     const walk = !touch && !airborne && (running || effort > 0.025)
     if (airborne) c.rotate(angle * flip * 0.35)

@@ -401,6 +401,41 @@ export function panelHTML(key, s) {
         "</footer>"
       )
     }
+    case "creation": {
+      const a = s.atelier.state, draft = s.generation
+      if (!draft || draft.actor !== a) return head("请重新选择伙伴", "studio")
+      const names = { cat:"小猫", human:"人形", fish:"小鱼" }
+      const choices = (group, labels) => '<div class="look-options">' +
+        Object.entries(labels).map(([id,label]) => button("generate." + group + "." + id, label,
+          draft[group] === id ? "selected" : "")).join("") + "</div>"
+      const whole = draft.kind === "set"
+      const target = names[draft.first]
+      return head(name + " · " + (whole ? "生成三形态" : "生成" + target), draft.back) +
+        (whole ? '<h3>先画哪种形态？</h3>' + choices("first",names) : "") +
+        '<h3>本次生成的性别</h3>' + choices("gender", { 未指定:"不限", 女:"女", 男:"男", 中性:"中性" }) +
+        '<h3>外貌提示词 · 可选</h3><textarea data-appearance maxlength="400" placeholder="例如，蓝眼睛、奶白色短毛，右耳别一枚红色蝴蝶结。">' +
+        esc(draft.appearance) + "</textarea>" +
+        (draft.reference ? '<div class="ref-row"><img alt="参考图预览" src="' + esc(draft.reference.preview) + '">' +
+          button("generate.reference","更换参考图") + button("generate.clear","移除") + "</div>"
+          : entry("generate.reference", "上传" + target + "参考图", "可选 · PNG / JPG")) +
+        (draft.error ? '<p class="look-note">' + esc(draft.error) + "</p>" : "") +
+        (whole ? '<h3>性格与神态 · 可选</h3><textarea data-personality maxlength="240" placeholder="留空沿用名片性格。">' +
+          esc(a.personality) + '</textarea><p class="small">先画' + target + '，再用新图生成另两种形态。每种 16 格，完成后保存在本机。测试期免费。</p>'
+          : '<p class="small">本次选择仅用于绘制，不修改名片。将使用本机 Codex 处理提示词和所选参考图。</p>') +
+        button("generate.start",whole ? "开始绘制 · 48 格动作" : "开始绘制 · 16 格动作","wide primary")
+    }
+    case "looks": {
+      const a = s.atelier.state
+      const top = head(name + " · 三形态造型", "studio") +
+        '<div class="studio-preview"><canvas data-form="whale"></canvas><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>'
+      if (!a.id) return top + entry("bay","请先在海湾选择伙伴")
+      const note = a.note ? '<p class="look-note">' + esc(a.note) + "</p>" : ""
+      if (a.busy || a.loading) return top + note + (a.busy ? entry("art.cancel","取消绘制") : "读取中…")
+      return top + note +
+        (a.fish && a.cat && a.own ? button("tour", "三态跑一圈 · 小鱼 → 小猫 → 人形", "wide primary") : "") +
+        entry("studio.set", "生成三种形态", "性别 · 提示词 · 参考图") +
+        entry("studio.importSet", "导入本地套装", ".jingyu")
+    }
     case "studio": {
       const a = s.atelier.state
       const title = head(name + " · 专属画册", "deck")
@@ -408,6 +443,7 @@ export function panelHTML(key, s) {
       const current = a.days.includes(localDay())
       return (
         title +
+        entry("looks", "三形态造型", "性别 · 参考图 · 整套导入") +
         entry("gallery", "CG 回顾", a.days.length + " 张") +
         (a.picture
           ? '<button data-id="viewCG" class="cg-link" title="查看大图"><img class="daily" alt="专属人物插画" src="' +
@@ -419,21 +455,38 @@ export function panelHTML(key, s) {
             "</b>" +
             (a.index > 0 ? button("studio.prev", "下一张 ›") : "<span></span>") +
             "</div>"
-          : '<div class="studio-preview"><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>') +
+          : '<div class="studio-preview"><canvas data-form="whale"></canvas><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>') +
         (a.managed
-          ? '<p class="small">海湾保存鱼设时自动绘制两套动作图，桌宠直接同步。这里的开关只控制每日 CG，使用本机 Codex 生图额度。</p>'
-          : '<p class="small">开启后，本账号每条鱼（含新添加的鱼）都会自动补齐猫和人形，桌宠在线时每天每条鱼画一张 CG。每次生成或重绘都会将鱼设和参考图交给本机 Codex，消耗你的 ChatGPT 生图额度。回顾和切换不消耗额度。</p>') +
+          ? '<p class="small">海湾保存鱼设时自动绘制三套动作图，桌宠直接同步。这里的开关只控制每日 CG，使用本机 Codex 生图额度。</p>'
+          : '<p class="small">开启后，本账号每条鱼（含新添加的鱼）都会自动补齐小鱼、小猫和人形，桌宠在线时每天每条鱼画一张 CG。每次生成或重绘都会将鱼设和参考图交给本机 Codex，消耗你的 ChatGPT 生图额度。回顾和切换不消耗额度。</p>') +
         entry("studio.toggle", a.managed ? "每日 CG" : "自动绘制", a.series ? "已开启 · 点击关闭" : "开启") +
         (a.note ? '<p class="small">' + esc(a.note) + "</p>" : "") +
+        (!a.busy && !a.loading && a.fishes?.length
+          ? '<h3>小鱼造型</h3><div class="look-grid">' + [...a.fishes, {id:"original"}].map((item,i) => {
+              const on = a.fishId === item.id
+              return button("studio.wearFish." + item.id,
+                (item.thumb ? '<img alt="" src="' + esc(item.thumb) + '"><span>小鱼 ' + (a.fishes.length - i) : '<canvas data-original-fish="1"></canvas><span>原始小鱼') +
+                "</span>" + (on ? "<b>✓</b>" : ""), "look-card" + (on ? " wearing" : ""))
+            }).join("") + "</div>" : "") +
+        (!a.busy && !a.loading && a.cats?.length > 1
+          ? '<h3>小猫造型</h3><div class="look-grid">' + a.cats.map((item, i) => {
+              const on = item.id === a.catId
+              return button("studio.wearCat." + esc(item.id),
+                '<img alt="" src="' + esc(item.thumb) + '"><span>' + esc(item.breed || "小猫") + " " +
+                (a.cats.length - i) + "</span>" + (on ? "<b>✓</b>" : ""), "look-card" + (on ? " wearing" : ""))
+            }).join("") + "</div>"
+          : "") +
+        (a.own && !a.busy ? entry("closet", "专属人形", "我的衣柜") : "") +
         (a.busy
           ? entry("art.cancel", "取消绘制")
           : a.loading
             ? "读取中…"
             : a.waiting
               ? entry("bay", a.missing ? "请复制原设备的本地画册" : "查看海湾绘制进度", "本地画室")
-              : (a.previousCat ? entry("studio.restoreCat", "切换上一个猫造型") : "") +
-              entry("studio.cat", a.cat ? "重新生成猫和花纹" : "生成专属小猫", a.breed || "当前为预览") +
-              (a.own ? entry("closet", "专属人形", "我的衣柜") : entry("art.draw", "生成专属人形")) +
+              : (a.previousCat && !a.cats?.length ? entry("studio.restoreCat", "切换上一个猫造型") : "") +
+              entry("studio.fish", a.fish ? "重新生成小鱼" : "生成专属小鱼", "本机 Codex") +
+              entry("studio.cat", a.cat ? "重新生成猫和花纹" : "生成专属小猫", "本机 Codex") +
+              (a.own ? "" : entry("art.draw", "生成专属人形", "本机 Codex")) +
               (a.own && !current ? entry("studio.daily", "绘制今日 CG", "按衣柜选中造型") : ""))
       )
     }
@@ -551,6 +604,7 @@ export function previews(panel, style) {
     const c = el.getContext("2d")
     c.translate(size, size)
     c.scale(size / 66, size / 66)
-    portrait(c, { ...style, form: el.dataset.form })
+    if (el.dataset.originalFish) portrait(c, { ...style, fishAtlas:null, form:"whale" })
+    else portrait(c, { ...style, form: el.dataset.form })
   }
 }

@@ -1,9 +1,9 @@
 import { Trio } from "./trio.mjs"
 import { prepareSet } from "./atlas.mjs"
-import { advanceStride } from "./stride.mjs"
+import { advanceStride, gameStride } from "./stride.mjs"
 import { Atelier, galleryDays, loadGalleryImage } from "./atelier.mjs"
 import { identity, chooseIdle } from "./identity.mjs"
-import { press, track, swing, response, reply } from "./touch.mjs"
+import { press, track, contact, zone, reply } from "./touch.mjs"
 import { prepareArt, portrait, effects, setAvatar, rig } from "./art.mjs"
 import { arcadeMotion, games, clamp, ease, random, runSpeed } from "./games.mjs"
 import {
@@ -118,10 +118,10 @@ const s = {
   page: 0,
   until: 0,
   get asleep() {
-    return this.pet?.status === "在家睡觉" && !(this.previewAwake && this.school?.localVisit)
+    return !this.tour && this.pet?.status === "在家睡觉" && !(this.previewAwake && this.school?.localVisit)
   },
   get reduced() {
-    return this.reader || motion.matches
+    return (this.reader && !this.tour) || motion.matches
   },
   get playing() {
     return !!stage.game
@@ -188,6 +188,7 @@ const s = {
     })
   },
   stop() {
+    endTour()
     this.recent = null
     if (this.trip?.kind === "corner") {
       this.x = this.trip.start.x
@@ -214,6 +215,7 @@ const s = {
     if (this.opened === "games" && stage.game) stage.game.paused = !!this.wasPaused
     this.gallery = null
     this.opened = ""
+    this.generation = null
     panel.hidden = true
     panel.replaceChildren()
     this.until = 0
@@ -232,6 +234,7 @@ const s = {
     }
     if ((key === "deck" || key === "atelier") && this.pet && !this.hints) command("design", this.pet.id)
     if (key !== "gallery" && key !== "illustration") this.gallery = null
+    if (key !== "creation") this.generation = null
     this.opened = key
     this.until = 0
     panel.className = key
@@ -253,6 +256,9 @@ const s = {
     previews(panel, this.panelActor.style)
     if (key === "bubble" || this.playing) command("focus", false)
     else if (focus) command("focus", true)
+    if (key === "looks" && !atelier.state.busy) {
+      panel.querySelector('[data-id="tour"], [data-id="studio.importSet"]')?.focus({preventScroll:true})
+    }
     if (key === "chat") {
       this.currentChat.render()
       panel.querySelector("input").focus()
@@ -430,7 +436,7 @@ const stage = new Stage(s),
 const school = (s.school = new School(s, pointerPosition, { portrait, rig, identity }))
 const atelier = (s.atelier = new Atelier(s, () => {
   refreshIdentity()
-  if (["atelier", "deck", "closet", "studio"].includes(s.opened)) s.show(s.opened, false)
+  if (["atelier", "deck", "closet", "studio", "looks"].includes(s.opened)) s.show(s.opened, false)
   else previews(panel, s.panelActor.style)
 }))
 function refreshIdentity() {
@@ -440,11 +446,12 @@ function refreshIdentity() {
   )
   s.style.coat = whaleCoat(s.pet)
   const card = (school.localVisit || school.linked) && visitors?.[0]?.id === s.pet?.id ? visitors?.[0] : null
-  s.style.catAtlas = (settings.localFish && atelier.state.cat) || card?.cat || atelier.state.cat
+  s.style.fishAtlas = atelier.state.fish || (atelier.state.fishId !== "original" || !atelier.state.fishes?.length ? card?.fishAtlas : null)
+  s.style.catAtlas = atelier.state.cat || card?.cat
   if (card?.fish) s.style.avatarRig = card.fish
   s.style.catPreview = { calm: 0, lively: 1, curious: 2 }[s.pet?.temperament] ?? 0
   s.style.design = atelier.apply(base)
-  if (card?.human && (settings.localPeople || !s.style.design.atlas))
+  if (card?.human && !s.style.design.atlas)
     s.style.design={...s.style.design,atlas:card.human,name:"专属人形",theme:"专属"}
   school.refreshLooks()
 }
@@ -500,19 +507,49 @@ function snapshot({ pet, ack, team, teamError }) {
   if (pet && (atelier.state.series || s.style.form === "sailor" || s.opened === "deck"))
     command("design", pet.id)
 }
-function lap() {
-  if (s.playing || s.drag || motion.matches) return
+// Explicit local preview only. Never change the saved form or the bay clock.
+function endTour() {
+  if (!s.tour) return
+  s.style.form = s.tour.original
+  s.tour = null
+  document.title = "鲸语桌宠"
+}
+function startTour() {
+  if (motion.matches || s.playing || s.drag || s.hidden || s.mode.blocked || !atelier.state.fish || !atelier.state.cat || !atelier.state.own) return
   s.close()
   s.stop()
+  s.tour = {
+    original: s.style.form,
+    steps: [
+      ["whale","lap"], ["whale","bubbles"], ["whale","hello"],
+      ["cat","lap"], ["cat","yarn"], ["cat","hiss"],
+      ["sailor","lap"], ["sailor","hello"], ["sailor","hum"],
+    ],
+  }
+  advanceTour()
+}
+function advanceTour() {
+  if (!s.tour || s.trip || s.clip) return
+  if (s.reduced || s.hidden || s.opened || s.drag || s.playing || !s.tour.steps.length) return endTour()
+  const [form, act] = s.tour.steps.shift()
+  s.style.form = form
+  document.title = "鲸语桌宠 · " + forms[form] + " · " + (act === "lap" ? "跑一圈" : actsFor(form)[act])
+  if (act === "lap") lap(true)
+  else s.animate(act)
+}
+function lap(touring = false) {
+  if (s.playing || s.drag || motion.matches) return
+  s.close()
+  if (!touring) s.stop()
   const left = s.x > area.width / 2
-  const span = Math.min(area.width * 0.52, 1050)
+  const span = Math.min(area.width * 0.52, touring ? 820 : 1050)
   const x = clamp(s.x + (left ? -span : span), 86, area.width - 86)
   const duration = clamp(
     Math.abs(x - s.x) / (s.style.form === "sailor" ? s.style.design.speed * 1.42 : 158),
     2,
     9,
   )
-  s.swimTo({ x, y: clamp(s.y, 80, area.height - 72) }, duration, "lap")
+  s.swimTo({ x, y: clamp(s.y, 80, area.height - 72) }, touring ? Math.min(4.2, duration) : duration, "lap")
   s.nextRoam = now() + duration * 2000 + 7500
   s.nextAct = s.nextRoam + 4500
 }
@@ -653,7 +690,38 @@ async function action(id) {
   if (id === "gallery") return openGallery()
   if (id === "viewCG") return openGallery(atelier.state.days[atelier.state.index])
   if (id.startsWith("gallery.")) return browseGallery(id.slice(8))
-  if (id === "studio") return s.show("studio")
+  if (["studio.set", "studio.cat", "studio.fish", "art.draw"].includes(id)) {
+    const a = atelier.state
+    if (a.busy || a.loading) return
+    const kind = id.split(".")[1]
+    s.generation = { actor:a, kind, back:s.opened || "studio", gender:"未指定",
+      first:kind === "draw" ? "human" : kind === "set" ? "cat" : kind, appearance:"" }
+    return s.show("creation")
+  }
+  if (id.startsWith("generate.")) {
+    const draft = s.generation
+    if (s.opened !== "creation" || !draft || draft.actor !== atelier.state) return
+    const [,op,value] = id.split(".")
+    if (op === "start") {
+      s.show(draft.back)
+      return atelier.paint(draft.kind, draft)
+    }
+    if (op === "gender" && ["女","男","中性","未指定"].includes(value)) draft.gender = value
+    if (op === "first" && ["fish","cat","human"].includes(value)) draft.first = value
+    if (op === "reference") {
+      const picked = await window.desktop.ask("chooseReference", {id:draft.actor.id})
+      if (!picked || draft !== s.generation) return
+      draft.error = picked.error
+      if (!picked.error) draft.reference = picked
+    }
+    if (op === "clear") {
+      draft.reference = draft.error = null
+      await window.desktop.ask("clearReference")
+    }
+    if (s.generation === draft) s.show("creation",false)
+    return
+  }
+  if (id === "studio" || id === "looks") return s.show(id)
   if (id.startsWith("studio.")) return atelier.studio(id.slice(7))
   if (id === "atelier" || id === "closet") return s.show(id)
   if (id.startsWith("look.")) {
@@ -672,6 +740,7 @@ async function action(id) {
     stage.control(id)
     return
   }
+  if (id === "tour") return startTour()
   if (id === "lap") return lap()
   if (id === "games") {
     s.show("games")
@@ -783,8 +852,9 @@ async function action(id) {
 let scenePending=settings.localCats, visitors, lastWait=""
 let roundForm="sailor", roundDelay=0
 async function loadCards(cards) {
-  visitors=await Promise.all(cards.map(async ({id,name,cat,human,face})=>{
+  visitors=await Promise.all(cards.map(async ({id,name,cat,human,face,fishSheet})=>{
     const card={id,name}
+    if(fishSheet)card.fishAtlas=await prepareSet(fishSheet,false,false,true)
     if(cat)card.cat=await prepareSet(cat,true)
     if(human)card.human=await prepareSet(human,false)
     if(settings.twoRounds || settings.localFish){
@@ -957,6 +1027,11 @@ function catParty() {
   return true
 }
 function activity() {
+  if (s.tour) return
+  if (settings.openLooks && !s.connecting && s.pet && !atelier.state.loading && !s.hidden && !s.mode.blocked) {
+    settings.openLooks = false
+    return s.show("looks")
+  }
   const time = now()
   if (s.until && time > s.until) s.close()
   if (school.trio || localPlay(time) || catParty() || school.pair) return
@@ -1073,17 +1148,15 @@ let lastFrame = 0,
   oldY = s.y
 function frame(ms) {
   requestAnimationFrame(frame)
-  const interval = school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
+  const interval = s.recent || school.members.some(m => m.recent) || school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
   if (s.hidden || ms - lastFrame < interval) return
   const dt = Math.min(0.1, (ms - lastFrame) / 1000)
   lastFrame = ms
   const time = now()
-  let touch = null
-  if (s.drag) {
-    const d = s.drag
-    if (!d.lifted && time - d.started >= 165) track(d, d.previous, time)
-    if (d.lifted && !s.reduced) {
-      touch = swing(d, time, dt)
+  const reaction = contact(s, s.drag, time, dt, !!s.asleep, s.reduced || s.playing)
+  const { touch } = reaction
+  if (s.drag && touch?.kind === "lift") {
+      const d = s.drag
       // Align the held sprite with the pointer without moving the OS cursor.
       const grip = s.style.form === "sailor" ? 60 : 36
       s.x = clamp(d.previous.x + (d.left - d.x) * (1 - touch.amount), 71, area.width - 71)
@@ -1096,10 +1169,6 @@ function frame(ms) {
         d.noted = true
         s.quip("lift")
       }
-    }
-  } else if (s.recent && !s.reduced && !s.playing) {
-    touch = response(s.recent.kind, time - s.recent.start)
-    if (!touch) s.recent = null
   }
   stage.update(dt)
   if (!s.playing && !school.drag) {
@@ -1107,8 +1176,9 @@ function frame(ms) {
     move(dt)
   }
   if (s.clip && (time - s.clip.start > s.clip.duration || s.reduced || s.asleep)) s.clip = null
+  if (s.tour) advanceTour()
   school.trio?.tick(dt,time)
-  school.frame(time)
+  school.frame(time, dt)
   if (school.drag) {
     // Keep the primary actor's last painted frame (including its gaze).
     dots.hidden = true
@@ -1133,25 +1203,29 @@ function frame(ms) {
     vy = s.y - oldY
   oldX = s.x
   oldY = s.y
-  const still = motion.matches || (((s.asleep && !s.playing) || s.reader) && s.trip?.kind !== "lap") || stage.game?.paused
+  const still = motion.matches || (((s.asleep && !s.playing) || (s.reader && !s.tour)) && s.trip?.kind !== "lap") || stage.game?.paused
   const effort = still || touch ? 0 : clamp(Math.hypot(vx, vy) / Math.max(0.01, dt) / 320, 0, 1)
   const runner = stage.game?.kind === "run" && stage.game.phase === "play" && !stage.game.done
   const airborne = runner && stage.game.y > 131
   const running = runner && !airborne && !s.reduced
-  // A lap reverses through zero velocity. Keep the running pose through the turn.
-  const walking =
-    !still &&
-    !touch &&
-    !s.playing &&
-    s.style.form === "sailor" &&
-    !!s.trip &&
+  const walking = !still && !touch && !s.playing && !!s.trip &&
     (s.trip.kind === "lap" || Math.hypot(vx, vy) > 0.001)
-  if (!still) {
-    const distance = running ? runSpeed(stage.game) * dt : Math.hypot(vx, vy)
-    if (walking) s.trip.stride = advanceStride(s.trip.stride, distance, dt)
-    const phaseRate = (distance * Math.PI * 2) / (running ? 85 : 65)
-    s.phase += walking ? Math.min(phaseRate, dt * Math.PI * 6) : Math.min(0.9, phaseRate)
+  if (!still && runner) {
+    const g = stage.game
+    g.stride = gameStride(g.stride, runSpeed(g), dt, running && !g.landing)
+  } else if (walking) {
+    s.trip.stride = advanceStride(s.trip.stride, Math.hypot(vx, vy), dt)
   }
+  const lateral = ["rain", "fetch"].includes(stage.game?.kind) && !stage.entry && !stage.game.done
+  if (lateral && !still) {
+    const game = stage.game
+    const speed = Math.min(250, Math.abs(vx) / Math.max(dt,0.001))
+    game.pace = speed + ((game.pace || 0) - speed) * Math.exp(-dt / 0.085)
+    game.stride = game.pace > 4 ? advanceStride(game.stride,game.pace * dt,dt) : null
+  }
+  const stride = running || lateral ? stage.game.stride : walking ? s.trip.stride : undefined
+  if (stride) s.phase = stride.phase
+  else if (!still && !touch && !s.drag && !runner) s.phase += Math.min(0.9, Math.hypot(vx,vy) * Math.PI * 2 / 65)
   const look = !still && gaze(s, s, time)
   let dx = look?.dx || 0,
     dy = look?.dy || 0
@@ -1174,20 +1248,22 @@ function frame(ms) {
     touch,
     t: s.reduced ? 0 : stage.game ? stage.age : ms / 1000,
     staticPose: still || s.reduced,
-    running: running || walking,
+    running: running || walking || !!(lateral && stride),
     airborne,
     form: s.style.form,
     held: s.message?.kind === "touch",
-    phase: arcade && s.style.form === "whale" ? stage.age * (runner ? 14 : 10) : s.phase,
-    stride: walking ? s.trip.stride : undefined,
-    effort: running ? 1 : Math.max(effort, s.style.form === "whale" ? arcade?.fin || 0 : 0),
+    phase: arcade && !runner && !stride && s.style.form === "whale" ? stage.age * 10 : s.phase,
+    stride,
+    effort: stride ? 0.25 + 0.75 * stride.strength : Math.max(effort, s.style.form === "whale" ? arcade?.fin || 0 : 0),
     right: s.right,
     dx: s.dx,
     dy: s.dy,
     angle: s.angle,
     act,
     progress,
-    asleep: s.asleep && !s.playing && s.trip?.kind !== "lap" && !s.drag,
+    now: s.reduced || s.playing ? undefined : time,
+    sleepy: reaction.sleepy,
+    asleep: reaction.asleep && !s.playing && s.trip?.kind !== "lap" && !s.drag,
     travel: !!s.pet?.destination && !s.playing,
     spray: s.spray && !s.playing && !still ? (time - s.spray) / 1000 : 0,
   }
@@ -1296,8 +1372,7 @@ function drop(e) {
       s.recent = { kind: "land", start: now() }
     }
   } else if (e.type === "pointerup") {
-    const y = d.y - d.top
-    s.greet(y < -10 ? "head" : y > 23 ? "feet" : "tap")
+    s.greet(zone(d))
   }
   s.hit()
 }
@@ -1325,12 +1400,18 @@ document.onclick = (e) => {
   if (id) action(id)
 }
 document.oninput = (e) => {
+  if (e.target.hasAttribute("data-appearance") && s.generation) { s.generation.appearance = e.target.value; return }
+  if (e.target.hasAttribute("data-personality")) { atelier.state.personality = e.target.value; return }
   if (e.target.tagName === "TEXTAREA")
     atelier.state[e.target.hasAttribute("data-outfit") ? "outfit" : "draft"] = e.target.value
   if (e.target.tagName === "INPUT") s.currentChat.draft = e.target.value
 }
 document.onkeydown = (e) => {
   if (e.isComposing) return
+  if (s.opened === "looks" && (e.ctrlKey || e.metaKey) && e.code === "KeyO") {
+    e.preventDefault()
+    return action("studio.importSet")
+  }
   if (stage.direct && (e.code === "Space" || e.key === " ") && !e.metaKey && !e.ctrlKey && !e.altKey &&
       !e.target.closest?.("input,textarea,[contenteditable]")) {
     e.preventDefault()
@@ -1353,6 +1434,11 @@ on((type, value) => {
       pointer(value)
       break
     case "action":
+      if (value === "tour") {
+        if (s.opened !== "looks") s.show("looks")
+        panel.querySelector('[data-id="tour"]')?.click()
+        break
+      }
       action(value)
       break
     case "replay-trio":
@@ -1436,7 +1522,7 @@ on((type, value) => {
     case "blur":
       if (stage.direct) stage.control("pause")
       school.end()
-      if (!s.busy && !s.native) {
+      if (!s.busy && !s.native && !["looks","creation"].includes(s.opened)) {
         s.close()
         chat.interrupt()
       }
