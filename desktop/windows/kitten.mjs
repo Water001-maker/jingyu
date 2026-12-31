@@ -65,6 +65,7 @@ function wand(c, u) {
 }
 export function catFrame(p) {
   const { act, progress: u, t, touch } = p
+  if (p.arcade?.cat != null) return p.arcade.cat
   if (touch?.kind === "lift" || p.airborne) return 13
   if (touch) return touch.kind === "land" ? 15 : 14
   if (p.rest > 0.4) return 8

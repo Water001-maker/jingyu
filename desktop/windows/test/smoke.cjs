@@ -224,6 +224,11 @@ exports.run = async (pet, bay, activity) => {
   try {
     await until(() => js("!!window.fixture"))
     await read("s.close()")
+    if (process.env.PET_CHECK_ARCADE === "1") {
+      await require("./arcade.cjs").check(pet,read,until,shot)
+      assert.deepEqual(errors, [])
+      return app.exit(0)
+    }
     if (process.env.PET_CHECK_FORMS === "1") {
       id = process.argv.find(arg=>/^--(local-fish|bay-team)=/.test(arg)).split("=")[1].split(",")[0]
       await bay.sync()
@@ -795,9 +800,12 @@ exports.run = async (pet, bay, activity) => {
         pointer({x:s.area.width/2 + (s.x<s.area.width/2 ? 125 : -125),y:s.area.height-field.offsetHeight*.63})
         return [css.pointerEvents,css.backgroundColor,css.borderWidth,css.boxShadow,empty/(160*96),s.catching]
       })()`)
-      assert.deepEqual(result.slice(0, 4), ["none", "rgba(0, 0, 0, 0)", "0px", "none"], game)
+      const direct = await read("!!stage.direct")
+      assert.equal(result[0], direct ? "auto" : "none")
+      assert(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.004)"].includes(result[1]),result[1])
+      assert.deepEqual(result.slice(2,4), ["0px","none"], game)
       assert(result[4] > 0.88, game + " should have a transparent canvas: " + result[4])
-      assert.equal(result[5], false, game + " should pass through the middle of the canvas")
+      assert.equal(result[5], direct, game + " only direct play catches clicks")
     }
     for (const game of ["baseball", "run", "rain", "dive", "shells", "sling", "fetch"]) {
       await read("pointer({x:5,y:5})")

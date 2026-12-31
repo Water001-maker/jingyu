@@ -1,12 +1,13 @@
 export const games = {
-  run: ["横行海岸", "二段跳躲螃蟹，越跑越快", "crab"],
+  run: ["横行海岸", "空格或单击跳跃，空中再按二段跳", "crab"],
   rain: ["流星拾光", "躲海胆，每漏三颗星扣一心", "spark"],
   shells: ["贝壳寻宝", "看准珍珠，换位越来越快", "shell"],
   sling: ["小鱼弹射", "往左下拉伙伴，松手救海星", "starfish"],
   baseball: ["潮汐棒球", "球进绿区挥棒，金色全垒打", "ball"],
-  dive: ["珊瑚潜游", "上下穿过珊瑚，收集珍珠", "pearl"],
+  dive: ["珊瑚潜游", "空格或单击上浮，停下就下沉", "pearl"],
   fetch: ["沙滩接球", "移动鼠标顶球，越接越快", "beach"],
 }
+export const directGame = kind => ["run", "dive", "baseball"].includes(kind)
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 export const random = (a, b) => a + Math.random() * (b - a)
 const approach = (x, target, d) => x + clamp(target - x, -d, d)
@@ -55,7 +56,7 @@ export function createGame(kind, options = {}) {
     case "baseball":
       return Object.assign(g, { pitches: 0, homers: 0, ball: { x: 734, y: 206 } })
     case "dive":
-      return Object.assign(g, { y: 232, passed: 0, gates: [{ x: 530, y: 246 }] })
+      return Object.assign(g, { y: 232, vy: 0, passed: 0, gates: [{ x: 530, y: 246 }] })
     case "fetch": {
       const { width: w, height: h, start } = options
       Object.assign(g, { w, h, ...start, idle: 0, side: start.x < w / 2 ? 1 : -1, spin: 0 })
@@ -136,7 +137,11 @@ export function tap(g, choice) {
     }
   } else if (g.kind !== "sling" && g.kind !== "fetch") {
     if (g.phase === "ready") setPhase(g, "play")
-    else if (g.kind === "run" && g.jumps < 2) g.vy = g.jumps++ === 0 ? 558 : 470
+    if (g.kind === "run" && g.jumps < 2) {
+      g.vy = g.jumps++ === 0 ? 558 : 470
+      g.landing = 0
+    }
+    if (g.kind === "dive") g.vy = 248
   }
 }
 function nextSwap(g) {
@@ -347,9 +352,11 @@ function step(g, dt, p) {
     case "fetch":
       return fetchStep(g, dt, p)
     case "run": {
+      g.landing = Math.max(0, (g.landing || 0) - dt)
       g.vy -= 1400 * dt
       g.y = Math.max(131, g.y + g.vy * dt)
       if (g.y === 131) {
+        if (g.jumps) g.landing = 0.105
         g.jumps = 0
         g.vy = 0
       }
@@ -441,7 +448,10 @@ function step(g, dt, p) {
       } else g.ball.x -= g.speed * dt
       break
     case "dive": {
-      g.y = approach(g.y, clamp(p.y, 105, 373), 430 * dt)
+      // Each press gives one impulse. A held key must not sustain flight.
+      g.vy = Math.max(-365, g.vy - 980 * dt)
+      g.y = clamp(g.y + g.vy * dt, 74, 406)
+      if (g.y === 74 || g.y === 406) g.vy = 0
       for (const gate of g.gates) {
         gate.x -= (174 + 201 * ramp(g.passed, 15)) * dt
         const dx = Math.abs(gate.x - g.x),
@@ -476,6 +486,38 @@ export function advance(g, seconds, p = { x: 400, y: 240 }) {
     step(g, dt, p)
     seconds -= dt
   }
+}
+// Motion is derived from the same simulation as collisions. Sprite indices refer
+// to the active partner's own 4x4 sheets, never a shared game character.
+export function arcadeMotion(g, t) {
+  if (!g || g.done) return
+  const breath = Math.sin(t * 4)
+  const idle = { lift: 1.8 * breath, tilt: 0, fin: 0.32 }
+  if (g.phase === "ready") return idle
+  if (g.kind === "run") {
+    if (g.y > 131 || g.vy > 0) {
+      return { cat: g.vy > 100 ? 3 : g.vy > -170 ? 4 : 6, human: 9,
+        tilt: clamp(-g.vy / 2600, -0.2, 0.18), fin: 1 }
+    }
+    if (g.landing > 0) return {cat:15, human:14, tilt:0.04, fin:0.8}
+    return {fin:1}
+  }
+  if (g.kind === "dive") {
+    const stroke = (t * 2.25) % 1
+    return {
+      cat: g.vy > 128 ? 3 : 4 + Math.floor(stroke * 4),
+      human: g.vy > 0 ? 9 : 10,
+      tilt: clamp(-g.vy / 1000, -0.26, 0.32),
+      fin: 0.85, lift: 1.5 * Math.sin(stroke * Math.PI * 2)
+    }
+  }
+  if (g.kind === "baseball" && g.phase === "result" && g.time < 0.38) {
+    const swing = Math.sin(Math.PI * g.time / 0.38)
+    return { cat:3, human:2, lift:7*swing, tilt:0.24*swing, fin:1 }
+  }
+  if (g.kind === "sling" && g.phase === "flying") return {cat:3,human:9,fin:1}
+  if (g.kind === "shells" && g.phase === "reveal") return { ...idle,cat:2,human:2 }
+  return idle
 }
 export function score(g) {
   const hearts = "♥".repeat(g.lives)

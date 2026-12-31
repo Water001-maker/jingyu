@@ -167,7 +167,8 @@ function assemble(design) {
 function drawCourier(c, pose) {
   const r = pose.touch
   let idx
-  if (pose.cuddle) {
+  if (pose.arcade?.human != null) idx = pose.arcade.human
+  else if (pose.cuddle) {
     c.translate(-19 * pose.cuddle, 0)
     c.rotate(-0.13 * pose.cuddle)
     idx = pose.cuddle > 0.5 ? 15 : 0

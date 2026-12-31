@@ -61,6 +61,13 @@ canvas {
   width: 100%;
   height: 100%;
 }
+/* One alpha step keeps transparent pixels clickable on Windows layered windows.
+   Only the active playfield accepts clicks. Pause restores click-through. */
+#field.tap {
+  pointer-events: auto;
+  touch-action: none;
+  background: rgb(0 0 0 / 0.004);
+}
 #buddy {
   position: absolute;
   display: grid;

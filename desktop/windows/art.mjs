@@ -139,6 +139,10 @@ export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPrevie
   const flip = right ? -1 : 1
   c.save()
   c.imageSmoothingEnabled = false
+  if (pose.arcade) {
+    c.translate(0, -(pose.arcade.lift || 0))
+    c.rotate(pose.arcade.tilt || 0)
+  }
   const touch = pose.touch
   if (touch) {
     const pivot = touch.kind === "lift" ? (form === "sailor" ? -60 : -38) : 38
@@ -162,6 +166,7 @@ export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPrevie
     if (airborne) c.rotate(angle * flip * 0.35)
     const friendPose = {
       design,
+      arcade: pose.arcade,
       cuddle: pose.cuddle,
       staticPose: pose.staticPose,
       touch,

@@ -5,7 +5,7 @@ import { Atelier, galleryDays, loadGalleryImage } from "./atelier.mjs"
 import { identity, chooseIdle } from "./identity.mjs"
 import { press, track, swing, response, reply } from "./touch.mjs"
 import { prepareArt, portrait, effects, setAvatar, rig } from "./art.mjs"
-import { games, clamp, ease, random, runSpeed } from "./games.mjs"
+import { arcadeMotion, games, clamp, ease, random, runSpeed } from "./games.mjs"
 import {
   swims,
   whaleCoat,
@@ -28,6 +28,7 @@ import { viewport } from "./viewport.mjs"
 
 const { ask, command, on } = window.desktop
 const buddy = document.querySelector("#buddy"),
+  field = document.querySelector("#field"),
   dots = document.querySelector("#dots"),
   panel = document.querySelector("#panel")
 const c = buddy.querySelector("canvas").getContext("2d")
@@ -407,6 +408,7 @@ const s = {
     const hit = !!(
       this.drag ||
       stage.dragging ||
+      (stage.direct && inside(field, p)) ||
       (!this.playing && (school.drag || school.members.some((m) => inside(m.el, p)))) ||
       (interactive && inside(buddy, p)) ||
       inside(dots, p) ||
@@ -1131,7 +1133,7 @@ function frame(ms) {
     vy = s.y - oldY
   oldX = s.x
   oldY = s.y
-  const still = motion.matches || ((s.asleep || s.reader) && s.trip?.kind !== "lap") || stage.game?.paused
+  const still = motion.matches || (((s.asleep && !s.playing) || s.reader) && s.trip?.kind !== "lap") || stage.game?.paused
   const effort = still || touch ? 0 : clamp(Math.hypot(vx, vy) / Math.max(0.01, dt) / 320, 0, 1)
   const runner = stage.game?.kind === "run" && stage.game.phase === "play" && !stage.game.done
   const airborne = runner && stage.game.y > 131
@@ -1166,17 +1168,19 @@ function frame(ms) {
   if (runner || ["baseball", "dive", "shells"].includes(stage.game?.kind)) s.right = true
   else if (!s.drag && Math.abs(vx) > (walking ? 0.001 : 0.35)) s.right = vx > 0
   follow(s, dx, dy, vy, s.trip || s.playing || (!look && act), still || touch)
+  const arcade = s.reduced ? undefined : arcadeMotion(stage.game, stage.age)
   const pose = {
+    arcade,
     touch,
     t: s.reduced ? 0 : stage.game ? stage.age : ms / 1000,
-    staticPose: still || s.reduced || s.playing,
+    staticPose: still || s.reduced,
     running: running || walking,
     airborne,
     form: s.style.form,
     held: s.message?.kind === "touch",
-    phase: s.phase,
+    phase: arcade && s.style.form === "whale" ? stage.age * (runner ? 14 : 10) : s.phase,
     stride: walking ? s.trip.stride : undefined,
-    effort: running ? 1 : effort,
+    effort: running ? 1 : Math.max(effort, s.style.form === "whale" ? arcade?.fin || 0 : 0),
     right: s.right,
     dx: s.dx,
     dy: s.dy,
@@ -1311,6 +1315,11 @@ document.oncontextmenu = (e) => {
   else if (s.playing || s.reader) command("native")
   else action("menu")
 }
+field.onpointerdown = (e) => {
+  if (e.button !== 0 || !e.isPrimary || !stage.direct) return
+  e.preventDefault()
+  stage.press()
+}
 document.onclick = (e) => {
   const id = e.target.closest("[data-id]")?.dataset.id
   if (id) action(id)
@@ -1322,6 +1331,12 @@ document.oninput = (e) => {
 }
 document.onkeydown = (e) => {
   if (e.isComposing) return
+  if (stage.direct && (e.code === "Space" || e.key === " ") && !e.metaKey && !e.ctrlKey && !e.altKey &&
+      !e.target.closest?.("input,textarea,[contenteditable]")) {
+    e.preventDefault()
+    if (!e.repeat) stage.press()
+    return
+  }
   if (s.opened === "illustration" && ["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) {
     e.preventDefault()
     return browseGallery({ Escape: "list", ArrowLeft: "previous", ArrowRight: "next" }[e.key])
@@ -1419,6 +1434,7 @@ on((type, value) => {
       break
     }
     case "blur":
+      if (stage.direct) stage.control("pause")
       school.end()
       if (!s.busy && !s.native) {
         s.close()

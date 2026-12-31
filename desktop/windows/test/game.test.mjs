@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   createGame,
+  arcadeMotion,
   advance,
   tap,
   aim,
@@ -165,6 +166,44 @@ test("baseball keeps pitching, tightens the zone and ends on three misses", () =
   advance(g, 15)
   assert(g.done)
 })
+test("dive uses discrete strokes and gravity independently of mouse height", () => {
+  const a=createGame("dive"), b=createGame("dive")
+  tap(a); tap(b)
+  advance(a,0.18,{x:0,y:0})
+  advance(b,0.18,{x:0,y:480})
+  assert.equal(a.y,b.y)
+  assert(a.y>232 && a.vy>0)
+  const rising=arcadeMotion(a,0.18)
+  advance(a,0.34)
+  assert(a.y<232 && a.vy<0)
+  const falling=arcadeMotion(a,0.52)
+  assert(rising.tilt<0 && falling.tilt>0)
+  assert.notEqual(rising.cat, falling.cat)
+  assert.notEqual(rising.human, falling.human)
+  tap(a)
+  assert(a.vy>0)
+  advance(a,1.1)
+  assert.equal(a.y,74)
+  for(let i=0;i<20;i++){ tap(a); advance(a,0.06) }
+  assert(a.y<=406)
+})
+test("first press launches the runner, the second jumps again, then landing restores both", () => {
+  const g=createGame("run")
+  tap(g)
+  assert.equal(g.jumps,1)
+  advance(g,0.23)
+  assert.equal(arcadeMotion(g,.23).human,9)
+  tap(g)
+  advance(g,.07)
+  const velocity=g.vy
+  tap(g)
+  assert.equal(g.vy,velocity)
+  for(let i=0;i<120 && g.jumps;i++)advance(g,.01)
+  assert.equal(g.jumps,0)
+  assert.equal(arcadeMotion(g,1).cat,15)
+  tap(g)
+  assert.equal(g.jumps,1)
+})
 test("dive only resolves each gate once", () => {
   const g = createGame("dive")
   tap(g)
@@ -172,7 +211,7 @@ test("dive only resolves each gate once", () => {
   advance(g, 0.05)
   assert.equal(g.lives, 2)
   for (let i = 0; i < 22; i++) {
-    g.gates = [{ x: 130, y: 240 }]
+    g.gates = [{ x: 130, y: g.y }]
     advance(g, 0.05)
   }
   assert.equal(g.score, 22)

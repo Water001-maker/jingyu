@@ -284,7 +284,7 @@ export function panelHTML(key, s) {
                   '</div><textarea data-outfit maxlength="120" aria-label="换装要求" placeholder="例如，米白针织衫，薄荷色百褶裙和小挎包">' +
                   esc(a.outfit) +
                   "</textarea>" +
-                  '<p class="small">将当前动作图、鱼设和衣装要求交给 Codex，使用 ChatGPT 额度。新造型单独保存。</p>' +
+                  '<p class="small">本机 Codex 会收到当前动作图、鱼设和换装要求。每次生成新装都会消耗你的 ChatGPT 生图额度，切换已保存的衣装不消耗额度。</p>' +
                   button("art.dress", "绘制新装 · 保留原造型", "wide primary") +
                   "</section>"
                 : '<p class="small">选中自己的专属造型即可换装。也可以先绘制或导入一套。</p>'))
@@ -311,7 +311,7 @@ export function panelHTML(key, s) {
           : a.loading
             ? ""
             : (pet
-                ? '<p class="small">绘制会将这条鱼的名字、性格、简介、语气和鱼设发给本机已登录的 Codex，使用 ChatGPT 额度。</p>'
+                ? '<p class="small">每次绘制或重绘都会消耗你在本机登录的 ChatGPT 生图额度。Codex 会收到这条鱼的名字、性格、简介、语气和鱼设。使用已有动作图不消耗额度。</p>'
                 : button("bay", "邮箱登录 · 选择我的鱼", "wide") +
                   '<textarea aria-label="人物设定" maxlength="1000" placeholder="暂未登录海湾。可以先写一段鱼设试画，例如住在珊瑚塔里的钟表师。">' +
                   esc(a.draft) +
@@ -422,7 +422,7 @@ export function panelHTML(key, s) {
           : '<div class="studio-preview"><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>') +
         (a.managed
           ? '<p class="small">海湾保存鱼设时自动绘制两套动作图，桌宠直接同步。这里的开关只控制每日 CG，使用本机 Codex 生图额度。</p>'
-          : '<p class="small">开启后，本账号每条鱼（含新添加的鱼）都会自动补齐猫和人形，桌宠在线时每天每条鱼画一张 CG。鱼设和参考图交给本机 Codex 绘制，消耗 ChatGPT 生图额度。</p>') +
+          : '<p class="small">开启后，本账号每条鱼（含新添加的鱼）都会自动补齐猫和人形，桌宠在线时每天每条鱼画一张 CG。每次生成或重绘都会将鱼设和参考图交给本机 Codex，消耗你的 ChatGPT 生图额度。回顾和切换不消耗额度。</p>') +
         entry("studio.toggle", a.managed ? "每日 CG" : "自动绘制", a.series ? "已开启 · 点击关闭" : "开启") +
         (a.note ? '<p class="small">' + esc(a.note) + "</p>" : "") +
         (a.busy

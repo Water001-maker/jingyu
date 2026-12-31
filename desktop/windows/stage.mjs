@@ -1,4 +1,4 @@
-import { games, createGame, advance, tap, aim, release, score, totalScore, clamp, ease } from "./games.mjs"
+import { directGame, games, createGame, advance, tap, aim, release, score, totalScore, clamp, ease } from "./games.mjs"
 import { drawGame } from "./art.mjs"
 const btn = (id, name) => `<button data-id="${id}">${name}</button>`
 const $ = (id) => document.getElementById(id)
@@ -9,6 +9,13 @@ const field = $("field"),
 export class Stage {
   constructor(ui) {
     this.ui = ui
+  }
+  get direct() {
+    return directGame(this.game?.kind) && !this.game.done && !this.game.paused && !this.ui.opened
+  }
+  press() {
+    if (!this.direct) return
+    this.control("play")
   }
   start(kind, options = {}) {
     const s = this.ui
@@ -27,7 +34,7 @@ export class Stage {
     })
 
     this.finishAt = null
-    this.recordKey = "arcade.best." + kind
+    this.recordKey = "arcade.best." + (kind === "dive" ? "dive.tap" : kind)
     this.best = Math.max(0, Number(localStorage.getItem(this.recordKey)) || 0)
     this.newBest = false
     const fetch = kind === "fetch"
@@ -68,6 +75,7 @@ export class Stage {
     if (g.done && !immediate)
       this.ui.chat.afterGame("刚刚玩了" + games[g.kind][0] + "，" + score(g).replace(/♥/g, "") + "！")
     this.game = null
+    this.input(false)
     this.extent = null
     this.dragging = false
     bar.hidden = controls.hidden = field.hidden = true
@@ -116,7 +124,14 @@ export class Stage {
     if (this.dragging && this.game) release(this.game)
     this.dragging = false
   }
+  input(active) {
+    if (active === this.listening) return
+    this.listening = active
+    field.classList.toggle("tap", active)
+    window.desktop.command("focus", active)
+  }
   refresh() {
+    this.input(this.direct)
     const g = this.game
     const title = games[g.kind][0]
     const verdict = g.paused
@@ -138,7 +153,8 @@ export class Stage {
                   reveal: g.choice === g.pearl ? "猜对啦！" : "再试试",
                 }[g.phase]
               : "")
-    const note = verdict || (g.phase === "ready" ? g.hint : "")
+    const hint = { run: "空格 / 单击 · 二段跳", dive: "空格 / 单击 · 上浮", baseball: g.phase === "ready" ? "空格 / 单击 · 发球" : "空格 / 单击 · 挥棒" }
+    const note = verdict || hint[g.kind] || (g.phase === "ready" ? g.hint : "")
     const html =
       btn("games", title + " ▾") +
       "<span>" +
@@ -156,14 +172,7 @@ export class Stage {
       this.bar = html
       bar.innerHTML = html
     }
-    const action =
-      g.phase === "ready"
-        ? { run: "出发", rain: "接星星", shells: "开始寻宝", baseball: "发球", dive: "开始潜游" }[g.kind]
-        : g.kind === "run"
-          ? "跳跃"
-          : g.phase === "pitch"
-            ? "挥棒！"
-            : ""
+    const action = g.phase === "ready" ? {rain:"接星星", shells:"开始寻宝"}[g.kind] : ""
     const actions =
       g.done || g.paused
         ? ""
