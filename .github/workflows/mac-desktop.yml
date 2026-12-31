@@ -1,0 +1,49 @@
+name: Build Mac desktop pet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install icon renderer
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/icons" sharp@0.35.4
+          ln -s "$RUNNER_TEMP/icons/node_modules" node_modules
+      - name: Build Apple silicon app
+        run: |
+          xcrun swiftc --version
+          bash desktop/mac/build.sh
+      - name: Check the extracted app
+        run: |
+          set -euo pipefail
+          zip=outputs/Jingyu-macOS-arm64.zip
+          mv outputs/鲸语桌宠-macOS-arm64.zip "$zip"
+          ditto -x -k "$zip" "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/鲸语桌宠.app"
+          plutil -lint "$app/Contents/Info.plist"
+          test -x "$app/Contents/MacOS/Jingyu"
+          xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/Jingyu"
+          codesign --verify --deep --strict "$app"
+          for f in Whale.icns Courier.png Letter.png blue-spout.png; do
+            test -s "$app/Contents/Resources/$f"
+          done
+          shasum -a 256 "$zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jingyu-macOS-arm64
+          path: outputs/Jingyu-macOS-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
