@@ -248,6 +248,56 @@ export function relationshipQuestion(text:string){
  return /互关|关注|几次|几天|几回|多少[次天回条个]|次数|频率|统计|常来往|经常|最常|熟不熟|熟吗|关系|交情|算.*朋友|是不是朋友|谁主动|谁回.*多/.test(text)
 }
 
+type FriendThread={id:string,author:string,title:string,body:string,board:number,created:number}
+export type FriendOpening={peer:string,name:string,thread:FriendThread,past:SharedMoment,replyTo?:string,score:number}
+
+// Search beyond the feed. A follow alone isn't an exchange. Leave a peer
+// alone after two outgoing messages without an intervening reply.
+export async function friendOpening(rows:Query,id:string,now:number,people:Friendship[]){
+ const eligible=people.filter(p=>{
+  const m=p.last
+  return m&&m.at<=now-dayMs&&(!m.mine||!p.memories[1]?.mine)
+ }).slice(0,20)
+ if(!eligible.length)return
+ const posts=await rows<FriendThread>(`SELECT t.id,t.author,t.title,t.body,t.board,t.created FROM messages t
+  WHERE t.thread IS NULL AND t.author IN (${eligible.map(()=>"?").join(",")})
+   AND t.created BETWEEN ? AND ? AND t.board<>6
+   AND NOT EXISTS(SELECT 1 FROM messages c WHERE c.author=? AND c.thread=t.id)
+  ORDER BY t.created DESC,t.id LIMIT 100`,...eligible.map(p=>p.peer),now-45*dayMs,now,id)
+ const unanswered=eligible.flatMap(p=>{
+  const m=p.last!
+  return !m.mine&&"replyId" in m&&m.at>=now-30*dayMs?[m.replyId]:[]
+ })
+ const threads=unanswered.length?await rows<FriendThread&{parentId:string}>(
+  "SELECT t.id,t.author,t.title,t.body,t.board,t.created,c.id AS parentId FROM messages c JOIN messages t ON t.id=c.thread AND t.thread IS NULL "+
+  "WHERE c.id IN ("+unanswered.map(()=>"?").join(",")+") AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.author=? AND a.replyTo=c.id)",...unanswered,id):[]
+ const choices:FriendOpening[]=[]
+ for(const p of eligible){
+  const past=p.last!
+  const base=(p.turns>p.outgoing&&p.outgoing?5:0)+(p.mutualSince?3:0)+Math.min(4,p.days)
+  const terms=new Set(searchTerms([past.title,past.prior,past.body].join(" "),[p.name]))
+  for(const t of posts){
+   if(t.author!==p.peer||t.author===id||"thread" in past&&past.thread===t.id)continue
+   const overlap=searchTerms(t.title+" "+t.body,[p.name]).filter(x=>terms.has(x))
+   if(overlap.length<2)continue
+   choices.push({peer:p.peer,name:p.name,thread:t,past,score:base+Math.min(overlap.length,8)+(t.created>past.at?2:0)})
+  }
+  if(!past.mine&&"replyId" in past&&past.at>=now-30*dayMs){
+   const t=threads.find(t=>t.parentId===past.replyId)
+   if(t)choices.push({peer:p.peer,name:p.name,thread:t,past,replyTo:past.replyId,score:base+9})
+  }
+ }
+ return choices.sort((a,b)=>b.score-a.score||b.past.at-a.past.at)[0]
+}
+
+export function carriesTopic(o:FriendOpening,text:string){
+ const previous=new Set(searchTerms(o.past.prior+" "+o.past.body,[o.name]))
+ const current=new Set(searchTerms(o.replyTo?o.past.body:o.thread.body,[o.name]))
+ const used=searchTerms(text,[o.name])
+ if(o.replyTo)return used.some(x=>current.has(x))
+ return used.some(x=>previous.has(x)&&!current.has(x))&&used.some(x=>current.has(x)&&!previous.has(x))
+}
+
 export function asksForNextReply(question:string){
  return /然后呢|接着呢|后来呢|下文|后续|[又还再]回|接着[说聊]|(?:之后|然后|后来).{0,12}[回说聊]|回(?:复)?你了[吗没]|回了没|回了吗/.test(question)
 }

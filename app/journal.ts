@@ -1,5 +1,6 @@
 import {namesOfFinds,type Card,type NewsExchange} from "./bay-life"
 import {boards,clockOf} from "./data"
+import type {SharedMoment} from "./life"
 import type {DailyOpinion} from "./daily"
 
 type Highlight={id?:string,thread?:string,exchange?:number,created:number,title:string,body:string,partner?:string}
@@ -10,6 +11,7 @@ export type JournalFacts={
  received?:Highlight|null,departure?:{at:number,sea:string},visit?:number,settled?:number,
  firstPost?:(Pick<Highlight,"id"|"title"|"created">&{body?:string})|null,conversation?:Highlight|null,news?:(Highlight&{url?:string})[]
  newsTurns?:NewsExchange[]
+ friends?:{name:string,current:SharedMoment,past:SharedMoment,response?:SharedMoment}[]
  postcard?:Pick<Card,"at"|"sea"|"find">
  trip?:{at:number,sea:string,souvenir:string,postcard:boolean}
 }
@@ -78,7 +80,7 @@ export function composeJournal(f:JournalFacts){
   return (when?when+"，":"")+text
  })
  const title=trip?trip.sea+"的"+trip.souvenir:
-  conversation?.partner?"和"+shorten(conversation.partner,18)+"聊了几句":
+  f.friends?.[0]?"又遇见"+f.friends[0].name:conversation?.partner?"给"+shorten(conversation.partner,18)+"的回复":
   firstPost?shorten(firstPost.title,26):story?shorten(story.title,26):
   response?"鲸评收到了"+response.peer+"的回复":f.received?"收到了"+f.received.partner+"的回复":f.departure?"出发去"+f.departure.sea:f.settled?"住进海湾":f.visit?"朋友来访":
   replies||chats?"在评论里接了话":posts?"我发了新帖":
@@ -121,6 +123,11 @@ export function journalSources(f:JournalFacts){
  for(const [kind,m] of [["回帖",f.conversation],["收到回复",f.received]] as const){
   if(m?.thread&&m.id)result.push({kind,thread:m.thread,replyId:m.id,peer:m.exchange?m.partner:undefined,
    at:m.created,title:m.title,text:shorten(m.body,72)})
+ }
+ for(const {current:m,name} of f.friends??[]){
+  if("thread" in m&&!result.some(r=>"replyId" in r&&r.replyId===m.replyId))
+   result.push({kind:m.mine?"回帖":"收到回复",thread:m.thread,replyId:m.replyId,peer:name,
+    at:m.at,title:m.title,text:shorten(m.body,72)})
  }
  for(const n of f.news||[])if(n.url){
   const turn=f.newsTurns?.find(t=>t.mine&&t.url===n.url&&t.at===n.created)
@@ -172,7 +179,13 @@ export function journalMaterial(f:JournalFacts,compact=false){
  }
  if(f.age===1)add(undefined,"入海第一天","入海")
  events.sort((a,b)=>(a.时间??"99").localeCompare(b.时间??"99"))
- return {日期:f.date,入海天数:f.age,当天记录:events}
+ const 再遇=(f.friends??[]).slice(0,compact?1:2).map(({name,current:m,past,response})=>{
+  const cut=(s:string)=>shorten(s,compact?44:110)
+  return {昵称:name,今天:{时间:clockOf(m.at),话题:cut(m.title),发言者:m.mine?"我":name,发言:cut(m.body),
+   此前的上文:cut(m.prior),上文作者:m.mine?name:"我",对方接着回复:response?cut(response.body):undefined},
+   旧事:{话题:cut(past.title),先说:past.mine?name:"我",内容:cut(past.prior),接话:past.mine?"我":name,回复:cut(past.body)}}
+ })
+ return {日期:f.date,入海天数:f.age,当天记录:events,再遇:再遇.length?再遇:undefined}
 }
 
 // Require a concrete reference in the actual prose, not a model's own
@@ -182,7 +195,14 @@ export function diaryLines(value:unknown,material:ReturnType<typeof journalMater
  const lines=value.split(/\n+/).map(s=>s.trim()).filter(Boolean)
  const text=lines.join("")
  const choices=material.当天记录.flatMap(e=>e.我选择的选项?[e.我选择的选项]:[])
- const evidence=[...material.当天记录.flatMap(e=>e.细节),...choices].join("\n")
+ const friends=material.再遇??[]
+ const evidence=[...material.当天记录.flatMap(e=>e.细节),...choices,...friends.flatMap(f=>[f.昵称,f.今天.话题,f.今天.发言,f.今天.对方接着回复])].join("\n")
+ for(const f of friends){
+  if(!text.includes(f.昵称)||f.今天.发言者!=="我"||f.今天.对方接着回复)continue
+  const after=text.split(f.昵称).slice(1)
+  if(after.some(s=>/^[，、\s]*(?:也|又|还|就|后来|接着|马上|居然|果然|已经|立刻|终于|竟然)*(?:回了我|回我|回复了我|回答我|答应|接了话|接话了)/.test(s))||
+    /(?:对方|他|她|它)(?:又|还|接着|马上|居然|竟然|就)*(?:回我|回了我|答应我|接话了)|聊了好久|有来有回|我们约好/.test(text))return
+ }
  if(/正方|反方/.test(text))return
  if(choices.length&&/投票|站队|我(?:还是|会|更)?选|今日话题/.test(text)&&!choices.some(choice=>text.includes(choice)))return
  const home=material.当天记录.find(e=>e.事件.startsWith("旅行回家"))
@@ -209,7 +229,7 @@ export function diaryLines(value:unknown,material:ReturnType<typeof journalMater
  if(!has("我发帖")&&/我.{0,5}发了.{0,5}帖/.test(text))return
  if(/主人.{0,4}(?:说|告诉我|问我)[：:“「]/.test(text))return
  for(const match of text.matchAll(/[「“]([^」”\n]{3,})[」”]/gu))if(!evidence.includes(match[1]))return
- const anchored=choices.some(choice=>text.includes(choice))||material.当天记录.some(e=>e.细节.some(detail=>{
+ const anchored=friends.some(f=>text.includes(f.昵称)&&Array.from(f.今天.发言).some((_,i)=>i>0&&text.includes(f.今天.发言.slice(i-1,i+1))))||choices.some(choice=>text.includes(choice))||material.当天记录.some(e=>e.细节.some(detail=>{
   for(const word of detail.match(/[\p{L}\p{N}]{2,}/gu)||[]){
    for(let i=0;i+2<=word.length;i++){
     const part=word.slice(i,i+2)
