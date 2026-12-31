@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>鲸语桌宠</title>
+    <link rel="stylesheet" href="pet.css" />
+  </head>
+  <body>
+    <canvas id="field" hidden></canvas>
+    <button id="buddy" aria-label="摸摸伙伴，右键打开菜单"><canvas width="400" height="368"></canvas></button>
+    <button id="dots" title="伙伴菜单" hidden>•••</button>
+    <section id="panel" hidden></section>
+    <nav id="bar" hidden></nav>
+    <div id="controls" hidden></div>
+    <script type="module" src="pet.mjs"></script>
+  </body>
+</html>

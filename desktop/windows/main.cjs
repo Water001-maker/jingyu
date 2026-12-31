@@ -1,0 +1,510 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS Electron main process. */
+const {
+  app,
+  BrowserWindow,
+  screen,
+  Tray,
+  Menu,
+  ipcMain,
+  nativeImage,
+  powerMonitor,
+  dialog,
+} = require("electron")
+const path = require("node:path")
+const fs = require("node:fs")
+const { execFile } = require("node:child_process")
+const { pathToFileURL } = require("node:url")
+const painter = require("./painter.cjs")
+const { character } = require("./generation.cjs")
+let selected = null,
+  painting
+const { Modes, modes } = require("./mode.cjs")
+const smoke = process.argv.includes("--smoke") && !app.isPackaged
+const verify = process.argv.includes("--verify-guest")
+const root = __dirname
+const home = pathToFileURL(path.join(root, "index.html")).href
+if (smoke || verify) app.setPath("userData", fs.mkdtempSync(path.join(app.getPath("temp"), "jingyu-test-")))
+app.setAppUserModelId("fun.deepocean.jingyu.pet")
+app.enableSandbox()
+let pet,
+  activity,
+  manualHide = false,
+  tray,
+  bay,
+  last,
+  area,
+  ignoring = true,
+  screenMode = "",
+  watching = false,
+  hidden = false,
+  locked = false,
+  dragging = false
+const send = (type, value) => {
+  if (pet && !pet.isDestroyed()) pet.webContents.send("update", type, value)
+}
+const trusted = (e) =>
+  pet &&
+  !pet.isDestroyed() &&
+  e.sender === pet.webContents &&
+  e.senderFrame === pet.webContents.mainFrame &&
+  e.senderFrame.url === home
+function display(d, dragPoint) {
+  area = d.workArea
+  send("area", { ...area, id: d.id, dragPoint })
+  last = null
+}
+function show() {
+  if (!pet || pet.isDestroyed() || activity?.blocked || manualHide) return
+  hidden = false
+  if (!smoke && !verify) pet.showInactive()
+  send("hidden", false)
+}
+function modeChanged(status) {
+  if (!pet || pet.isDestroyed() || tray.isDestroyed()) return
+  send("mode", status)
+  tray.setToolTip("鲸语桌宠 · " + status.label + (status.mode === "auto" ? " · " + status.category : ""))
+  if (status.blocked || manualHide) {
+    if (!hidden) {
+      hidden = true
+      dragging = false
+      hit(false)
+      send("suspend")
+      send("hidden", true)
+      pet.hide()
+    }
+  } else if (hidden) show()
+}
+async function addGame() {
+  const { filePaths } = await dialog.showOpenDialog({
+    title: "选择游戏本体，启动器无需添加",
+    properties: ["openFile"],
+    filters: [{ name: "游戏程序", extensions: ["exe"] }],
+  })
+  if (!filePaths.length) return
+  const name = path.parse(filePaths[0]).name.toLowerCase()
+  if (name && !activity.extra.includes(name)) activity.change(activity.mode, [...activity.extra, name])
+}
+function modeMenu() {
+  return [
+    ...Object.entries(modes).map(([value, label]) => ({
+      label,
+      type: "radio",
+      checked: activity.mode === value,
+      click: () => activity.change(value),
+    })),
+    { type: "separator" },
+    { label: "添加游戏程序…", click: addGame },
+    ...activity.extra.map((name) => ({
+      label: "移除 " + name.replaceAll("&", "&&") + ".exe",
+      click: () =>
+        activity.change(
+          activity.mode,
+          activity.extra.filter((n) => n !== name),
+        ),
+    })),
+  ]
+}
+function hit(enabled) {
+  if (!pet || pet.isDestroyed() || ignoring === !enabled) return
+  ignoring = !enabled
+  pet.setIgnoreMouseEvents(ignoring)
+}
+function menu(opts = {}) {
+  const run = (id) => () => {
+    if (id === "quit") return app.quit()
+    if (activity.blocked) return
+    if (hidden) {
+      manualHide = false
+      show()
+    }
+    send("action", id)
+  }
+  const item = (label, id) => ({ label, click: run(id) })
+  const sub = (label, entries) => ({
+    label,
+    submenu: Object.entries(entries).map(([id, name]) => item(name, id)),
+  })
+  const sep = { type: "separator" }
+  const modeItem = { label: "显示模式 · " + modes[activity.mode], submenu: modeMenu() }
+  if (activity.blocked)
+    return Menu.buildFromTemplate([
+      {
+        label: activity.mode === "game" ? "游戏模式 · 已隐藏" : "自动识别 · " + activity.status().category,
+        enabled: false,
+      },
+      ...modeMenu(),
+      sep,
+      item("退出鲸语桌宠", "quit"),
+    ])
+  const entries = [
+    ...(hidden ? [item("显示伙伴", "show")] : []),
+    modeItem,
+    sep,
+    ...(opts.playing
+      ? [item("结束游戏", "end")]
+      : [
+          item("看看近况", "status"),
+          item("聊一聊", "chat"),
+          item("化形与游戏", "deck"),
+          sub("日常动作", opts.acts || {}),
+          item("归航来信", "letter"),
+        ]),
+    sub("快速开始", opts.games || {}),
+    sep,
+    item("我的海湾", "bay"),
+    item("立即同步", "sync"),
+    item("主动搭话设置", "talk"),
+    ...(screenMode ? [item("看一眼桌面", "look")] : []),
+    item(opts.pin ? "恢复自由游动" : "固定在这里", "pin"),
+    item(opts.quiet ? "恢复提醒" : "免打扰", "quiet"),
+    sep,
+    ...(!hidden ? [item("暂时隐藏", "hide")] : []),
+    item("退出鲸语桌宠", "quit"),
+  ]
+  return Menu.buildFromTemplate(entries.filter((i) => !i.submenu || i.submenu.length))
+}
+let options = {}
+function trayMenu() {
+  const m = menu(options)
+  send("native", true)
+  m.once("menu-will-close", () => send("native", false))
+  tray.popUpContextMenu(m)
+}
+function inspect(p) {
+  if (!screenMode || hidden || locked || watching || smoke) return "skip"
+  watching = true
+  const point = screen.dipToScreenPoint({ x: area.x + Math.round(p.x), y: area.y + Math.round(p.y) })
+  return new Promise((resolve) =>
+    execFile(
+      path.join(root, "assets/scene.exe"),
+      [screenMode, String(process.pid), String(point.x), String(point.y)],
+      { windowsHide: true, timeout: 15000, maxBuffer: 256 },
+      (err, out) => {
+        watching = false
+        resolve(err ? "capture" : out.trim())
+      },
+    ),
+  )
+}
+const consentFile = () => path.join(app.getPath("userData"), "screen-mode")
+function setMode(mode) {
+  if (!["", "front", "whole"].includes(mode)) return
+  fs.writeFileSync(consentFile(), mode)
+  screenMode = mode
+}
+async function confirm(type, model) {
+  if (smoke) return false
+  const ai = type === "auto",
+    whole = type === "whole"
+  const message = ai
+    ? "允许 " + model + " 主动搭话？"
+    : whole
+      ? "允许识别伙伴所在的整个屏幕？"
+      : "允许识别前台窗口的可见区域？"
+  const detail = ai
+    ? "会发送名片、鱼设、时段和最近两句伙伴台词，使用当前模型及额度，没有每日次数上限。启用屏幕搭话后还会发送固定场景标签。"
+    : "定时使用 Windows 本机截图与文字识别。截图、窗口标题和原文不保存、不上传。开启 AI 主动搭话后会向模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
+  const { response } = await dialog.showMessageBox(pet, {
+    type: "question",
+    message,
+    detail,
+    buttons: ["取消", "允许并开启"],
+    cancelId: 0,
+    defaultId: 0,
+  })
+  return response === 1
+}
+async function paint(data) {
+  const id = data?.id ?? null
+  if (painting || id !== selected) return { error: "请等待当前任务完成，或重新选择伙伴。" }
+  const job = (painting = new AbortController())
+  try {
+    if (data.import) {
+      const result = await dialog.showOpenDialog({
+        title: "导入 4 × 4 透明动作图",
+        properties: ["openFile"],
+        filters: [{ name: "PNG", extensions: ["png"] }],
+      })
+      if (result.canceled || job.signal.aborted) return { error: "已取消导入。" }
+      return { src: painter.png(result.filePaths[0]), signature: "import" }
+    }
+    const { signature, profile } = id
+      ? await bay.brief(id)
+      : { signature: "guest", profile: character({ name: "访客" }, data.persona, "balanced") }
+    const outfit = typeof data.outfit === "string" ? data.outfit.trim().slice(0, 120) : ""
+    const reference = outfit ? painter.referenceImage(data.reference) : null
+    if (!id && !profile.persona && !outfit) return { error: "请写一句人物设定。" }
+    if (data.expected && data.expected !== signature) return { error: "鱼设已更新，请重新同步。" }
+    if (job.signal.aborted || selected !== id) return { error: "伙伴已切换。" }
+    const src = smoke
+      ? require("./test/smoke.cjs").draw(profile, outfit, reference)
+      : await painter.draw(profile, job.signal, outfit, reference)
+    if (job.signal.aborted || selected !== id) return { error: "已取消绘制。" }
+    return { src, signature }
+  } catch (e) {
+    return {
+      error: job.signal.aborted
+        ? "已取消绘制。"
+        : /^(Codex|请|已|无法读取|没有|绘制)/.test(e.message)
+          ? e.message
+          : "未完成绘制，请检查网络和 Codex 登录。",
+    }
+  } finally {
+    if (painting === job) painting = null
+  }
+}
+ipcMain.handle("ask", async (e, name, data) => {
+  if (!trusted(e)) return
+  switch (name) {
+    case "paint":
+      return paint(data)
+    case "talk":
+      return bay.talk(data)
+    case "auto":
+      return confirm("auto", data)
+    case "inspect":
+      return inspect(data)
+    case "screen":
+      if (data === "" || (data === "front" && screenMode === "whole") || (await confirm(data))) setMode(data)
+      return screenMode
+    case "init":
+      return {
+        screenMode,
+        reader: app.accessibilitySupportEnabled,
+        smoke,
+        area,
+        mode: activity.status(),
+        courierRun: process.argv.includes("--courier-run") && !verify,
+      }
+  }
+})
+ipcMain.on("command", (e, name, data) => {
+  if (!trusted(e)) return
+  switch (name) {
+    case "hit":
+      hit(!hidden && data)
+      break
+    case "drag":
+      dragging = !hidden && !!data
+      break
+    case "mode":
+      if (!smoke && !verify) activity.change(data)
+      break
+    case "addGame":
+      if (!smoke && !verify) addGame()
+      break
+    case "cancelPaint":
+      painting?.abort()
+      break
+    case "design":
+      bay.requestDesign(data)
+      break
+    case "sync":
+      bay.sync(data)
+      break
+    case "bay":
+      bay.open()
+      break
+    case "quit":
+      app.quit()
+      break
+    case "viewport":
+      if (area.x === data.originX && area.y === data.originY) {
+        const { x, y, width, height } = data.bounds
+        const prior = pet.getBounds()
+        if (prior.width === width && prior.height === height) pet.setPosition(area.x + x, area.y + y)
+        else pet.setBounds({ x: area.x + x, y: area.y + y, width, height })
+      }
+      break
+    case "focus":
+      if (pet.isFocusable() !== data) pet.setFocusable(data)
+      if (data && !smoke && !hidden) pet.focus()
+      break
+    case "hide":
+      manualHide = true
+      modeChanged(activity.status())
+      break
+    case "menu":
+      options = data
+      break
+    case "native":
+      trayMenu()
+      break
+    case "monitor": {
+      const d = screen.getAllDisplays().find((d) => d.id === data)
+      if (d) display(d)
+      break
+    }
+  }
+})
+async function start() {
+  const test = smoke ? require("./test/smoke.cjs") : null
+  const origin = smoke ? await test.fixture() : "https://101.37.15.189"
+  if (!smoke && fs.existsSync(consentFile())) {
+    const mode = fs.readFileSync(consentFile(), "utf8")
+    if (["front", "whole"].includes(mode)) screenMode = mode
+  }
+  const icon = nativeImage
+    .createFromPath(path.join(root, "assets/blue.png"))
+    .resize({ width: 32, height: 32 })
+  tray = new Tray(icon)
+  tray.setToolTip("鲸语桌宠 · 右键打开菜单")
+  tray.on("right-click", trayMenu)
+  tray.on("click", () => {
+    if (activity.blocked) trayMenu()
+    else if (hidden) {
+      manualHide = false
+      show()
+    } else send("action", "menu")
+  })
+  area = screen.getPrimaryDisplay().workArea
+  pet = new BrowserWindow({
+    x: area.x + area.width - 258,
+    y: area.y + area.height - 196,
+    width: 212,
+    height: 196,
+    focusable: false,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    icon,
+    title: "鲸语桌宠",
+    webPreferences: {
+      preload: path.join(root, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: !smoke,
+      devTools: !app.isPackaged,
+    },
+  })
+  pet.removeMenu()
+  activity = new Modes(path.join(app.getPath("userData"), "display-mode.json"), modeChanged)
+  const timers = []
+  const stopTimers = () => {
+    hidden = true
+    for (const timer of timers.splice(0)) clearInterval(timer)
+  }
+  app.on("before-quit", () => {
+    stopTimers()
+    painting?.abort()
+    bay?.stop()
+    activity.stop()
+  })
+  if (smoke || verify) activity.blocked = false
+  pet.setIgnoreMouseEvents(true)
+  pet.webContents.on("will-navigate", (e) => e.preventDefault())
+  pet.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+  pet.on("blur", () => {
+    if (!pet.isDestroyed() && pet.isFocusable()) send("blur")
+  })
+  pet.once("closed", () => {
+    stopTimers()
+    app.quit()
+  })
+  pet.webContents.on("render-process-gone", () => app.quit())
+  let guest = false
+  bay = require("./bay.cjs")(
+    origin,
+    (type, value) => {
+      if (type === "snapshot") {
+        const id = value.pet?.id ?? null
+        if (id !== selected) painting?.abort()
+        selected = id
+        if (!id) guest = true
+      }
+      send(type, value)
+    },
+    smoke || verify,
+  )
+  await pet.loadURL(home)
+  const layout = () => display(screen.getDisplayMatching(area))
+  for (const event of ["display-added", "display-removed", "display-metrics-changed"])
+    screen.on(event, layout)
+  const update = () =>
+    send("idle", {
+      seconds: powerMonitor.getSystemIdleTime(),
+      reader: app.accessibilitySupportEnabled,
+      displays: screen.getAllDisplays().map((d) => ({ id: d.id, name: d.label || String(d.id) })),
+    })
+  update()
+  layout()
+  if (smoke) {
+    await test.run(pet, bay, activity)
+    return
+  }
+  if (verify) {
+    setTimeout(() => app.exit(4), 30000)
+    await bay.sync()
+    for (let i = 0; i < 60; i++) {
+      const ready = await pet.webContents.executeJavaScript('document.body.innerText.includes("登录海湾")')
+      if (ready) break
+      if (i === 59) throw Error("The guest prompt did not render")
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    console.log("Guest snapshot:", guest)
+    app.exit(guest ? 0 : 3)
+    return
+  }
+  hidden = true
+  send("hidden", true)
+  activity.start()
+  for (const event of ["suspend", "lock-screen"])
+    powerMonitor.on(event, () => {
+      locked = true
+      send("suspend")
+    })
+  for (const event of ["resume", "unlock-screen"])
+    powerMonitor.on(event, () => {
+      locked = false
+      bay.sync()
+    })
+  timers.push(
+    setInterval(() => {
+      if (hidden || locked || pet.isDestroyed()) return
+      const p = screen.getCursorScreenPoint(),
+        x = p.x - area.x,
+        y = p.y - area.y
+      if (!last || last.x !== x || last.y !== y) {
+        last = { x, y }
+        send("pointer", last)
+        if (x < 0 || x >= area.width || y < 0 || y >= area.height) {
+          if (!dragging) hit(false)
+          else {
+            const d = screen.getDisplayNearestPoint(p)
+            if (d.id !== screen.getDisplayMatching(area).id)
+              display(d, { x: p.x - d.workArea.x, y: p.y - d.workArea.y })
+          }
+        }
+      }
+    }, 25),
+  )
+  timers.push(
+    setInterval(update, 1500),
+    setInterval(() => bay.sync(), 60000),
+  )
+  bay.sync()
+}
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on("second-instance", () => {
+    if (pet && activity && !activity.blocked) {
+      manualHide = false
+      show()
+      send("action", "status")
+    }
+  })
+  app
+    .whenReady()
+    .then(start)
+    .catch((err) => {
+      console.error(err)
+      app.exit(1)
+    })
+}
