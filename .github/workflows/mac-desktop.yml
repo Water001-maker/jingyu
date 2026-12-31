@@ -8,12 +8,13 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: 6a7991483328acef19128913af53973cde0f344e
       - uses: actions/setup-node@v4
         with:
           node-version: 22
