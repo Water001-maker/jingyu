@@ -33,3 +33,8 @@ const dir = join(root, "assets")
 mkdirSync(dir, { recursive: true })
 copyFileSync(join(root, "../../public/blue-spout.png"), join(dir, "blue.png"))
 writeFileSync(join(dir, "art.mjs"), "export default " + JSON.stringify(data) + "\n")
+for (const name of ["buddy5.svg", "buddy6.svg"]) {
+  copyFileSync(join(root, "../../public", name), join(dir, name))
+}
+const stories = JSON.parse(readFileSync(join(root, "../school.json"), "utf8"))
+writeFileSync(join(dir, "school.mjs"), "export default " + JSON.stringify(stories) + "\n")

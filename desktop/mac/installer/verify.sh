@@ -21,3 +21,6 @@ if [[ -n "${2:-}" ]]; then
 fi
 for arch in arm64 x86_64; do xcrun lipo "$bin" -verify_arch "$arch"; done
 codesign --verify --all-architectures --deep --strict "$app"
+if [[ -n "${3:-}" ]]; then
+    test "$(plutil -extract JingyuRevision raw -o - "$app/Contents/Info.plist")" = "$3"
+fi

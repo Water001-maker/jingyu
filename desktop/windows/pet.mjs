@@ -7,6 +7,8 @@ import { games, clamp, ease, random, runSpeed } from "./games.mjs"
 import { actionPool, actionTiming, forms, acts, available, choose, preference } from "./behavior.mjs"
 import { panelHTML, previews } from "./panels.mjs"
 import { Conversation } from "./conversation.mjs"
+import stories from "./assets/school.mjs"
+import { School } from "./school.mjs"
 import { Stage } from "./stage.mjs"
 import { viewport } from "./viewport.mjs"
 
@@ -47,7 +49,7 @@ function layoutWindow() {
           height: Math.max(extent.y + extent.height, rect.y + rect.height) - Math.min(extent.y, rect.y),
         }
       : extent || rect
-  const bounds = viewport(area, s, content, s.playing && !extent)
+  const bounds = school.bounds(viewport(area, s, content, s.playing && !extent))
   if (Object.keys(bounds).every((k) => bounds[k] === view[k])) return
   view = bounds
   document.body.style.left = -view.x + "px"
@@ -109,6 +111,9 @@ const s = {
     return !!stage.game
   },
   get free() {
+    return this.unoccupied && !this.asleep
+  },
+  get unoccupied() {
     return (
       !this.hidden &&
       !this.native &&
@@ -116,7 +121,6 @@ const s = {
       !this.drag &&
       !this.playing &&
       !this.quiet &&
-      !this.asleep &&
       !this.reader &&
       !this.busy
     )
@@ -162,6 +166,7 @@ const s = {
     this.hit()
   },
   show(key, focus = true) {
+    school.end()
     if (this.opened === "chat" && key !== "chat") chat.draft = panel.querySelector("input").value
     if (key !== "bubble") chat.interrupt()
     if (!this.playing) this.stop()
@@ -335,6 +340,7 @@ const s = {
     const hit = !!(
       this.drag ||
       stage.dragging ||
+      (!this.playing && (school.drag || school.members.some((m) => inside(m.el, p)))) ||
       (interactive && inside(buddy, p)) ||
       inside(dots, p) ||
       inside(panel, p) ||
@@ -352,6 +358,7 @@ const s = {
 }
 const stage = new Stage(s),
   chat = (s.chat = new Conversation(s))
+const school = (s.school = new School(s, pointerPosition, stories))
 const atelier = (s.atelier = new Atelier(s, () => {
   refreshIdentity()
   if (["atelier", "deck", "closet"].includes(s.opened)) s.show(s.opened, false)
@@ -382,6 +389,7 @@ function snapshot({ pet, ack }) {
     s.nextAct = now() + 6000
   }
   s.pet = pet
+  school.sync()
   refreshIdentity()
   s.connecting = false
   s.offline = false
@@ -414,7 +422,8 @@ function lap() {
   s.nextAct = s.nextRoam + 4500
 }
 function startCourier() {
-  if (!settings.courierRun || s.connecting || atelier.state.loading || s.hidden || s.mode.blocked) return false
+  if (!settings.courierRun || s.connecting || atelier.state.loading || s.hidden || s.mode.blocked)
+    return false
   settings.courierRun = false
   s.style = { form: "sailor" }
   localStorage.setItem("form." + (s.pet?.id || "guest"), JSON.stringify(s.style))
@@ -429,6 +438,7 @@ function checkReturn() {
 }
 async function action(id) {
   if (!id || s.busy) return
+  if (id === "school" || id.startsWith("school.")) return school.action(id)
   if (id === "close") {
     s.close()
     return
@@ -615,6 +625,7 @@ function activity() {
   if (s.until && time > s.until) s.close()
   if (s.hidden) return
   if (startCourier() || s.trip?.kind === "lap") return
+  if (school.speaking || school.drag) return
   checkReturn()
   chat.tick(time, s.idle, s.canSpeak())
   if (!s.free || s.connecting || s.trip || s.clip || chat.busy || chat.sending) return
@@ -755,6 +766,7 @@ function frame(ms) {
     move(dt)
   }
   if (s.clip && (time - s.clip.start > s.clip.duration || s.reduced || s.asleep)) s.clip = null
+  school.frame(time)
   const act = s.clip?.act || "",
     progress = s.clip ? (time - s.clip.start) / s.clip.duration : 0
   const vx = s.x - oldX,
@@ -782,7 +794,7 @@ function frame(ms) {
   }
   let dx = 0,
     dy = 0
-  if (!still && !s.drag && !s.playing && !s.quiet) {
+  if (!still && !s.drag && !s.playing && !s.quiet && !school.speaking) {
     if (act === "star") {
       dx = -Math.cos(progress * Math.PI)
       dy = -1
@@ -1029,12 +1041,15 @@ on((type, value) => {
       break
     }
     case "blur":
+      school.end()
       if (!s.busy && !s.native) {
         s.close()
         chat.interrupt()
       }
       break
     case "suspend":
+      school.end()
+      school.drag = null
       s.drag = null
       command("drag", false)
       s.close()

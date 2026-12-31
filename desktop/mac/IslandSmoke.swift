@@ -218,6 +218,7 @@
         try? await Task.sleep(for: .milliseconds(100))
         precondition(state.portrait(.whale) === original)
         if f == .cat { capture(deck, "island") }
+        if f == .whale { capture(deck, "pixel-deck") }
         capture(panel, "form-" + f.rawValue)
       }
       let sheet = NSImage(size: CGSize(width: 640, height: 152))

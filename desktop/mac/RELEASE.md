@@ -1,6 +1,6 @@
 # 在 Mac 上给现有预览版补包
 
-本次把 **Mac 0.11.1（通用 DMG 和 Apple 芯片 ZIP，macOS 13+）** 上传到 [desktop-preview-1](https://github.com/Water001-maker/jingyu/releases/tag/desktop-preview-1)。整个构建在自己的 Mac 上完成，不占 GitHub Actions 额度。保留现有 Windows 包、离线文档和校验文件。
+本次把 **Mac 0.12.0（通用 DMG 和 Apple 芯片 ZIP，macOS 13+）** 上传到 [desktop-preview-1](https://github.com/Water001-maker/jingyu/releases/tag/desktop-preview-1)。整个构建在自己的 Mac 上完成，不占 GitHub Actions 额度。保留现有 Windows 包、离线文档和校验文件。
 
 ## 第一次准备
 
@@ -32,7 +32,7 @@ git pull --ff-only origin main &&
 node desktop/mac/release.mjs --upload
 ```
 
-脚本会检查仓库写权限、发布页和 GitHub main 最新提交。请先提交 Mac 源码改动并同步到 main。打包从当前提交提取文件，输出构建提交号，在临时目录安装 sharp，无需安装网站依赖。旧版下载标签仅用于定位发布页。
+脚本会检查仓库写权限、发布页和 GitHub main 最新提交。请先提交 Mac 源码改动并同步到 main。打包从当前提交提取文件，将提交号写入应用的 `JingyuRevision`，在临时目录安装 sharp，无需安装网站依赖。旧版下载标签仅用于定位发布页。
 
 上传前会挂载通用 DMG、解压 ZIP，核对版本、架构和签名。两种格式和各自的校验文件全部通过 GitHub 摘要核对后，才会更新原发布页的下载链接和源码出处。不会移动旧标签或覆盖旧附件。
 
@@ -46,16 +46,16 @@ node desktop/mac/release.mjs --upload
 
 打开[发布页](https://github.com/Water001-maker/jingyu/releases/tag/desktop-preview-1)，展开 Assets。保留旧附件，确认下面两个包和对应的校验文件都已上传。相同文件也在本机 `outputs/desktop-preview-1/`。
 
-- `Jingyu-macOS-universal-0.11.1.dmg` 及同名 `.sha256`
-- `Jingyu-macOS-arm64-0.11.1.zip`
-- `Jingyu-macOS-arm64-0.11.1.zip.sha256`
+- `Jingyu-macOS-universal-0.12.0.dmg` 及同名 `.sha256`
+- `Jingyu-macOS-arm64-0.12.0.zip`
+- `Jingyu-macOS-arm64-0.12.0.zip.sha256`
 
 如需复查下载到 Mac 的包，在一个空目录运行以下命令。确认控制台显示 `OK`，再打开解压出的桌宠，检查菜单栏海浪、拖动和「快速开始 → 沙滩接球」，退出游戏后看伙伴是否回到原位。
 
 ```bash
-gh release download desktop-preview-1 -R Water001-maker/jingyu -p 'Jingyu-macOS-arm64-0.11.1.zip*'
-shasum -a 256 -c Jingyu-macOS-arm64-0.11.1.zip.sha256 &&
-ditto -x -k Jingyu-macOS-arm64-0.11.1.zip unpacked &&
+gh release download desktop-preview-1 -R Water001-maker/jingyu -p 'Jingyu-macOS-arm64-0.12.0.zip*'
+shasum -a 256 -c Jingyu-macOS-arm64-0.12.0.zip.sha256 &&
+ditto -x -k Jingyu-macOS-arm64-0.12.0.zip unpacked &&
 codesign --verify --deep --strict "unpacked/鲸语桌宠.app"
 ```
 

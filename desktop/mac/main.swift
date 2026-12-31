@@ -25,6 +25,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     let site = URL(string: "https://101.37.15.189")!
   #endif
   let state = Companion()
+  let school = School()
   let talk = ScreenTalk()
   let chat = PetChat()
   let chatPanel = BubblePanel(
@@ -42,6 +43,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
     hideDeck()
     stopSwim(restore: true)
     endBall()
+    arrangeSchool()
   }
   let arcadeBar = PetPanel(
     contentRect: NSRect(x: 0, y: 0, width: 524, height: 44),
@@ -286,6 +288,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       addCommand(menu, state.arcade ? "结束游戏" : "收起沙滩球", "stop.circle", #selector(closeBall))
     } else {
       addPastimeMenu(menu)
+      let group = NSMenu()
+      populateSchool(group)
+      menu.addItem(withTitle: "鲸鱼小队", action: nil, keyEquivalent: "").submenu = group
       addCommand(menu, "归航来信", "envelope.open", #selector(showLetter))
       addCommand(menu, "和我聊聊…", "bubble.left", #selector(openChat))
       if talk.enabled && panel.isVisible {
@@ -326,6 +331,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       stopSwim(restore: true)
       self.closeChat()
       panel.orderOut(nil)
+      schoolTick()
     } else {
       panel.orderFrontRegardless()
       sync()
@@ -347,6 +353,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
   @objc func mute() {
     endBall()
     state.quiet.toggle()
+    schoolTick()
   }
   @objc func openBay() {
     closeChat()
@@ -412,6 +419,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
           self.talk.next = self.talk.conversation.next
         }
         self.state.receive(response.pet)
+        self.syncSchool()
         self.refreshChat()
         if acknowledging != nil && response.pet?.returned == nil { self.state.expanded = false }
       } else {
@@ -450,6 +458,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
       forgetDesktop()
       chat.disconnect()
       state.clear()
+      syncSchool()
     }
     decisionHandler(.allow)
   }

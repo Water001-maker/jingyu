@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url"
 
 const repo = "Water001-maker/jingyu"
 const tag = "desktop-preview-1"
-const version = "0.11.1"
+const version = "0.12.0"
+const inputs = ["desktop/mac", "desktop/school.json", "public/blue-spout.png", "public/buddy5.svg", "public/buddy6.svg"]
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const out = join(root, "outputs", tag)
 const zip = join(out, "Jingyu-macOS-arm64-" + version + ".zip")
@@ -37,14 +38,14 @@ function matches(r, file) {
 
 function build(temp, revision) {
   const archive = join(temp, "source.tar")
-  run("git", ["archive", "--format=tar", "-o", archive, revision, "desktop/mac", "public/blue-spout.png"])
+  run("git", ["archive", "--format=tar", "-o", archive, revision, ...inputs])
   run("tar", ["-xf", archive, "-C", temp])
   // Keep npm and the build outputs isolated from the developer's working tree.
   writeFileSync(join(temp, "package.json"), '{"private":true}')
   run("npm", ["install", "--include=optional", "--no-audit", "--no-fund", "sharp@0.35.4"], { cwd: temp })
   const identity = process.env.JINGYU_SIGN_IDENTITY ||
     read("git", "config", "--local", "--default", "-", "--get", "jingyu.macSigningIdentity") || "-"
-  const options = { cwd: temp, env: { ...process.env, JINGYU_SIGN_IDENTITY: identity } }
+  const options = { cwd: temp, env: { ...process.env, JINGYU_SIGN_IDENTITY: identity, JINGYU_ARCHIVE_REVISION: revision } }
   run("bash", ["desktop/mac/build.sh", "--dmg"], options)
   run("bash", ["desktop/mac/build.sh"], options)
   mkdirSync(out, { recursive: true })
@@ -52,7 +53,7 @@ function build(temp, revision) {
   copyFileSync(join(temp, "outputs", "鲸语桌宠-" + version + "-macOS-universal.dmg"), dmg)
 }
 
-function verify(file, temp) {
+function verify(file, temp, revision) {
   const dest = join(temp, "unpacked")
   run("ditto", ["-x", "-k", file, dest])
   const app = join(dest, "鲸语桌宠.app")
@@ -60,14 +61,14 @@ function verify(file, temp) {
   const exe = join(app, "Contents/MacOS/Jingyu")
   run("plutil", ["-lint", plist])
   for (const [key, value] of Object.entries({
-    CFBundleIdentifier: "fun.deepocean.jingyu.pet", CFBundleShortVersionString: version, CFBundleVersion: "20",
+    CFBundleIdentifier: "fun.deepocean.jingyu.pet", CFBundleShortVersionString: version, CFBundleVersion: "21", JingyuRevision: revision,
   })) {
     check(read("plutil", "-extract", key, "raw", "-o", "-", plist) === value, "应用标识或版本不符，停止上传。")
   }
   accessSync(exe, constants.X_OK)
   run("xcrun", ["lipo", exe, "-verify_arch", "arm64"])
   run("codesign", ["--verify", "--deep", "--strict", app])
-  for (const name of ["Whale.icns", "Courier.png", "Letter.png", "blue-spout.png"])
+  for (const name of ["Whale.icns", "Courier.png", "Letter.png", "blue-spout.png", "school.json", "buddy5.png", "buddy6.png"])
     check(readFileSync(join(app, "Contents/Resources", name)).length, "缺少资源 " + name)
 }
 
@@ -85,7 +86,7 @@ function publish(revision) {
   if (r.body.includes("Jingyu-macOS-universal-0.11.0.dmg")) {
     const source = "[" + revision.slice(0, 7) + "](https://github.com/" + repo + "/commit/" + revision + ")"
     const body = r.body.replaceAll("0.11.0", version)
-      .replace("### Mac 第一次打开", "### Mac 第一次打开\n\n本版恢复海湾原头像，旧小人自动切换为小信使。Mac 构建源码 " + source + "。")
+      .replace("### Mac 第一次打开", "### Mac 第一次打开\n\n本版支持鲸鱼小队，恢复海湾原头像，旧小人自动切换为小信使。Mac 构建源码 " + source + "。")
     run("gh", ["release", "edit", ...releaseArgs, "--notes-file", "-", "--title", r.name.replace("0.11.0", version)],
       { input: body, stdio: ["pipe", "inherit", "inherit"] })
   }
@@ -100,7 +101,6 @@ function main() {
   check(!extra.length && ["--check", "--build", "--upload"].includes(mode),
     "用法  node desktop/mac/release.mjs [--check | --build | --upload]")
   const revision = read("git", "rev-parse", "--verify", "HEAD")
-  const inputs = ["desktop/mac", "public/blue-spout.png"]
   check(!read("git", "status", "--porcelain", "--", ...inputs), "Mac 源码尚有未提交的修改，请先提交。")
   console.log("Mac", version, "构建提交", revision)
   let resume = false
@@ -121,8 +121,8 @@ function main() {
   const temp = mkdtempSync(join(tmpdir(), "jingyu-mac-"))
   try {
     if (!resume) build(temp, revision)
-    verify(zip, temp)
-    run("bash", ["desktop/mac/installer/verify.sh", dmg, version])
+    verify(zip, temp, revision)
+    run("bash", ["desktop/mac/installer/verify.sh", dmg, version, revision])
     for (const file of [zip, dmg])
       writeFileSync(file + ".sha256", digest(file) + "  " + basename(file) + "\n")
     if (!resume) writeFileSync(join(out, "mac-source.txt"), revision)

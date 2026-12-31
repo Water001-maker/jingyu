@@ -47,6 +47,17 @@ exports.fixture = async () => {
   server = createServer(async (req, res) => {
     const file = req.url.split("?")[0]
     if (file === "/api/sea") {
+      if (req.method === "GET") {
+        res.setHeader("content-type", "application/json")
+        return res.end(JSON.stringify({
+          whales: [
+            { id, name: "小浪花", mine: 1 },
+            { id: "friend", name: "星砂", mine: true, bio: "private" },
+            { id: "other", name: "其他人的鲸鱼", mine: 0 },
+          ],
+          messages: [{ body: "not for the renderer" }],
+        }))
+      }
       assert.equal(req.headers["x-jingyu"], "1")
       let body = ""
       for await (const chunk of req) body += chunk
@@ -75,6 +86,10 @@ exports.fixture = async () => {
         return send({ text: query.question ? "好呀！" : "陪我看海吗？" })
       }
       assert.equal(query.action, "companion")
+      if (query.whale === "friend") {
+        assert.deepEqual(query, { action: "companion", whale: "friend" })
+        return send({ pet: { id: "friend", name: "星砂", face: 2, status: "在家休息", temperament: "calm" } })
+      }
       if (query.viewed !== undefined) {
         assert.equal(query.whale, "one")
         assert.equal(query.viewed, 12345)
@@ -173,6 +188,20 @@ exports.run = async (pet, bay, activity) => {
     await until(() => read("!s.pet.returned"))
     assert(seen)
     console.log("PASS site bridge, avatar, letter, shared acknowledgement")
+    await act("school")
+    assert.deepEqual(await read("s.school.list"), [{ id: "friend", name: "星砂" }])
+    await act("school.add.0")
+    await act("school")
+    await act("school.add.1")
+    await until(() => read("s.school.members.length===2"))
+    await read("s.reader=false,s.school.next=0,s.school.frame(Date.now())")
+    assert(await read("s.school.speaking && s.school.lines.length===3"))
+    await read("s.school.at=1,s.school.frame(Date.now())")
+    assert.equal(await read("s.school.bubble.querySelector('strong').textContent"), "桃桃")
+    await act("school.clear")
+    assert(await read("!s.school.members.length && !s.school.speaking"))
+    assert.equal(turns, 0)
+    console.log("PASS owned roster, three pets, local turn-taking and cleanup")
     // Exercise the actual input handlers, including focus loss and pointer capture.
     await read("s.close(),pointer({x:s.x,y:s.y})")
     const point = () => read("({x:Math.round(s.x-s.view.x),y:Math.round(s.y-s.view.y)})")

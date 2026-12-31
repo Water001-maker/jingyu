@@ -50,7 +50,7 @@ extension App {
       && !NSWorkspace.shared.isVoiceOverEnabled
   }
   func activityTick() {
-    guard panel.isVisible, swim == nil, returnTask == nil, state.clip == nil else { return }
+    guard !school.speaking, panel.isVisible, swim == nil, returnTask == nil, state.clip == nil else { return }
     let now = Date()
     considerTalking(now: now)
     guard talk.job == nil && state.remark == nil else { return }

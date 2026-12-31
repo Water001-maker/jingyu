@@ -40,6 +40,7 @@ final class Companion: ObservableObject {
       }
     }
   }
+  @Published var schoolLine: String?
   @Published var line = ""
   @Published var moving = false { didSet { if moving { clip = nil } } }
   @Published var saving = false
@@ -300,6 +301,19 @@ final class Companion: ObservableObject {
     }
   }
 
+  func schoolNotice(_ message: String) {
+    guard !expanded && !moving else { return }
+    dismissal?.cancel()
+    line = message
+    expanded = true
+    dismissal = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(6)) } catch { return }
+      guard let self, self.line == message else { return }
+      self.line = ""
+      self.expanded = false
+    }
+  }
+
   func acknowledge() {
     guard let r = resident, r.returned != nil, !offline, !saving else { return }
     saving = true
@@ -398,7 +412,9 @@ struct FloatingWhale: View {
   var body: some View {
     VStack(spacing: 4) {
       Spacer(minLength: 0)
-      if !state.playing && state.expanded {
+      if let line = state.schoolLine, !state.playing && !state.expanded {
+        SchoolBubble(name: state.resident?.name ?? "鲸语", text: line)
+      } else if !state.playing && state.expanded {
         if state.ai {
           Button(action: state.chat) {
             Text(verbatim: state.body).font(.system(size: 14, weight: .medium)).lineSpacing(2)

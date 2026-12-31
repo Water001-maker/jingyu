@@ -22,9 +22,23 @@ trap 'rm -rf "$dir"' EXIT
 app="$dir/鲸语桌宠.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$dir/Whale.iconset" outputs
 cp desktop/mac/Info.plist "$app/Contents/"
-cp desktop/mac/Art/*.png public/blue-spout.png "$app/Contents/Resources/"
-node --input-type=module - "$dir/Whale.iconset" <<'JS'
+if [[ -n "${JINGYU_ARCHIVE_REVISION:-}" ]]; then
+    plutil -insert JingyuRevision -string "$JINGYU_ARCHIVE_REVISION" "$app/Contents/Info.plist"
+elif git rev-parse --verify HEAD >/dev/null 2>&1; then
+    revision=$(git rev-parse HEAD)
+    if [[ -n "$(git status --porcelain -- desktop/mac desktop/school.json public)" ]]; then
+        revision="$revision-dirty"
+    fi
+    plutil -insert JingyuRevision -string "$revision" "$app/Contents/Info.plist"
+    echo "鲸语桌宠源码 $revision"
+fi
+cp desktop/school.json desktop/mac/Art/*.png public/blue-spout.png "$app/Contents/Resources/"
+node --input-type=module - "$dir/Whale.iconset" "$app/Contents/Resources" <<'JS'
 import sharp from "sharp"
+for (const id of [5, 6]) {
+  await sharp("public/buddy"+id+".svg").resize(228,184,{kernel:"nearest"})
+    .png().toFile(process.argv[3]+"/buddy"+id+".png")
+}
 for(const n of [16,32,128,256,512])for(const scale of [1,2]){
   const size=n*scale
   await sharp("public/blue-spout.png").resize(size,size,{kernel:"nearest",fit:"contain",background:"#00000000"})

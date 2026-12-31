@@ -5,6 +5,7 @@ import { games } from "./games.mjs"
 import { portrait, icon } from "./art.mjs"
 
 const paths = {
+  school: "M3 4h13v9H9l-4 3v-3H3zM19 9h2v10h-2v2l-4-2H9v-3",
   mode: "M4 4h16v12H4zM8 20h8M12 16v4M8 10h4M10 8v4M15 11h.1M17 9h.1",
   pin: "M8 3h8l-1 8 4 4H5l4-4-1-8M12 15v7",
   quiet: "M6 10a6 6 0 1 1 12 0l2 7H4l2-7M10 20q2 3 4 0",
@@ -65,7 +66,40 @@ export function panelHTML(key, s) {
       ]
         .map(([k, n]) => button(k, svg(k) + n))
         .join("")}</div>
-      ${entry("bay", pet ? "我的海湾" : "邮箱登录 · 我的海湾")}${entry("games", "快速开始", "7 款游戏")}${entry("mode", "显示模式", s.mode.label)}${entry("talk", "主动搭话", snoozed ? "安静中" : automatic ? model.model : "本地问候")}`
+      ${entry("bay", pet ? "我的海湾" : "邮箱登录 · 我的海湾")}${entry("school", "鲸鱼小队", s.school?.members.length ? "共 " + (s.school.members.length + 1) + " 只" : "邀请伙伴")}${entry("games", "快速开始", "7 款游戏")}${entry("mode", "显示模式", s.mode.label)}${entry("talk", "主动搭话", snoozed ? "安静中" : automatic ? model.model : "本地问候")}`
+    case "school": {
+      const group = s.school
+      if (!pet) return head("鲸鱼小队") + entry("bay", "登录海湾，接自己的鲸鱼来")
+      const count = group.pets.filter((p) => p.status !== "在家睡觉").length
+      return (
+        head("鲸鱼小队") +
+        '<p class="small">' +
+        name +
+        " · 主伙伴，最多共 3 只</p>" +
+        group.keys
+          .map((key, i) =>
+            entry(
+              "school.remove." + i,
+              "送回 " + esc(group.members.find((m) => m.key === key)?.pet.name || "同步中的伙伴"),
+            ),
+          )
+          .join("") +
+        (group.keys.length < 2
+          ? group.choices.map((choice, i) => entry("school.add." + i, "邀请 " + esc(choice.name))).join("")
+          : "") +
+        (group.error ? "<small>" + esc(group.error) + "</small>" : "") +
+        (group.keys.length
+          ? "<hr>" +
+            (quiet || offline || count < 2
+              ? '<p class="small">' +
+                (quiet ? "免打扰中" : offline ? "暂时离线" : "等伙伴醒来再聊天") +
+                "</p>"
+              : entry("school.chat", "聊两句")) +
+            entry("school.auto", group.automatic ? "暂停自动闲聊" : "开启自动闲聊") +
+            entry("school.clear", "只留主伙伴")
+          : "")
+      )
+    }
     case "more":
       return (
         head("伙伴设置") +

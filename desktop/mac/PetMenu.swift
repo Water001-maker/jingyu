@@ -1,7 +1,7 @@
 import SwiftUI
 
 final class PetMenuPanel: NSPanel {
-  static let size = CGSize(width: 246, height: 248)
+  static let size = CGSize(width: 246, height: 283)
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
   override func cancelOperation(_ sender: Any?) { orderOut(nil) }
@@ -33,7 +33,7 @@ private final class MenuHost: NSHostingView<PetMenu> {
 }
 
 enum PetCommand {
-  case profile, pin, quiet, more, chat, look, island, bay, games, talk
+  case profile, pin, quiet, more, chat, look, island, bay, games, talk, school
 }
 
 private struct MenuPress: ButtonStyle {
@@ -68,6 +68,7 @@ private struct MenuPress: ButtonStyle {
 private struct PetMenu: View {
   @ObservedObject var state: Companion
   let pinned: Bool
+  let schoolStatus: String
   let talkStatus: String
   let choose: (PetCommand) -> Void
 
@@ -187,6 +188,7 @@ private struct PetMenu: View {
       }.padding(.horizontal, 11)
       VStack(spacing: 0) {
         row(.bay, "water.waves", "我的海湾")
+        row(.school, "bubble.left.and.bubble.right.fill", "鲸鱼小队", schoolStatus)
         row(.games, "play.circle", "快速开始", "\(ArcadeKind.allCases.count + 1) 款游戏")
         row(.talk, "bubble.left.and.bubble.right", "主动搭话", talkStatus)
       }.padding(.horizontal, 9).padding(.top, 8)
@@ -240,7 +242,9 @@ extension App {
     let paused = talk.snoozedUntil > Date() || state.quiet
     let label = paused ? "已暂停" : (chat.automatic ? "AI 已开启" : "本地问候")
     let view = PetMenu(
-      state: state, pinned: anchored, talkStatus: label,
+      state: state, pinned: anchored,
+      schoolStatus: school.members.isEmpty ? "邀请伙伴" : "共 \(school.members.count + 1) 只",
+      talkStatus: label,
       choose: { [weak self] command in self?.choosePetCommand(command) })
     if let host = quickMenu.contentView as? MenuHost {
       host.rootView = view
@@ -257,9 +261,11 @@ extension App {
     case .look: lookNow()
     case .island: showDeck()
     case .bay: openBay()
-    case .games, .talk, .more:
+    case .games, .talk, .more, .school:
       let list = NSMenu()
-      if command == .games {
+      if command == .school {
+        populateSchool(list)
+      } else if command == .games {
         populateGames(list)
       } else if command == .talk {
         populateTalk(list)

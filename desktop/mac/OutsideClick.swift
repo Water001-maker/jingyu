@@ -37,6 +37,7 @@ extension App {
   }
 
   func dismissTransientWindows(keepingBay: Bool = false) {
+    endSchoolChat()
     if letter.isVisible { letter.orderOut(nil) }
     if quickMenu.isVisible { quickMenu.orderOut(nil) }
     guard !menuOpen, !state.moving, NSApp.modalWindow == nil, window.attachedSheet == nil else {

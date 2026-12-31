@@ -255,5 +255,49 @@ module.exports = function connect(origin, send, smoke) {
     serial++
     for (const w of [bay, channel]) if (w && !w.isDestroyed()) w.destroy()
   }
-  return { sync, talk, open, requestDesign, brief, stop }
+  // No messages, profile fields, credentials or third-party whales leave the site window.
+  async function school({ owner, id }) {
+    const version = serial
+    if (
+      !owner ||
+      active?.id !== owner ||
+      logout ||
+      stopping ||
+      !channel ||
+      channel.isDestroyed() ||
+      !same(channel.webContents.getURL()) ||
+      id === owner
+    )
+      return
+    try {
+      const result = await channel.webContents.executeJavaScript(`(async()=>{
+        const id = ${JSON.stringify(id)}
+        if (id) {
+          const {pet} = JSON.parse(await window.jingyuCompanion(id))
+          if (!pet || pet.id !== id) return {missing:true}
+          const {name,status,avatar,temperament,destination,returned} = pet
+          return {pet:{id,name,status,avatar,temperament,destination,returned}}
+        }
+        const r = await fetch("/api/sea",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)})
+        if (!r.ok) throw Error()
+        const {whales} = await r.json()
+        return {list:whales.filter(w=>w.mine===true || w.mine===1).map(({id,name})=>({id,name}))}
+      })()`)
+      if (version !== serial || active?.id !== owner || logout || stopping) return
+      if (!id) {
+        if (!result.list.some((w) => w.id === owner)) return
+        return { list: result.list.filter((w) => w.id !== owner) }
+      }
+      if (result.missing) return result
+      if (
+        result.pet.id === id &&
+        typeof result.pet.name === "string" &&
+        typeof result.pet.avatar === "string"
+      )
+        return result
+    } catch {
+      return
+    }
+  }
+  return { sync, talk, open, requestDesign, brief, school, stop }
 }

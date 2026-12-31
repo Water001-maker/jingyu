@@ -37,6 +37,7 @@
         for _ in 0..<100 where state.saving { try? await Task.sleep(for: .milliseconds(100)) }
         precondition(
           state.resident?.id == r.id && state.resident?.returned == nil && !state.offline)
+        await testSchool()
         let home = Resident(
           id: "example", name: "喵！", status: "在家休息", activity: "在晒太阳", greeting: r.greeting,
           again: r.again, avatar: r.avatar, destination: nil, eta: nil, returned: nil)

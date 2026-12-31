@@ -145,6 +145,7 @@ function menu(opts = {}) {
       : [
           item("看看近况", "status"),
           item("聊一聊", "chat"),
+          item("鲸鱼小队", "school"),
           item("化形与游戏", "deck"),
           sub("日常动作", opts.acts || {}),
           item("归航来信", "letter"),
@@ -258,6 +259,8 @@ ipcMain.handle("ask", async (e, name, data) => {
   switch (name) {
     case "paint":
       return paint(data)
+    case "school":
+      return bay.school(data)
     case "talk":
       return bay.talk(data)
     case "auto":

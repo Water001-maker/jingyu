@@ -11,7 +11,7 @@ const server = createServer(async (req, res) => {
   if (req.url === "/api/sea") {
     if (req.method === "GET") {
       res.setHeader("content-type", "application/json")
-      res.end(JSON.stringify({whales:[],messages:[],saved:[]}))
+      res.end(JSON.stringify({whales:[{id:"example",mine:1,name:"喵！"},{id:"friend",mine:true,name:"星砂"},{id:"stranger",mine:0,name:"其他人的鲸鱼"}],messages:[],saved:[]}))
       return
     }
     let body = ""
@@ -27,6 +27,11 @@ const server = createServer(async (req, res) => {
       assert.equal(input.scene,"idle")
       if(input.question)assert.equal(input.history.at(-1).text,"今天要去看海吗？")
       res.end(JSON.stringify({text:input.question?"好呀，记得带上我。":"今天要去看海吗？"}))
+      return
+    }
+    if (input.whale === "friend") {
+      assert.deepEqual(input, {action:"companion",whale:"friend"})
+      res.end(JSON.stringify({pet:{id:"friend",name:"星砂",status:"在家休息",activity:"在游泳",greeting:"你好呀",again:"又见面啦",face:2,temperament:"calm"}}))
       return
     }
     round++

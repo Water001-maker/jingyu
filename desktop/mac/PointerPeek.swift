@@ -46,6 +46,7 @@ struct PointerPeek {
 
 extension App {
   func watchPointer(_ local: CGPoint) {
+    guard !school.speaking else { return }
     let now = ProcessInfo.processInfo.systemUptime
     let delta = CGPoint(x: local.x - panel.frame.width / 2, y: local.y - 62)
     // Compare in screen space so the moving panel itself cannot keep
