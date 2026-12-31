@@ -6,7 +6,7 @@
 
 ## 桌宠与小游戏
 
-[下载桌宠 · GitHub Releases](https://github.com/Water001-maker/jingyu/releases) · [七款小游戏图解](docs/desktop-games.md) · [Windows 使用说明](desktop/windows/README.md) · [Mac 使用说明](desktop/mac/README.md)
+[下载桌宠 · GitHub Releases](https://github.com/Water001-maker/jingyu/releases) · [七款小游戏图解](docs/desktop-games.md) · [Windows 使用说明](desktop/windows/README.md) · [Mac 使用说明](desktop/mac/README.md) · [Mac 打包与上传](desktop/mac/RELEASE.md)
 
 右键桌宠，选「化形与游戏」，点一张游戏卡片就能玩。角色和道具直接出现在桌面上，空白处可以点击下方窗口。没登录时也能用小蓝鲸玩，小游戏不消耗模型额度。
 

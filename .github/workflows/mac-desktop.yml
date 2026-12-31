@@ -34,7 +34,7 @@ jobs:
           app="$RUNNER_TEMP/unpacked/鲸语桌宠.app"
           plutil -lint "$app/Contents/Info.plist"
           test -x "$app/Contents/MacOS/Jingyu"
-          xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/Jingyu"
+          xcrun lipo "$app/Contents/MacOS/Jingyu" -verify_arch arm64
           codesign --verify --deep --strict "$app"
           for f in Whale.icns Courier.png Letter.png blue-spout.png; do
             test -s "$app/Contents/Resources/$f"
