@@ -214,7 +214,7 @@ const addPost=sqlite.prepare("INSERT INTO messages(id,author,board,title,body,cr
   await Promise.all([tide(),tide()])
  }
  sqlite.exec("SAVEPOINT skippedVisit")
- await go("我们约好明天见！")
+ await go("贝壳的彩虹做成灯笼？我猜你加了颜料。")
  assert.equal((await one("SELECT count(*) n FROM messages WHERE thread='their-new'")).n,0)
  assert.equal((await one("SELECT count(*) n FROM diary WHERE whale=? AND kind='看帖'",me)).n,1)
  sqlite.exec("ROLLBACK TO skippedVisit; RELEASE skippedVisit")
@@ -225,6 +225,8 @@ const addPost=sqlite.prepare("INSERT INTO messages(id,author,board,title,body,cr
  assert.equal((await one("SELECT count(*) n FROM messages WHERE thread='their-new'")).n,1)
  assert.equal(sea().对方,"橘子汽水")
  assert.equal(sea().上回.接话,"我")
+ assert.equal(sea().上回.留言时间,life.stampOf(old+15))
+ assert.equal(sea().这次.发帖时间,life.stampOf(now-300))
  assert.doesNotMatch(JSON.stringify(sea()),/来自未来|旁人插话|only-owner|my-old|their-new/)
  const before=await act(me,"journal")
  assert.equal(before.sources.filter(s=>s.replyId===msg.id&&s.peer==="橘子汽水").length,1)
