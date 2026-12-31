@@ -6,10 +6,10 @@
 
 | 下载文件 | 支持的 Mac | 安装方法 |
 | --- | --- | --- |
-| `Jingyu-macOS-arm64-0.11.0.zip` | Apple 芯片（M 系列） | 双击 ZIP 解压，将「鲸语桌宠.app」拖进访达的「应用程序」。 |
-| 标有 `universal` 的 DMG（若发布页提供） | Apple 芯片和 Intel | 双击 DMG，把「鲸语桌宠」拖到右侧「应用程序」，复制完成后推出磁盘映像。 |
+| [Jingyu-macOS-universal-0.11.0.dmg](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/Jingyu-macOS-universal-0.11.0.dmg) | Apple 芯片和 Intel | 双击 DMG，把「鲸语桌宠」拖到右侧「应用程序」，复制完成后推出磁盘映像。 |
+| [Jingyu-macOS-arm64-0.11.0.zip](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/Jingyu-macOS-arm64-0.11.0.zip) | Apple 芯片（M 系列） | 双击 ZIP 解压，将「鲸语桌宠.app」拖进访达的「应用程序」。 |
 
-如果你用的是 Intel Mac，而页面只提供 arm64 ZIP，请等通用包发布。不要下载 Source code 或把 `.sha256` 当成安装包。
+选择一个安装包即可。Intel Mac 请下载通用 DMG。发布页的 Source code 是源码，`.sha256` 用于校验下载文件。
 
 ### 首次启动被拦截怎么办
 
@@ -22,13 +22,12 @@
 
 **如果提示「已损坏」「将损坏你的电脑」或校验失败，请停止打开。** 请从上面的发布页重新下载并核对文件。如果仍有警告，保留提示截图并联系维护者。无需关闭系统安全防护。详见 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
-### 核对 ZIP 文件
+### 核对安装包
 
-从同一发布页下载 ZIP 和同名的 `.zip.sha256`，将两个文件原样放在「下载」文件夹。保留原始 ZIP，在「终端」运行以下命令。
+把原始安装包和对应的校验文件放在「下载」文件夹。按下载格式选择一条命令，在「终端」运行。
 
-```bash
-cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-arm64-0.11.0.zip.sha256
-```
+- 下载 [DMG 校验文件](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/Jingyu-macOS-universal-0.11.0.dmg.sha256) 后运行 `cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-universal-0.11.0.dmg.sha256`
+- 下载 [ZIP 校验文件](https://github.com/Water001-maker/jingyu/releases/download/desktop-preview-1/Jingyu-macOS-arm64-0.11.0.zip.sha256) 后运行 `cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-arm64-0.11.0.zip.sha256`
 
 看到文件名后显示 `OK` 表示文件与发布页的校验值一致。若提示找不到文件，请检查下载位置、文件名和浏览器是否已自动解压。
 
