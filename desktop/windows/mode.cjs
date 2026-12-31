@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Electron main process */
 const { spawn } = require("node:child_process")
 const { createInterface } = require("node:readline")
-const path = require("node:path")
+const { nativeTool } = require("./platform.cjs")
 const fs = require("node:fs")
 const modes = { auto: "自动识别", normal: "普通模式", game: "游戏模式" }
 const labels = {
@@ -84,7 +84,7 @@ class Modes {
     this.category = "pending"
     this.seenGame = false
     this.apply(true)
-    const child = (this.child = spawn(path.join(__dirname, "assets/activity.exe"), [String(process.pid)], {
+    const child = (this.child = spawn(nativeTool("activity"), [String(process.pid)], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     }))

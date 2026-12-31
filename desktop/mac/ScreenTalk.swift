@@ -77,6 +77,7 @@ enum ScreenTopic: String, CaseIterable, Sendable {
     }
     return nil
   }
+  #if !DESKTOP_HELPER
   var remark: Remark { Remark(lines.randomElement()!, "接话", reply) }
   var lines: [String] {
     switch self {
@@ -115,6 +116,7 @@ enum ScreenTopic: String, CaseIterable, Sendable {
     case .task: "完成一件也值得庆祝，送你一颗星！"
     }
   }
+  #endif
   enum RecognitionError: Error { case unavailable }
 
   // The screen grab can be backed by a wide-gamut IOSurface. Give Vision
@@ -194,6 +196,7 @@ enum ScreenTopic: String, CaseIterable, Sendable {
 
 @MainActor
 final class ScreenTalk {
+  #if !DESKTOP_HELPER
   private(set) var enabled = UserDefaults.standard.bool(forKey: "screenTalk")
   var conversation = Conversation()
   var whole = UserDefaults.standard.bool(forKey: "wholeDesktop")
@@ -232,6 +235,7 @@ final class ScreenTalk {
     snoozedUntil = Date().addingTimeInterval(3600)
     UserDefaults.standard.set(snoozedUntil, forKey: "talkSnooze")
   }
+  #endif
   // Use the front app's top normal window. Do not fall back to another
   // window behind an ineligible dialog or to a whole-display capture.
   static func frontID(_ pid: pid_t) -> CGWindowID? {
@@ -273,6 +277,7 @@ final class ScreenTalk {
   }
 }
 
+#if !DESKTOP_HELPER
 extension App {
   func addTalkMenu(_ menu: NSMenu) {
     let paused = talk.snoozedUntil > Date() || state.quiet
@@ -553,3 +558,5 @@ extension App {
     talk.repeatAfter = now.addingTimeInterval(600)
   }
 }
+
+#endif

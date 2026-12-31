@@ -470,7 +470,7 @@ function snapshot({ pet, ack, team, teamError }) {
   s.team=team
   if(settings.bayTeam){
     if(school.linked && (!team||changed))school.disconnect()
-    if(team && !school.linked)scenePending=true
+    if(team && !school.linked){scenePending=true;useTeamFaces()}
     if(team && school.linked){
       school.connect(team,visitors)
       if(s.opened==="forum"||s.opened==="mate"||s.message?.kind==="forms")s.show(s.opened,false)
@@ -780,8 +780,7 @@ async function action(id) {
 // the pet window above the game or changing the saved display mode.
 let scenePending=settings.localCats, visitors, lastWait=""
 let roundForm="sailor", roundDelay=0
-if(settings.localCats)ask("local-cats").then(async cards=>{
-  if(!cards)return
+async function loadCards(cards) {
   visitors=await Promise.all(cards.map(async ({id,name,cat,human,face})=>{
     const card={id,name}
     if(cat)card.cat=await prepareSet(cat,true)
@@ -796,6 +795,20 @@ if(settings.localCats)ask("local-cats").then(async cards=>{
     return card
   }))
   command("party-status","ready")
+}
+// A new computer may have the team selection but no local sprite library.
+// Only the authorized server snapshot can supply peers in this case.
+let needsCards=false
+function useTeamFaces() {
+  if(!needsCards || !s.team || !s.pet)return
+  needsCards=false
+  loadCards([s.pet,...s.team.peers].map(({id,name,face})=>({
+    id,name,face:Number.isInteger(face)&&face>=0&&face<=8?face:0
+  }))).catch(()=>command("party-status","invalid"))
+}
+if(settings.localCats)ask("local-cats").then(cards=>{
+  if(cards)return loadCards(cards)
+  if(settings.bayTeam){needsCards=true;useTeamFaces()}
 }).catch(()=>command("party-status","invalid"))
 function reportRound(stage){
   const players=[s,...school.members].map((p,i)=>[p.pet.name,

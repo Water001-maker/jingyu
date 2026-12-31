@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- Native Windows desktop process. */
+/* eslint-disable @typescript-eslint/no-require-imports -- Native desktop process. */
 const fs = require("node:fs")
 const path = require("node:path")
 const os = require("node:os")
@@ -11,10 +11,17 @@ const limit = 16 * 1024 * 1024
 // Use the official installed binary. Never run a file from the working directory,
 // evaluate user shell text, or read/copy Codex's authentication files.
 async function installed() {
+  const mac = process.platform === "darwin"
+  const binary = mac ? "codex" : "codex.exe"
   const fromApp = process.env.CODEX_APP_RUNTIME_CLI_PATH
-  if (fromApp && path.isAbsolute(fromApp) && path.basename(fromApp) === "codex.exe" && fs.existsSync(fromApp))
+  if (fromApp && path.isAbsolute(fromApp) && path.basename(fromApp) === binary && fs.existsSync(fromApp))
     return fromApp
-  try {
+  if (mac) {
+    for (const dir of ["/Applications", path.join(os.homedir(), "Applications")]) {
+      const cli = path.join(dir, "Codex.app/Contents/Resources/codex")
+      if (fs.existsSync(cli)) return cli
+    }
+  } else try {
     const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe")
     const { stdout } = await run(
       powershell,
@@ -31,12 +38,12 @@ async function installed() {
   } catch {
     /* A standalone CLI can also be on PATH. */
   }
-  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+  for (const dir of [...(process.env.PATH || "").split(path.delimiter), ...(mac ? ["/opt/homebrew/bin", "/usr/local/bin"] : [])]) {
     if (!path.isAbsolute(dir)) continue
-    const exe = path.join(dir, "codex.exe")
+    const exe = path.join(dir, binary)
     if (fs.existsSync(exe)) return exe
   }
-  throw Error("没有找到 Codex，请安装 Windows 版并登录 ChatGPT。")
+  throw Error("没有找到 Codex，请安装 Codex并登录 ChatGPT。")
 }
 function environment() {
   return Object.fromEntries(

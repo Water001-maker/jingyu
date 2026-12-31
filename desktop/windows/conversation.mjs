@@ -135,7 +135,7 @@ export class Conversation {
       : {
           skip: "已跳过可能含敏感信息的画面",
           capture: "截图失败，请检查系统权限",
-          ocr: "本机识别失败，请检查 Windows 语言包",
+          ocr: "本机识别失败，请检查系统语言和文字识别设置",
         }[value] || "没有匹配到场景"
     if (!found) {
       if (manual) ui.notice(this.screenStatus)

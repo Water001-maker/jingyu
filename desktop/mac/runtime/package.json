@@ -1,0 +1,1 @@
+{"name":"jingyu-mac-packaging","private":true,"type":"module","dependencies":{"@electron/packager":"20.3.1","sharp":"0.35.4"}}

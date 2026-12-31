@@ -1,3 +1,4 @@
+const { mac, atlasRoot } = require("./platform.cjs")
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS Electron main process.
 const { BrowserWindow, session } = require("electron")
 
@@ -53,7 +54,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         devTools: false,
       },
     })
-    w.removeMenu()
+    if (!mac) w.removeMenu()
     w.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
     function guard(e) {
       if (!same(e.url)) e.preventDefault()
@@ -326,10 +327,9 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     const res=await api({action:"atlas",whale:id})
     if (version!==serial || logout || res?.expired || res?.error) return
     if (!images || !res?.paired || res.atlas?.state!=="ready") return res
-    if (res.atlas.local && process.env.LOCALAPPDATA) {
+    if (res.atlas.local && atlasRoot) {
       const {localPair} = await import("./atlas-library.mjs")
-      const root=require("node:path").join(process.env.LOCALAPPDATA,"JingyuAtlas")
-      const pair=await localPair(root,res.atlas.version)
+      const pair=await localPair(atlasRoot,res.atlas.version)
       if (version!==serial || logout) return
       if (pair) return {paired:true,atlas:pair}
       if (!res.atlas.backup) return {paired:true,atlas:{...res.atlas,missing:true}}

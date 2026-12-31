@@ -21,7 +21,9 @@ let selected = null,
   painting
 const { Modes, modes } = require("./mode.cjs")
 const smoke = process.argv.includes("--smoke") && !app.isPackaged
-const verify = process.argv.includes("--verify-guest")
+const { mac, atlasRoot, nativeTool } = require("./platform.cjs")
+const checkBundle = process.argv.includes("--verify-desktop")
+const verify = checkBundle || process.argv.includes("--verify-guest")
 const teamFile=path.join(app.getPath("userData"),"bay-team.json")
 function savedTeam(){
   if(smoke||verify||process.argv.some(a=>a.startsWith("--local-")))return
@@ -46,7 +48,7 @@ function partyStatus(state) {
 const root = __dirname
 const home = pathToFileURL(path.join(root, "index.html")).href
 if (smoke || verify) app.setPath("userData", fs.mkdtempSync(path.join(app.getPath("temp"), "jingyu-test-")))
-app.setAppUserModelId("fun.deepocean.jingyu.pet")
+if (!mac) app.setAppUserModelId("fun.deepocean.jingyu.pet")
 app.enableSandbox()
 let pet,
   activity,
@@ -100,7 +102,7 @@ async function addGame() {
   const { filePaths } = await dialog.showOpenDialog({
     title: "选择游戏本体，启动器无需添加",
     properties: ["openFile"],
-    filters: [{ name: "游戏程序", extensions: ["exe"] }],
+    filters: [{ name: "游戏程序", extensions: [mac ? "app" : "exe"] }],
   })
   if (!filePaths.length) return
   const name = path.parse(filePaths[0]).name.toLowerCase()
@@ -117,7 +119,7 @@ function modeMenu() {
     { type: "separator" },
     { label: "添加游戏程序…", click: addGame },
     ...activity.extra.map((name) => ({
-      label: "移除 " + name.replaceAll("&", "&&") + ".exe",
+      label: "移除 " + name.replaceAll("&", "&&") + (mac ? ".app" : ".exe"),
       click: () =>
         activity.change(
           activity.mode,
@@ -158,7 +160,7 @@ function menu(opts = {}) {
       sep,
       item("退出鲸语桌宠", "quit"),
     ])
-  const library = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,"JingyuAtlas","library")
+  const library = atlasRoot && path.join(atlasRoot, "library")
   const gallery = library && path.join(library,"index.html")
   const entries = [
     ...(hidden ? [item("显示伙伴", "show")] : []),
@@ -205,10 +207,11 @@ function trayMenu() {
 function inspect(p) {
   if (!screenMode || hidden || locked || watching || smoke) return "skip"
   watching = true
-  const point = screen.dipToScreenPoint({ x: area.x + Math.round(p.x), y: area.y + Math.round(p.y) })
+  const dip = { x: area.x + Math.round(p.x), y: area.y + Math.round(p.y) }
+  const point = mac ? dip : screen.dipToScreenPoint(dip)
   return new Promise((resolve) =>
     execFile(
-      path.join(root, "assets/scene.exe"),
+      nativeTool("scene"),
       [screenMode, String(process.pid), String(point.x), String(point.y)],
       { windowsHide: true, timeout: 15000, maxBuffer: 256 },
       (err, out) => {
@@ -235,7 +238,7 @@ async function confirm(type, model) {
       : "允许识别前台窗口的可见区域？"
   const detail = ai
     ? "会发送名片、鱼设、时段和最近两句伙伴台词，使用当前模型及额度，没有每日次数上限。启用屏幕搭话后还会发送固定场景标签。"
-    : "定时使用 Windows 本机截图与文字识别。截图、窗口标题和原文不保存、不上传。使用 AI 主动搭话或小队看页面时会向对应模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
+    : "定时使用本机截图与文字识别。截图、窗口标题和原文不保存、不上传。使用 AI 主动搭话或小队看页面时会向对应模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
   const { response } = await dialog.showMessageBox(pet, {
     type: "question",
     message,
@@ -319,8 +322,11 @@ ipcMain.handle("ask", async (e, name, data) => {
       if(!trio)return
       try {
         const {localCats}=await import("./atlas-library.mjs")
-        return await localCats(path.join(process.env.LOCALAPPDATA,"JingyuAtlas"),trio,visitingFish?"whale":visitingPeople?"human":"cat")
-      } catch { partyStatus("missing");return }
+        return await localCats(atlasRoot,trio,visitingFish?"whale":visitingPeople?"human":"cat")
+      } catch {
+        if (!bayTeam) partyStatus("missing")
+        return
+      }
     case "init":
       return {
         localCats:!!trio,localFish:!!trio&&!!visitingFish,bayTeam:!!trio&&!!bayTeam,localPeople:!!trio&&!!visitingPeople,twoRounds:!!trio&&!!twoRounds,
@@ -417,7 +423,10 @@ async function start() {
   const icon = nativeImage
     .createFromPath(path.join(root, "assets/blue.png"))
     .resize({ width: 32, height: 32 })
-  tray = new Tray(icon)
+  if (mac) Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: "鲸语桌宠", submenu: [{ role: "quit" }] }, { role: "editMenu" }
+  ]))
+  tray = new Tray(mac ? icon.resize({ width: 18, height: 18 }) : icon)
   tray.setToolTip("鲸语桌宠 · 右键打开菜单")
   tray.on("right-click", trayMenu)
   tray.on("click", () => {
@@ -450,11 +459,13 @@ async function start() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: !smoke,
+      backgroundThrottling: !smoke && !verify,
       devTools: !app.isPackaged,
     },
   })
-  pet.removeMenu()
+  if (mac) {
+    pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  } else pet.removeMenu()
   activity = new Modes(path.join(app.getPath("userData"), "display-mode.json"), modeChanged)
   const timers = []
   const stopTimers = () => {
@@ -509,6 +520,22 @@ async function start() {
   if (smoke) {
     await test.run(pet, bay, activity)
     return
+  }
+  if (checkBundle) {
+    send("snapshot", { pet: null })
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 150))
+      const content = await pet.webContents.executeJavaScript("document.body.innerText")
+      if (content.includes("登录海湾")) send("action", "deck")
+      if (!content.includes("海湾游乐岛") || !content.includes("专属画册") || !(await pet.webContents.executeJavaScript('document.querySelectorAll("canvas[data-form]").length === 3 && document.querySelectorAll("button.game").length === 7'))) continue
+      const image = await pet.webContents.capturePage(undefined, { stayHidden: true })
+      if (image.isEmpty()) continue
+      if (process.env.JINGYU_DECK) fs.writeFileSync(process.env.JINGYU_DECK, image.toPNG())
+      console.log("Desktop OK", process.platform, process.arch, app.getVersion(), image.getSize())
+      app.exit(0)
+      return
+    }
+    throw Error("Packaged desktop did not render the form menu")
   }
   if (verify) {
     setTimeout(() => app.exit(4), 30000)

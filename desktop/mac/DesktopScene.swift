@@ -32,6 +32,7 @@ struct DesktopScene: Sendable {
     return ([topic.label] + cues.compactMap { labels[$0] ?? ScreenTopic(rawValue: $0)?.label })
       .joined(separator: " · ")
   }
+  #if !DESKTOP_HELPER
   var remark: Remark {
     if topic == .companion {
       let color =
@@ -44,6 +45,7 @@ struct DesktopScene: Sendable {
     }
     return topic.remark
   }
+  #endif
 }
 
 extension ScreenTopic {
@@ -379,6 +381,7 @@ enum DesktopVision {
   }
 }
 
+#if !DESKTOP_HELPER
 extension App {
   var desktopPermitted: Bool {
     guard talk.enabled, talk.whole, panel.isVisible, !state.playing, !window.isVisible,
@@ -515,3 +518,5 @@ extension App {
     }
   }
 }
+
+#endif

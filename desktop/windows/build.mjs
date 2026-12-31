@@ -1,3 +1,4 @@
+import { stageApp } from "./stage-app.mjs"
 import "./compile.mjs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve, relative } from "node:path"
@@ -30,59 +31,7 @@ cpSync(dirname(binary), target, {
   recursive: true,
   filter: (file) => file !== binary && !file.endsWith("default_app.asar"),
 })
-for (const f of [
-  "index.html",
-  "pet.css",
-  "main.cjs",
-  "mode.cjs",
-  "coast.mjs",
-  "preload.cjs",
-  "bay.cjs",
-  "atelier.mjs",
-  "atlas-library.mjs",
-  "atlas.mjs",
-  "generation.cjs",
-  "painter.cjs",
-  "art/mist.png",
-  "art/drum.png",
-  "pet.mjs",
-  "viewport.mjs",
-  "conversation.mjs",
-  "stage.mjs",
-  "games.mjs",
-  "art.mjs",
-  "sprites.mjs",
-  "kitten.mjs",
-  "art/cat-guide.png",
-  "art/cat-cow.png",
-  "art/cat-rag.png",
-  "art/cat-rex.png",
-  "pose-mesh.mjs",
-  "stride.mjs",
-  "gait-fit.mjs",
-  "touch.mjs",
-  "art/reactions.png",
-  "art/explorer.png",
-  "art/stargazer.png",
-  "profile.cjs",
-  "identity.mjs",
-  "art/sea-courier.png",
-  "behavior.mjs",
-  "panels.mjs",
-  "school.mjs",
-  "school-play.mjs",
-  "trio.mjs",
-  "assets/buddy5.svg",
-  "assets/buddy6.svg",
-  "assets/blue.png",
-  "assets/art.mjs",
-  "assets/activity.exe",
-  "assets/scene.exe",
-]) {
-  cpSync(f, join(app, f), { recursive: true })
-}
-for(let i=0;i<=8;i++)cpSync("../../public/buddy"+i+".svg",join(app,"assets/buddy"+i+".svg"))
-writeFileSync(join(app, "package.json"), JSON.stringify({ version, main, productName, name }))
+stageApp(app, "win32")
 const exe = NtExecutable.from(readFileSync(binary), { ignoreCert: true })
 const res = NtExecutableResource.from(exe)
 const icons = await Promise.all(
