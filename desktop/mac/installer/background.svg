@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="376" viewBox="0 0 620 376">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#e1f7ff"/><stop offset=".63" stop-color="#f4fff9"/><stop offset="1" stop-color="#b5eced"/>
+    </linearGradient>
+  </defs>
+  <rect width="620" height="376" fill="url(#sky)"/>
+  <g font-family="PingFang SC, sans-serif" text-anchor="middle">
+    <text x="310" y="52" font-size="26" fill="#133e5b" font-weight="600">鲸语桌宠</text>
+    <text x="310" y="84" font-size="15" fill="#245c76">将鲸语桌宠拖入右侧的「应用程序」文件夹</text>
+    <text x="310" y="302" font-size="13" fill="#295e74">安装后，从菜单栏的海浪图标找到你的伙伴</text>
+  </g>
+  <g stroke="#16858e" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M284 178h52m-16-15 16 15-16 15"/>
+    <path stroke-width="6" stroke-dasharray="0 13" d="M258 178h16"/>
+  </g>
+  <g stroke="#ffffff" stroke-width="2" fill="#a4e4f0" fill-opacity=".35">
+    <circle cx="48" cy="95" r="12"/><circle cx="69" cy="73" r="6"/>
+    <circle cx="559" cy="278" r="7"/><circle cx="581" cy="255" r="13"/>
+  </g>
+  <path fill="#80d9e1" d="M0 320Q88 309 195 343T409 339T620 337V376H0Z"/>
+  <path fill="#44b5cb" d="M0 355Q120 330 268 356T494 350T620 349V376H0Z"/>
+  <path fill="#268aaf" d="M0 352Q76 380 206 360T427 363T620 356V376H0Z"/>
+</svg>
