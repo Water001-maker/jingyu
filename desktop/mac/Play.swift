@@ -23,7 +23,8 @@ extension App {
     swim = Task { @MainActor [weak self] in
       guard let self else { return }
       defer { if !Task.isCancelled { self.stopSwim(restore: true) } }
-      let travel = max(1.2, min(3.4, hypot(corner.x - start.x, corner.y - start.y) / 340))
+      let distance = Double(hypot(corner.x - start.x, corner.y - start.y))
+      let travel = max(1.2, min(3.4, distance / 340))
       let began = ProcessInfo.processInfo.systemUptime
       while !Task.isCancelled && self.canWander {
         let elapsed = ProcessInfo.processInfo.systemUptime - began

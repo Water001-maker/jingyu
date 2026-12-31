@@ -17,6 +17,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Select Xcode and check the complete Swift module
+        run: |
+          for app in /Applications/Xcode_26*.app; do
+            if [[ -d "$app" ]]; then export DEVELOPER_DIR="$app/Contents/Developer"; fi
+          done
+          if [[ -n "${DEVELOPER_DIR:-}" ]]; then echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"; fi
+          xcrun swiftc --version
+          xcrun swiftc -typecheck -swift-version 6 -target arm64-apple-macosx13.0 -D SMOKE desktop/mac/*.swift
       - name: Install DMG builder
         run: |
           python3 -m venv "$RUNNER_TEMP/installer"
