@@ -16,5 +16,8 @@ app="$mount/鲸语桌宠.app"
 bin="$app/Contents/MacOS/Jingyu"
 test "$(readlink "$mount/Applications")" = /Applications
 test -x "$bin"
+if [[ -n "${2:-}" ]]; then
+    test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$2"
+fi
 for arch in arm64 x86_64; do xcrun lipo "$bin" -verify_arch "$arch"; done
 codesign --verify --all-architectures --deep --strict "$app"

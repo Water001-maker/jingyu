@@ -116,7 +116,7 @@ struct PlayDeck: View {
         } label: {
           VStack(spacing: 1) {
             Image(nsImage: state.portrait(f))
-              .resizable().interpolation(state.illustrated || f == .courier ? .high : .none)
+              .resizable().interpolation(f == .courier ? .high : .none)
               .scaledToFit().frame(
                 width: 55, height: 43)
             Text(f.name).font(.system(size: 12, weight: .bold))
@@ -145,7 +145,7 @@ struct PlayDeck: View {
       }
     } label: {
       HStack(spacing: 9) {
-        if state.illustrated || state.form == .courier {
+        if state.form == .courier {
           let symbol = [
             "hare.fill", "sparkles", "seal.fill", "scope", "baseball.fill",
             "water.waves", "volleyball.fill", "dice.fill",
@@ -179,7 +179,7 @@ struct PlayDeck: View {
         }.buttonStyle(.plain).accessibilityLabel("关闭")
       }.padding(.horizontal, 19).padding(.bottom, 9).frame(height: 68)
         .foregroundColor(.white).background {
-          if state.illustrated || state.form == .courier { Twilight() } else { Island() }
+          if state.form == .courier { Twilight() } else { Island() }
         }
       VStack(spacing: 10) {
         HStack {
@@ -190,13 +190,6 @@ struct PlayDeck: View {
                 .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12)
                 .frame(height: 24).background(Color.seafoam, in: Capsule())
             }.buttonStyle(.plain)
-          } else {
-            Picker("画风", selection: $state.illustrated) {
-              Text("二次元").tag(true)
-              Text("像素").tag(false)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 142)
-              .help("切换桌宠画风，保留海湾原头像")
-              .onChange(of: state.illustrated) { _ in state.celebrate() }
           }
         }
         forms

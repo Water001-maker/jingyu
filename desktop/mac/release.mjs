@@ -1,4 +1,4 @@
-// Build the Mac companion for the existing Windows preview, from the same Git tree.
+// Keep the shared download page, but build the current Mac sources, not the original release tag.
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { accessSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -8,11 +8,12 @@ import { fileURLToPath } from "node:url"
 
 const repo = "Water001-maker/jingyu"
 const tag = "desktop-preview-1"
-const revision = "95af92a6a37f8a0cadde332f3dd033c4fd36e53f"
+const version = "0.11.1"
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const out = join(root, "outputs", tag)
-const zip = join(out, "Jingyu-macOS-arm64-0.11.0.zip")
-const sum = zip + ".sha256"
+const zip = join(out, "Jingyu-macOS-arm64-" + version + ".zip")
+const dmg = join(out, "Jingyu-macOS-universal-" + version + ".dmg")
+const files = [zip, dmg].flatMap(file => [file, file + ".sha256"])
 const digest = file => createHash("sha256").update(readFileSync(file)).digest("hex")
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, { cwd: root, encoding: "utf8", stdio: "inherit", ...options })
@@ -34,7 +35,7 @@ function matches(r, file) {
   return a?.state === "uploaded" && a.digest === "sha256:" + digest(file)
 }
 
-function build(temp) {
+function build(temp, revision) {
   const archive = join(temp, "source.tar")
   run("git", ["archive", "--format=tar", "-o", archive, revision, "desktop/mac", "public/blue-spout.png"])
   run("tar", ["-xf", archive, "-C", temp])
@@ -43,10 +44,12 @@ function build(temp) {
   run("npm", ["install", "--include=optional", "--no-audit", "--no-fund", "sharp@0.35.4"], { cwd: temp })
   const identity = process.env.JINGYU_SIGN_IDENTITY ||
     read("git", "config", "--local", "--default", "-", "--get", "jingyu.macSigningIdentity") || "-"
-  run("bash", ["desktop/mac/build.sh"], {
-    cwd: temp, env: { ...process.env, JINGYU_SIGN_IDENTITY: identity },
-  })
-  return join(temp, "outputs", "鲸语桌宠-macOS-arm64.zip")
+  const options = { cwd: temp, env: { ...process.env, JINGYU_SIGN_IDENTITY: identity } }
+  run("bash", ["desktop/mac/build.sh", "--dmg"], options)
+  run("bash", ["desktop/mac/build.sh"], options)
+  mkdirSync(out, { recursive: true })
+  copyFileSync(join(temp, "outputs", "鲸语桌宠-macOS-arm64.zip"), zip)
+  copyFileSync(join(temp, "outputs", "鲸语桌宠-" + version + "-macOS-universal.dmg"), dmg)
 }
 
 function verify(file, temp) {
@@ -57,7 +60,7 @@ function verify(file, temp) {
   const exe = join(app, "Contents/MacOS/Jingyu")
   run("plutil", ["-lint", plist])
   for (const [key, value] of Object.entries({
-    CFBundleIdentifier: "fun.deepocean.jingyu.pet", CFBundleShortVersionString: "0.11.0", CFBundleVersion: "19",
+    CFBundleIdentifier: "fun.deepocean.jingyu.pet", CFBundleShortVersionString: version, CFBundleVersion: "20",
   })) {
     check(read("plutil", "-extract", key, "raw", "-o", "-", plist) === value, "应用标识或版本不符，停止上传。")
   }
@@ -68,30 +71,27 @@ function verify(file, temp) {
     check(readFileSync(join(app, "Contents/Resources", name)).length, "缺少资源 " + name)
 }
 
-function publish() {
+function publish(revision) {
   let r = release()
-  for (const file of [zip, sum]) {
+  for (const file of files) {
     if (!asset(r, file)) {
       run("gh", ["release", "upload", ...releaseArgs, file])
       r = release()
     }
-    check(matches(r, file), "远端文件与本地不符，已停止且未覆盖 " + basename(file))
+    check(matches(r, file), "远端文件与本地不符，未覆盖 " + basename(file))
   }
-  // Only change the placeholders in the first preview. Keep other release notes intact.
-  const pending = "- Mac 0.11.0 的源码和说明已同步，应用包待补。本次附件仅有 Windows 应用、离线说明和校验文件。"
-  const ready = "- Mac 0.11.0 适用于 Apple 芯片和 macOS 13 或更高版本。下载 " + basename(zip) +
-    "，解压后将「鲸语桌宠.app」移到「应用程序」。预览包未做 Apple 公证。下载同名 .sha256 后可在下载目录运行 " +
-    "`shasum -a 256 -c " + basename(sum) + "`。"
-  const title = "鲸语桌宠 · Windows 0.16.0 / Mac 0.11.0 预览版"
-  if (r.body.includes(pending)) {
-    const body = r.body.replace(pending, ready).replace("## 鲸语桌宠 · Windows 0.16.0", "## " + title)
-    const args = ["release", "edit", ...releaseArgs, "--notes-file", "-"]
-    if (r.name === "鲸语桌宠 · Windows 0.16.0 预览版") args.push("--title", title)
-    run("gh", args, { input: body, stdio: ["pipe", "inherit", "inherit"] })
+  check(files.every(file => matches(r, file)), "请核对 GitHub 附件，校验未通过。")
+  // Do not switch links until both formats and their checksums have been verified.
+  if (r.body.includes("Jingyu-macOS-universal-0.11.0.dmg")) {
+    const source = "[" + revision.slice(0, 7) + "](https://github.com/" + repo + "/commit/" + revision + ")"
+    const body = r.body.replaceAll("0.11.0", version)
+      .replace("### Mac 第一次打开", "### Mac 第一次打开\n\n本版恢复海湾原头像，旧小人自动切换为小信使。Mac 构建源码 " + source + "。")
+    run("gh", ["release", "edit", ...releaseArgs, "--notes-file", "-", "--title", r.name.replace("0.11.0", version)],
+      { input: body, stdio: ["pipe", "inherit", "inherit"] })
   }
   const result = release()
-  check(matches(result, zip) && matches(result, sum), "请核对 GitHub 附件，校验未通过。")
-  if (!result.body.includes(basename(zip))) console.warn("发布说明已变化，请手动补充 Mac 下载说明。")
+  check(files.every(file => matches(result, file)), "请核对 GitHub 附件，校验未通过。")
+  if (!result.body.includes(basename(dmg))) console.warn("发布说明已变化，请手动补充 Mac 下载说明。")
   console.log("Mac 附件已核对", result.html_url)
 }
 
@@ -99,18 +99,20 @@ function main() {
   const [mode = "--build", ...extra] = process.argv.slice(2)
   check(!extra.length && ["--check", "--build", "--upload"].includes(mode),
     "用法  node desktop/mac/release.mjs [--check | --build | --upload]")
-  check(read("git", "tag", "--list", tag) === tag &&
-    read("git", "rev-parse", "--verify", "refs/tags/" + tag + "^{commit}") === revision,
-    "本地发布标签不符，请检查 git fetch origin --tags 的结果。")
+  const revision = read("git", "rev-parse", "--verify", "HEAD")
+  const inputs = ["desktop/mac", "public/blue-spout.png"]
+  check(!read("git", "status", "--porcelain", "--", ...inputs), "Mac 源码尚有未提交的修改，请先提交。")
+  console.log("Mac", version, "构建提交", revision)
   let resume = false
   if (mode !== "--build") {
     check(api("").permissions?.push, "当前 gh 账号没有仓库写权限。")
-    check(api("/commits/" + tag).sha === revision, "远端发布标签与预期不符。")
+    check(api("/commits/main").sha === revision, "当前提交与 GitHub main 不一致，请先同步。")
     const r = release()
     console.log(r.html_url, r.assets.map(a => a.name))
     if (mode === "--check") return
-    if (asset(r, zip) || asset(r, sum)) {
-      check(matches(r, zip), "已有 Mac 附件，无法用本地包核对。未覆盖任何文件。")
+    if (files.some(file => asset(r, file))) {
+      check(files.every(file => matches(r, file) || !asset(r, file)), "同名附件校验失败，未覆盖任何文件。")
+      check(readFileSync(join(out, "mac-source.txt"), "utf8") === revision, "本地包来自其他提交，请检查发布记录。")
       resume = true
     }
   }
@@ -118,13 +120,14 @@ function main() {
   run("xcrun", ["swiftc", "--version"])
   const temp = mkdtempSync(join(tmpdir(), "jingyu-mac-"))
   try {
-    const file = resume ? zip : build(temp)
-    verify(file, temp)
-    mkdirSync(out, { recursive: true })
-    if (!resume) copyFileSync(file, zip)
-    writeFileSync(sum, digest(zip) + "  " + basename(zip) + "\n")
+    if (!resume) build(temp, revision)
+    verify(zip, temp)
+    run("bash", ["desktop/mac/installer/verify.sh", dmg, version])
+    for (const file of [zip, dmg])
+      writeFileSync(file + ".sha256", digest(file) + "  " + basename(file) + "\n")
+    if (!resume) writeFileSync(join(out, "mac-source.txt"), revision)
     console.log("本地包验证通过", zip)
-    if (mode === "--upload") publish()
+    if (mode === "--upload") publish(revision)
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }

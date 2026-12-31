@@ -22,7 +22,7 @@ const friends = grids(source("Forms").split("let eye =")[1].split("let tile =")[
 const [crab, spark, spiky, shell] = grids(source("BeachArt"))
 const [pearl, starfish, crate] = grids(arcade.split("func pearl(")[1])
 const tiles = { crab, spark, spiky, shell, pearl, starfish, crate }
-assert.equal(friends.length, 12, "Mac pixel sprite layout changed")
+assert.equal(friends.length, 8, "Mac pixel sprite layout changed")
 for (const rows of [...friends, ...Object.values(tiles)]) {
   assert(rows.length > 0 && rows.every((r) => r.length === rows[0].length))
   for (const c of rows.join("")) assert(c in palette || ".EG".includes(c))

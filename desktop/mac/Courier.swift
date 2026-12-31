@@ -39,7 +39,7 @@ enum CourierPose: Int, CaseIterable {
   }()
 
   @MainActor var image: NSImage {
-    Self.atlas.isEmpty ? Illustration.sailor.portrait : Self.atlas[rawValue]
+    Self.atlas.isEmpty ? PetForm.cat.portrait() : Self.atlas[rawValue]
   }
 
   var centerOffset: CGFloat {

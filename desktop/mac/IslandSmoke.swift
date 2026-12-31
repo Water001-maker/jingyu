@@ -156,26 +156,9 @@
       print(
         "PASS · courier sprites, blink and return, letter scene, click away, no acknowledgement")
       let original = state.image
-      state.illustrated = false
-      precondition(
-        state.portrait(.whale) === original && !PetStyle.load(state.resident?.id).illustrated)
-      state.illustrated = true
-      precondition(
-        state.portrait(.whale) !== original && PetStyle.load(state.resident?.id).illustrated)
-      precondition(Illustration.Look(original).top == .bow)
-      for top in [Illustration.Top.sprout, .cap, .bow, .crown, .star] {
-        var look = Illustration.Look()
-        look.top = top
-        let image = Illustration.whale(look).portrait
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-          fatalError("Missing whale")
-        }
-        let rep = NSBitmapImageRep(cgImage: cg)
-        precondition(rep.colorAt(x: 0, y: 0)!.alphaComponent == 0)
-        precondition(rep.colorAt(x: cg.width / 2, y: cg.height / 2)!.alphaComponent > 0.95)
-      }
-      print("PASS · anime ornaments, transparency, palette detection, pixel style restore")
-      for f in [PetForm.cat, .dog, .sailor, .whale] {
+      precondition(PetForm.allCases == [.whale, .cat, .dog, .courier])
+      precondition(state.portrait(.whale) === original)
+      for f in [PetForm.cat, .dog, .whale] {
         transform(f)
         precondition(
           state.form == f && PetStyle.load(state.resident?.id).form == f && state.image === original
@@ -186,7 +169,7 @@
           }
         }
         try? await Task.sleep(for: .milliseconds(100))
-        precondition(state.art(f).pieces["eyes"] != nil && state.art(f).pieces["blink"] != nil)
+        precondition(state.portrait(.whale) === original)
         if f == .cat { capture(deck, "island") }
         capture(panel, "form-" + f.rawValue)
       }
@@ -195,8 +178,8 @@
       NSColor(red: 0.94, green: 0.98, blue: 1, alpha: 1).setFill()
       NSBezierPath(roundedRect: CGRect(origin: .zero, size: sheet.size), xRadius: 22, yRadius: 22)
         .fill()
-      for (index, form) in PetForm.allCases.filter({ $0 != .courier }).enumerated() {
-        let image = form == .whale ? Illustration.whale(.init()).portrait : state.portrait(form)
+      for (index, form) in PetForm.allCases.enumerated() {
+        let image = state.portrait(form)
         image.draw(in: CGRect(x: index * 154 + 17, y: 18, width: 144, height: 114))
       }
       sheet.unlockFocus()
@@ -237,14 +220,24 @@
       panel.orderFrontRegardless()
       let suite = UUID().uuidString
       let defaults = UserDefaults(suiteName: suite)!
-      defaults.set("courier", forKey: "desktopForm")
-      defaults.set(true, forKey: "usePixelPet")
-      let originalStyle = PetStyle.load("first", defaults: defaults)
-      precondition(originalStyle.form == .courier && !originalStyle.illustrated)
+      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
+      defaults.set("sailor", forKey: "desktopForm")
+      defaults.set(false, forKey: "usePixelPet")
+      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
+      precondition(defaults.object(forKey: "usePixelPet") == nil)
       precondition(PetStyle.load("second", defaults: defaults).form == .whale)
-      PetStyle(form: .cat, illustrated: true).save("second", defaults: defaults)
+      for (name, expected) in [("cat", PetForm.cat), ("dog", .dog), ("whale", .whale),
+                               ("courier", .courier), ("sailor", .courier), ("unknown", .whale)] {
+        for oldMode in [true, false] {
+          defaults.set(["form": name, "illustrated": oldMode] as [String: Any], forKey: "petStyle.second")
+          precondition(PetStyle.load("second", defaults: defaults).form == expected)
+          precondition(defaults.dictionary(forKey: "petStyle.second")?["illustrated"] == nil)
+          precondition(PetStyle.load("second", defaults: defaults).form == expected)
+        }
+      }
       precondition(PetStyle.load("first", defaults: defaults).form == .courier)
       precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
+      print("PASS · original whale avatar and per-resident legacy form migration")
       defaults.removePersistentDomain(forName: suite)
       var resident = state.resident!
       for (mood, favorite) in [(Temperament.calm, Pastime.nap), (.curious, .star), (.lively, .hum)]
@@ -268,7 +261,7 @@
         addPastimeMenu(menu)
         let items = menu.items[0].submenu!.items
         precondition(items.count == Pastime.allCases.count)
-        for (idx, form) in [PetForm.whale, .cat, .dog, .sailor, .courier].enumerated() {
+        for (idx, form) in [PetForm.whale, .cat, .dog, .whale, .courier].enumerated() {
           state.form = form
           previewPastime(items[idx])
           guard let clip = state.clip else { fatalError("Missing preview") }
@@ -280,7 +273,7 @@
           if clip.act == .bubbles || clip.act == .star {
             precondition(!state.motor.pose.right)
           }
-          capture(panel, "idle-" + form.rawValue)
+          capture(panel, "idle-" + form.rawValue + "-" + String(idx))
         }
         state.form = .whale
         considerPastime(now: Date().addingTimeInterval(200))

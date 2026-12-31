@@ -114,7 +114,7 @@ private struct PetMenu: View {
       } label: {
         HStack(spacing: 6) {
           Image(nsImage: state.portrait(state.form))
-            .resizable().interpolation(state.illustrated || state.form == .courier ? .high : .none)
+            .resizable().interpolation(state.form == .courier ? .high : .none)
             .scaledToFit().frame(
               width: 44, height: 40)
           VStack(alignment: .leading, spacing: 2) {
@@ -141,7 +141,7 @@ private struct PetMenu: View {
       choose(command)
     } label: {
       VStack(spacing: 4) {
-        if state.illustrated || state.form == .courier {
+        if state.form == .courier {
           let symbol =
             command == .chat
             ? "bubble.left.and.text.bubble.right.fill"

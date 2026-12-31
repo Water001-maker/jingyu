@@ -49,14 +49,12 @@ final class Companion: ObservableObject {
   private var lastSync: Date?
   let fallback =
     Bundle.main.image(forResource: "blue-spout") ?? NSImage(size: NSSize(width: 64, height: 48))
-  @Published var illustrated = PetStyle.load(nil).illustrated {
-    didSet { if !loadingStyle { saveStyle() } }
-  }
-  private var loadingStyle = false
   func saveStyle() {
-    PetStyle(form: form, illustrated: illustrated).save(resident?.id)
+    PetStyle(form: form).save(resident?.id)
   }
-  var whaleArt = Illustration.whale(.init())
+  func portrait(_ form: PetForm) -> NSImage {
+    form == .whale ? image : form.portrait()
+  }
   var avatar: NSImage?
   var image: NSImage { avatar ?? fallback }
   var onOpen: () -> Void = {}
@@ -221,11 +219,7 @@ final class Companion: ObservableObject {
     let first = connecting
     if changed || next?.asleep == true { clip = nil }
     if changed {
-      let style = PetStyle.load(next?.id)
-      loadingStyle = true
-      form = style.form
-      illustrated = style.illustrated
-      loadingStyle = false
+      form = PetStyle.load(next?.id).form
       director = IdleDirector()
       firstOffer = Date().addingTimeInterval(240)
       resetGame()
@@ -246,7 +240,6 @@ final class Companion: ObservableObject {
     }
     if next?.avatar != resident?.avatar {
       avatar = next.flatMap { Data(base64Encoded: $0.avatar) }.flatMap { NSImage(data: $0) }
-      whaleArt = Illustration.whale(.init(avatar))
     }
     resident = next
     lastSync = Date()
@@ -433,11 +426,6 @@ struct FloatingWhale: View {
                 && (state.resident?.returned != nil && state.expanded || state.invitation),
               waving: !state.playing && (state.expanded || state.moving || state.sparkle != nil),
               running: state.running, reduced: reduced, clip: state.clip)
-          } else if state.illustrated {
-            IllustratedPet(
-              motor: state.motor, art: state.art(state.form), form: state.form,
-              asleep: state.resident?.asleep == true, reduced: reduced, running: state.running,
-              clip: state.clip)
           } else if state.form == .whale {
             SwimmingWhale(motor: state.motor, image: state.image, reduced: reduced)
           } else {
@@ -463,13 +451,13 @@ struct FloatingWhale: View {
             IdleProps(clip: clip)
           }
           if let born = state.sparkle, !state.playing, !reduced {
-            ChangeStars(start: born, illustrated: state.illustrated).offset(y: 25)
+            ChangeStars(start: born).offset(y: 25)
           }
           if let start = state.spray, state.form == .whale, !reduced, !state.playing, !state.quiet,
             !state.expanded,
             !state.moving, state.resident?.asleep != true
           {
-            WaterSpout(start: start, illustrated: state.illustrated).offset(y: -80)
+            WaterSpout(start: start).offset(y: -80)
           }
         }
         if !state.playing

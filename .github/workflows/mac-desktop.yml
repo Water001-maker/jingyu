@@ -17,33 +17,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install icon renderer
+      - name: Install DMG builder
         run: |
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/icons" sharp@0.35.4
-          ln -s "$RUNNER_TEMP/icons/node_modules" node_modules
-      - name: Build Apple silicon app
-        run: |
-          xcrun swiftc --version
-          bash desktop/mac/build.sh
-      - name: Check the extracted app
-        run: |
-          set -euo pipefail
-          zip=outputs/Jingyu-macOS-arm64.zip
-          mv outputs/鲸语桌宠-macOS-arm64.zip "$zip"
-          ditto -x -k "$zip" "$RUNNER_TEMP/unpacked"
-          app="$RUNNER_TEMP/unpacked/鲸语桌宠.app"
-          plutil -lint "$app/Contents/Info.plist"
-          test -x "$app/Contents/MacOS/Jingyu"
-          xcrun lipo "$app/Contents/MacOS/Jingyu" -verify_arch arm64
-          codesign --verify --deep --strict "$app"
-          for f in Whale.icns Courier.png Letter.png blue-spout.png; do
-            test -s "$app/Contents/Resources/$f"
-          done
-          shasum -a 256 "$zip"
+          python3 -m venv "$RUNNER_TEMP/installer"
+          "$RUNNER_TEMP/installer/bin/pip" install dmgbuild==2.0.0
+          echo "$RUNNER_TEMP/installer/bin" >> "$GITHUB_PATH"
+      - name: Build and verify universal DMG and Apple silicon ZIP
+        run: node desktop/mac/release.mjs --build
       - uses: actions/upload-artifact@v4
         with:
-          name: Jingyu-macOS-arm64
-          path: outputs/Jingyu-macOS-arm64.zip
+          name: Jingyu-macOS
+          path: outputs/desktop-preview-1/Jingyu-macOS-*
           compression-level: 0
           if-no-files-found: error
           retention-days: 7

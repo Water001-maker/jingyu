@@ -1,49 +1,50 @@
 import SwiftUI
 
-// The old app stored one global style. Let the first signed-in resident
-// inherit it once. Never overwrite another whale's settings at sign-out.
+// Remember the selected form only. Older versions also stored a rendering mode.
 struct PetStyle {
   let form: PetForm
-  let illustrated: Bool
 
   static func load(_ id: String?, defaults: UserDefaults = .standard) -> PetStyle {
-    let key = id.map { "petStyle." + $0 }
-    if let key, let saved = defaults.dictionary(forKey: key),
-      let name = saved["form"] as? String, let form = PetForm(rawValue: name),
-      let illustrated = saved["illustrated"] as? Bool
-    {
-      return PetStyle(form: form, illustrated: illustrated)
+    defaults.removeObject(forKey: "usePixelPet")
+    if let id, let saved = defaults.dictionary(forKey: "petStyle." + id) {
+      let style = PetStyle(form: PetForm.saved(saved["form"] as? String))
+      if saved["illustrated"] != nil || saved["form"] as? String != style.form.rawValue {
+        style.save(id, defaults: defaults)
+      }
+      return style
     }
-    let style = PetStyle(
-      form: PetForm(rawValue: defaults.string(forKey: "desktopForm") ?? "") ?? .whale,
-      illustrated: !defaults.bool(forKey: "usePixelPet"))
+    // Only the first resident without a saved form inherits the guest selection.
+    let style = PetStyle(form: PetForm.saved(defaults.string(forKey: "desktopForm")))
     if let id {
       style.save(id, defaults: defaults)
       defaults.removeObject(forKey: "desktopForm")
-      defaults.removeObject(forKey: "usePixelPet")
     }
     return style
   }
 
   func save(_ id: String?, defaults: UserDefaults = .standard) {
     if let id {
-      defaults.set(["form": form.rawValue, "illustrated": illustrated], forKey: "petStyle." + id)
+      defaults.set(["form": form.rawValue], forKey: "petStyle." + id)
     } else {
       defaults.set(form.rawValue, forKey: "desktopForm")
-      defaults.set(!illustrated, forKey: "usePixelPet")
     }
   }
 }
 
 enum PetForm: String, CaseIterable {
-  case whale, cat, dog, sailor, courier
+  case whale, cat, dog, courier
+
+  static func saved(_ name: String?) -> PetForm {
+    if name == "sailor" { return .courier }
+    return PetForm(rawValue: name ?? "") ?? .whale
+  }
+
   var name: String {
     switch self {
     case .whale: "小鱼"
     case .cat: "小猫"
     case .dog: "小狗"
-    case .sailor: "小人"
-    case .courier: "信使"
+    case .courier: "小信使"
     }
   }
 
@@ -74,121 +75,78 @@ enum PetForm: String, CaseIterable {
       }
     }
     let eye = blink ? "dd" : "nW"
-    let glint = blink ? (self == .sailor ? "pp" : "ww") : "nn"
-    if self == .sailor {
-      paint(
-        8, 19,
-        [
-          "nnbbbbbbnn", "nbbbnnbbbn", "nwwn..nwwn", "nmmn..nmmn", "nnnn..nnnn",
+    let glint = blink ? "ww" : "nn"
+    let cat = self == .cat
+    paint(
+      19, wag ? 9 : 11,
+      cat
+        ? [
+          "....nnn.", "...nwwwn", "...nwiwn", "....nyn.", "....non.", "...noyn.", "..nyyn..",
+          "nnoyn...", "nyyn....", "nnn.....",
+        ]
+        : [
+          "..nnnn..", ".nwwwwn.", "nwwiiwwn", "niinnnwn", ".nn.nyyn", "...nyyon", "nnnyyon.",
+          "nyyyon..", "nnnnn...",
         ])
-      if step != 0 {
-        paint(step == 1 ? 5 : 15, 21, [".nnnn.", "nwwwwn", "nnnnnn"])
-      }
-      paint(
-        5, 13,
-        [
-          "....nnnnnnnn....",
-          "...nwwrrrrwwnn..",
-          "..nccwtggtwccn..",
-          ".nccnwwrrwwnccn.",
-          ".nppnbbwwbbnppn.",
-          ".nddnwwwwwwnddn.",
-          "..nnnbbbbbbnnnn.",
-          "....nnnnnnnn....",
-        ])
-      paint(
-        3, 0,
-        [
-          ".......nnnnnnnn.....",
-          "....nnnwwwwwwwwnn...",
-          "...nwwwwwwiiiiiiin..",
-          "..nwwwwwwwwnnnwwin..",
-          "..nbbbbbbbngygnbbn..",
-          ".nnnnnnnnnnnynnnnn..",
-          "nttttttttttbbbbbdnn.",
-          ".nnnnnnnnnnnnnddddn.",
-          "..ndddppdppppnddddn.",
-          "..ndppppppppppndddn.",
-          "..np\(eye)ppppp\(eye)ppdnppn",
-          "..np\(glint)ppppp\(glint)ppddpdn",
-          "..nprrppppppprrpndn.",
-          "...nppppmmpppppdnn..",
-          "....nndppppppdnn....",
-          "......nnnnnnnn......",
-        ], head: true)
-    } else {
-      let cat = self == .cat
-      paint(
-        19, wag ? 9 : 11,
-        cat
-          ? [
-            "....nnn.", "...nwwwn", "...nwiwn", "....nyn.", "....non.", "...noyn.", "..nyyn..",
-            "nnoyn...", "nyyn....", "nnn.....",
-          ]
-          : [
-            "..nnnn..", ".nwwwwn.", "nwwiiwwn", "niinnnwn", ".nn.nyyn", "...nyyon", "nnnyyon.",
-            "nyyyon..", "nnnnn...",
-          ])
-      paint(
-        7, 13,
-        [
-          "...nnnnnnnnn....",
-          "..nyyyyyyyyonn..",
-          ".nwwwwyyyyyyyon.",
-          "nwwwwwwyyoyoyyon",
-          "nwwwwwiyyoyoyyon",
-          "nwwwwwiyyyyyyoon",
-          "nwwwwiiyyyyoooon",
-          "nnwiinnonnwiionn",
-          ".nwwn.nnn.nwwn..",
-          ".nwwn.....nwwn..",
-          ".nnnn.....nnnn..",
-        ])
-      if step == 1 { paint(5, 21, [".nnnn...nnnnn...", "nwwwwn.nwwwwn...", "nnnnnn.nnnnnn..."]) }
-      if step == 2 {
-        paint(9, 21, [".nnnn......nnnn..", "nwwwwn....nwwwwn.", "nnnnnn....nnnnnn."])
-      }
-      paint(
-        6, 14,
-        [".nnnnnnnnnnnn.", "ntcttttttttttn", ".nnnnggnttnttn", "....nyynnn.nn.", ".....nn......."])
-      paint(
-        1, 2,
-        cat
-          ? [
-            "...nnn.........nnn..",
-            "..nyyyn.......nyyyn.",
-            "..nyryynnnnnnnyrryn.",
-            "..nysryyyoyoyyrrsyn.",
-            "..nyyyyoyoyoyoyyyyn.",
-            ".nyyyyyyyyyyyyyyyyon",
-            ".nyyyyyyywwyyyyyyyon",
-            ".nyyywwwwwwwwyyyyyon",
-            ".nyw\(eye)wwwwww\(eye)wwyoon",
-            "nwwi\(glint)wwwwww\(glint)wiwwwn",
-            "nnwsswwwrrwwwwsswwnn",
-            "nwwwwwmwwmwwmwwwwwwn",
-            ".nnwwwwmmwmmwwwwinn.",
-            "...nniiiwwwwiiinn...",
-            ".....nnnnnnnnnn.....",
-          ]
-          : [
-            "......nnnnnnn.......",
-            "...nnnyyyyyyynnn....",
-            "..nmmoyyywwyyyommn..",
-            ".nmmoyyywwwyyyoommn.",
-            "nmmoyyyywwwyyyyoommn",
-            "nmmyyyywwwwyyyyyommn",
-            "nmmyyyyywwwyyyyyommn",
-            "nmny\(eye)yywwww\(eye)yyynmn",
-            "nnny\(glint)ywwwwww\(glint)yyynn",
-            ".nysswwwnnnnwwwssyn.",
-            ".nwwwwwwnnnwwwwwwwn.",
-            ".nwwwwmnwwnmwwwwwwn.",
-            "..nwwwwnnnnwwwwwin..",
-            "...nniiiirrriiinn...",
-            ".....nnnnrrnnnn.....",
-          ], head: true)
+    paint(
+      7, 13,
+      [
+        "...nnnnnnnnn....",
+        "..nyyyyyyyyonn..",
+        ".nwwwwyyyyyyyon.",
+        "nwwwwwwyyoyoyyon",
+        "nwwwwwiyyoyoyyon",
+        "nwwwwwiyyyyyyoon",
+        "nwwwwiiyyyyoooon",
+        "nnwiinnonnwiionn",
+        ".nwwn.nnn.nwwn..",
+        ".nwwn.....nwwn..",
+        ".nnnn.....nnnn..",
+      ])
+    if step == 1 { paint(5, 21, [".nnnn...nnnnn...", "nwwwwn.nwwwwn...", "nnnnnn.nnnnnn..."]) }
+    if step == 2 {
+      paint(9, 21, [".nnnn......nnnn..", "nwwwwn....nwwwwn.", "nnnnnn....nnnnnn."])
     }
+    paint(
+      6, 14,
+      [".nnnnnnnnnnnn.", "ntcttttttttttn", ".nnnnggnttnttn", "....nyynnn.nn.", ".....nn......."])
+    paint(
+      1, 2,
+      cat
+        ? [
+          "...nnn.........nnn..",
+          "..nyyyn.......nyyyn.",
+          "..nyryynnnnnnnyrryn.",
+          "..nysryyyoyoyyrrsyn.",
+          "..nyyyyoyoyoyoyyyyn.",
+          ".nyyyyyyyyyyyyyyyyon",
+          ".nyyyyyyywwyyyyyyyon",
+          ".nyyywwwwwwwwyyyyyon",
+          ".nyw\(eye)wwwwww\(eye)wwyoon",
+          "nwwi\(glint)wwwwww\(glint)wiwwwn",
+          "nnwsswwwrrwwwwsswwnn",
+          "nwwwwwmwwmwwmwwwwwwn",
+          ".nnwwwwmmwmmwwwwinn.",
+          "...nniiiwwwwiiinn...",
+          ".....nnnnnnnnnn.....",
+        ]
+        : [
+          "......nnnnnnn.......",
+          "...nnnyyyyyyynnn....",
+          "..nmmoyyywwyyyommn..",
+          ".nmmoyyywwwyyyoommn.",
+          "nmmoyyyywwwyyyyoommn",
+          "nmmyyyywwwwyyyyyommn",
+          "nmmyyyyywwwyyyyyommn",
+          "nmny\(eye)yywwww\(eye)yyynmn",
+          "nnny\(glint)ywwwwww\(glint)yyynn",
+          ".nysswwwnnnnwwwssyn.",
+          ".nwwwwwwnnnwwwwwwwn.",
+          ".nwwwwmnwwnmwwwwwwn.",
+          "..nwwwwnnnnwwwwwin..",
+          "...nniiiirrriiinn...",
+          ".....nnnnrrnnnn.....",
+        ], head: true)
     let tile = TileCache.get(grid.map { String($0) })
     let frame = NSImage(
       cgImage: TileCache.expanded(tile), size: CGSize(width: tile.width, height: tile.height))
@@ -230,7 +188,6 @@ struct WalkingFriend: View {
 
 struct ChangeStars: View {
   let start: Date
-  let illustrated: Bool
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 30)) { clock in
       Canvas { context, size in
@@ -238,22 +195,6 @@ struct ChangeStars: View {
         context.opacity = 1 - t * t
         for i in 0..<11 {
           let angle = Double(i) * 2.4
-          if illustrated {
-            let x = size.width / 2 + cos(angle) * (59 + 31 * t)
-            let y = size.height / 2 + sin(angle) * (43 + 23 * t) - 5 * t
-            let r: CGFloat = i.isMultiple(of: 2) ? 7 : 4
-            var star = Path()
-            star.move(to: CGPoint(x: x, y: y - r))
-            for j in 1...4 {
-              let a = Double(j - 1) * .pi / 2
-              star.addQuadCurve(
-                to: CGPoint(x: x + cos(a) * r, y: y + sin(a) * r),
-                control: CGPoint(x: x, y: y))
-            }
-            context.stroke(star, with: .color(.white), lineWidth: 1.4)
-            context.fill(star, with: .color(i.isMultiple(of: 2) ? .orange : .teal))
-            continue
-          }
           let x = (size.width / 2 + cos(angle) * (27 + 61 * t)).rounded()
           let y = (size.height / 2 + sin(angle) * (21 + 38 * t) - 10 * t).rounded()
           let color: Color = i % 2 == 0 ? .yellow : .seafoam

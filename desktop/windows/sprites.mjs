@@ -22,7 +22,7 @@ const heads = new Map()
 function face(form, closed) {
   const id = form + closed
   if (!heads.has(id)) {
-    const rows = data.friends[form === "cat" ? 10 : 11].map((row) =>
+    const rows = data.friends[form === "cat" ? 6 : 7].map((row) =>
       row.replaceAll("EE", closed ? "dd" : "nW").replaceAll("GG", closed ? "ww" : "nn"),
     )
     heads.set(id, rows)
@@ -223,12 +223,12 @@ function animal(t, form, pose) {
     sit = rest > 0.5
   const stride = walk ? sin(phase) : 0
   const y = round(rest * 3) - dance - (walk ? round(Math.abs(stride)) : 0)
-  stamp(data.friends[cat ? 4 : 5], 5, (sit ? 0 : -2) + round(beat * (sit ? 0.45 : 1)))
+  stamp(data.friends[cat ? 0 : 1], 5, (sit ? 0 : -2) + round(beat * (sit ? 0.45 : 1)))
   if (sit) {
-    stamp(data.friends[6].slice(0, 8), -6, 3)
+    stamp(data.friends[2].slice(0, 8), -6, 3)
     stamp(paw, 5, 8)
   } else {
-    stamp(data.friends[6].slice(0, 8), -7, 1 + y)
+    stamp(data.friends[2].slice(0, 8), -7, 1 + y)
     for (const side of [-1, 1]) {
       const lift = walk ? round(Math.max(0, side * Math.cos(phase)) * 2) : 0
       const x0 = side < 0 ? -7 : 2
@@ -238,7 +238,7 @@ function animal(t, form, pose) {
       box(x0 + round(stride * side) + 1, 6 + y, 2, 3, side < 0 ? "w" : "y")
       if (!reach) stamp(paw, x, pose.airborne ? 6 : 8 - lift)
     }
-    stamp(data.friends[9], -8, 2 + y)
+    stamp(data.friends[5], -8, 2 + y)
   }
   const headY = -10 + y + round(dy) + (sit ? 2 + round(0.55 * beat) : 0)
   stamp(face(form, closed), -13 + round(dx), headY)
