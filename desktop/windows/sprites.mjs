@@ -1,36 +1,7 @@
 import { drawStride } from "./stride.mjs"
 import { drawStanding } from "./pose-mesh.mjs"
-// Pixel poses share a baseline at y=12. A foot is drawn only once, never
-// composited over the standing frame. Parts are placed on integer grid points.
-import data from "./assets/art.mjs"
-const colors = data.palette
 const round = Math.round
 const sin = Math.sin
-function tools(c) {
-  const box = (x, y, w, h, key) => {
-    c.fillStyle = colors[key]
-    c.fillRect(round(x), round(y), w, h)
-  }
-  const stamp = (rows, x, y) => {
-    rows.forEach((row, j) => {
-      for (let i = 0; i < row.length; i++) if (row[i] !== ".") box(x + i, y + j, 1, 1, row[i])
-    })
-  }
-  return { box, stamp }
-}
-const heads = new Map()
-function face(form, closed) {
-  const id = form + closed
-  if (!heads.has(id)) {
-    const rows = data.friends[form === "cat" ? 6 : 7].map((row) =>
-      row.replaceAll("EE", closed ? "dd" : "nW").replaceAll("GG", closed ? "ww" : "nn"),
-    )
-    heads.set(id, rows)
-  }
-  return heads.get(id)
-}
-const paw = [".nnn.", "nwwwn", "nwiin", ".nnn."]
-
 // Each frame has its own trim rectangle and a body anchor. Align her torso,
 // not the bounding box of the trailing hair. Feet share the same baseline.
 const frames = [
@@ -156,11 +127,11 @@ function shade(ctx, design) {
   }
   ctx.putImageData(pixels, 0, 0)
 }
-let current
+const assembled = new Map()
 function assemble(design) {
   const role = design.role
   const key = [role, design.tint, design.intensity, design.light].join()
-  if (current?.key === key) return current
+  if (assembled.has(key)) return assembled.get(key)
   const canvas = document.createElement("canvas")
   canvas.width = 4 * 288
   canvas.height = 4 * 272
@@ -188,13 +159,19 @@ function assemble(design) {
     )
   }
   shade(c, design)
-  current = { key, canvas }
-  return current
+  if (assembled.size >= 6) assembled.delete(assembled.keys().next().value)
+  const entry = { canvas }
+  assembled.set(key, entry)
+  return entry
 }
 function drawCourier(c, pose) {
   const r = pose.touch
   let idx
-  if (r?.kind === "lift") idx = r.kick ? 13 : 12
+  if (pose.cuddle) {
+    c.translate(-19 * pose.cuddle, 0)
+    c.rotate(-0.13 * pose.cuddle)
+    idx = pose.cuddle > 0.5 ? 15 : 0
+  } else if (r?.kind === "lift") idx = r.kick ? 13 : 12
   else if (r?.kind === "land") idx = 14
   else if (r?.kind === "head") idx = 15
   else if (r?.kind === "feet") idx = 9
@@ -216,44 +193,8 @@ function drawCourier(c, pose) {
   c.drawImage(canvas, (idx % 4) * 288, Math.floor(idx / 4) * 272, 288, 272, -72, -72, 144, 136)
 }
 
-function animal(t, form, pose) {
-  const { box, stamp } = t
-  const { closed, rest, walk, phase, wave, dx, dy, dance, beat } = pose
-  const cat = form === "cat",
-    sit = rest > 0.5
-  const stride = walk ? sin(phase) : 0
-  const y = round(rest * 3) - dance - (walk ? round(Math.abs(stride)) : 0)
-  stamp(data.friends[cat ? 0 : 1], 5, (sit ? 0 : -2) + round(beat * (sit ? 0.45 : 1)))
-  if (sit) {
-    stamp(data.friends[2].slice(0, 8), -6, 3)
-    stamp(paw, 5, 8)
-  } else {
-    stamp(data.friends[2].slice(0, 8), -7, 1 + y)
-    for (const side of [-1, 1]) {
-      const lift = walk ? round(Math.max(0, side * Math.cos(phase)) * 2) : 0
-      const x0 = side < 0 ? -7 : 2
-      const reach = side < 0 && wave > 0
-      const x = x0 + round(stride * side * 2)
-      box(x0 + round(stride * side), 6 + y, 4, 4, "n")
-      box(x0 + round(stride * side) + 1, 6 + y, 2, 3, side < 0 ? "w" : "y")
-      if (!reach) stamp(paw, x, pose.airborne ? 6 : 8 - lift)
-    }
-    stamp(data.friends[5], -8, 2 + y)
-  }
-  const headY = -10 + y + round(dy) + (sit ? 2 + round(0.55 * beat) : 0)
-  stamp(face(form, closed), -13 + round(dx), headY)
-  if (sit) {
-    stamp(paw, -10, 8)
-    stamp(paw, -4, 8)
-  }
-  if (!sit && wave > 0) stamp(paw, -11, round(5 - 3 * wave))
-}
-export function drawFriend(c, form, pose) {
+export function drawFriend(c, pose) {
   c.save()
-  if (form === "sailor") drawCourier(c, pose)
-  else {
-    c.scale(4, 4)
-    animal(tools(c), form, pose)
-  }
+  drawCourier(c, pose)
   c.restore()
 }

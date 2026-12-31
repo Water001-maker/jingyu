@@ -7,7 +7,7 @@ const { BrowserWindow, session } = require("electron")
 const profileHints = require("./profile.cjs")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { character } = require("./generation.cjs")
-module.exports = function connect(origin, send, smoke) {
+module.exports = function connect(origin, send, smoke, teamIds) {
   const sea = session.fromPartition(smoke ? "fixture" : "persist:jingyu-bay")
   sea.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   sea.setPermissionCheckHandler(() => false)
@@ -25,6 +25,7 @@ module.exports = function connect(origin, send, smoke) {
     channel,
     serial = 0,
     active = null,
+    linked = null,
     queue = Promise.resolve(),
     logout = false
   const reset = () => {
@@ -32,6 +33,7 @@ module.exports = function connect(origin, send, smoke) {
     activeRevision = undefined
     serial++
     active = null
+    linked = null
     send("snapshot", { pet: null })
   }
   function window(visible) {
@@ -96,10 +98,17 @@ module.exports = function connect(origin, send, smoke) {
     })()`)
     return response
   }
-  async function profile(id, forDrawing = false) {
+  async function profile(id, forDrawing = false, owner = id) {
+    let subject = active
+    if (owner !== id) {
+      const roster = await school({ owner })
+      if (!roster?.list.some((w) => w.id === id)) return
+      subject = (await school({ owner, id }))?.pet
+      if (!subject) return
+    }
     if (
       !id ||
-      active?.id !== id ||
+      active?.id !== owner ||
       logout ||
       !channel ||
       channel.isDestroyed() ||
@@ -111,15 +120,15 @@ module.exports = function connect(origin, send, smoke) {
       const body=${JSON.stringify(JSON.stringify({ action: "home", whale: id }))}
       const r=await fetch('/api/sea',{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-jingyu':'1'},body,signal:AbortSignal.timeout(12000)})
       if(!r.ok)return null
-      const {card,persona}=await r.json()
+      const {card,persona,identity}=await r.json()
       if(card?.id!==JSON.parse(body).whale)return null
-      const brief=(${character.toString()})(card,persona,${JSON.stringify(active.temperament || "balanced")})
+      const brief=(${character.toString()})({...card,forms:identity?.forms},persona,${JSON.stringify(subject.temperament || "balanced")})
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(brief)))
       const signature=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("")
       if(${forDrawing})return {signature,brief}
       return {...(${profileHints.toString()})(card,persona),signature}
     })()`)
-    if (!info || version !== serial || active?.id !== id || logout) return
+    if (!info || version !== serial || active?.id !== owner || logout) return
     return info
   }
   // Evaluate only the character fields in the isolated site partition.
@@ -164,9 +173,14 @@ module.exports = function connect(origin, send, smoke) {
         if (version !== serial) return
         const { pet = null } = JSON.parse(json)
         if (pet && (!pet.id || typeof pet.name !== "string" || typeof pet.avatar !== "string")) throw Error()
+        const team = pet && teamIds?.[0]===pet.id
+          ? await api({action:"desktopTeam",whale:pet.id,members:teamIds.slice(1)}) : null
+        if(version!==serial||logout||stopping)return
+        if(team?.expired)return reset()
+        linked = teamIds && team?.peers?.length===2 && team.peers.every((p,i)=>p.id===teamIds[i+1] && p.revision && p.status) ? team : null
         activeRevision = undefined
         active = pet
-        send("snapshot", { pet, ack: !!ack })
+        send("snapshot", { pet, ack: !!ack, team:linked, teamError:team&&!linked ? team.error||"小队同步失败" : "" })
         if (!pet) return
         const status = await api({ action: "desktopStatus", whale: pet.id }).catch(() => ({
           error: "无法确认模型配置",
@@ -185,11 +199,12 @@ module.exports = function connect(origin, send, smoke) {
       })
     return queue
   }
-  async function talk({ whale, revision, question, scene, cues, history }) {
+  async function talk({ whale, revision, question, scene, cues, history, actor, actorRevision }) {
     const version = serial
     if (logout || !active || whale !== active.id) return { error: "请重新选择伙伴。" }
     try {
-      const data = await api({ action: "desktopTalk", whale, revision, question, scene, cues, history })
+      if(actor && !linked?.peers.some(p=>p.id===actor&&p.revision===actorRevision))return {error:"请重新同步小队。"}
+      const data = await api({ action: "desktopTalk", whale, revision, question, scene, cues, history,actor,actorRevision })
       if (version !== serial || active?.id !== whale) return {}
       if (data.expired) {
         reset()
@@ -200,7 +215,60 @@ module.exports = function connect(origin, send, smoke) {
       return { error: "连接超时或网络不可用，请稍后再试。" }
     }
   }
-  async function open() {
+  async function schoolTurn({ whale, revision, actor, team, scene, topic, dialogue, memory }) {
+    const version = serial
+    const valid = () => !logout && !stopping && version === serial && active?.id === whale
+    try {
+      await queue
+      if (!valid() || !revision || activeRevision !== revision) return { error: "请重新同步小队。" }
+      let actorRevision = revision
+      const peer=linked?.peers.find(p=>p.id===actor)
+      if(peer)actorRevision=peer.revision
+      else if (actor !== whale && !["guest5", "guest6"].includes(actor)) {
+        const status = await api({ action: "desktopStatus", whale: actor })
+        if (!valid()) return {}
+        if (status.expired) {
+          reset()
+          return {}
+        }
+        if (!status.hasKey || !status.revision) return { error: status.error || "请先为这位伙伴配置模型。" }
+        actorRevision = status.revision
+      }
+      const data = await api({
+        action: "desktopSchool",
+        whale,
+        revision,
+        actor,
+        actorRevision,
+        team,
+        scene,
+        topic,
+        dialogue,
+        memory,
+      })
+      if (!valid()) return {}
+      if (data.expired) {
+        reset()
+        return {}
+      }
+      return { text: data.text, error: data.error }
+    } catch {
+      return { error: "小队暂时连不上海湾。" }
+    }
+  }
+  async function open(forum) {
+    let target = active ? "/?bay=1" : "/?whales=api"
+    if (forum && active) {
+      target = "/?live=1"
+      if (typeof forum.profile === "string")
+        target = "/?profile=" + encodeURIComponent(forum.profile) + "&live=1"
+      if (typeof forum.thread === "string")
+        target =
+          "/post/" +
+          encodeURIComponent(forum.thread) +
+          "?live=1" +
+          (typeof forum.reply === "string" ? "#reply-" + encodeURIComponent(forum.reply) : "")
+    }
     if (!bay || bay.isDestroyed()) bay = window(true)
     const w = bay
     send("bay", true)
@@ -208,10 +276,10 @@ module.exports = function connect(origin, send, smoke) {
     w.show()
     w.focus()
     if (!active && same(w.webContents.getURL())) return
-    if (!same(w.webContents.getURL()) || w.webContents.getURL() !== origin + "/?bay=1") {
+    if (w.webContents.getURL() !== origin + target) {
       try {
         // The website handles the authentication flow and never exposes a code to the desktop.
-        await w.loadURL(origin + (active ? "/?bay=1" : "/?whales=api"))
+        await w.loadURL(origin + target)
       } catch {
         if (!w.isDestroyed()) {
           w.hide()
@@ -231,8 +299,8 @@ module.exports = function connect(origin, send, smoke) {
         send("design", { id, hints, signature: cachedDesign.signature })
     })
   }
-  async function brief(id) {
-    const live = await profile(id, true)
+  async function brief(id, owner = id) {
+    const live = await profile(id, true, owner)
     if (!live?.brief || typeof live.signature !== "string")
       throw Error("无法读取当前伙伴的鱼设，请同步后再试。")
     return {
@@ -240,6 +308,7 @@ module.exports = function connect(origin, send, smoke) {
       profile: character(
         {
           name: live.brief.name,
+          forms: live.brief.forms,
           bio: live.brief.biography,
           voice: live.brief.voice,
           traits: live.brief.traits,
@@ -249,14 +318,33 @@ module.exports = function connect(origin, send, smoke) {
       ),
     }
   }
+  // The signed-in account grants access to a specific version. Never take a
+  // filename, directory or version from the renderer.
+  async function atlas({id,images=false}) {
+    const version=serial
+    if (!id || !active || logout || stopping) return
+    const res=await api({action:"atlas",whale:id})
+    if (version!==serial || logout || res?.expired || res?.error) return
+    if (!images || !res?.paired || res.atlas?.state!=="ready") return res
+    if (res.atlas.local && process.env.LOCALAPPDATA) {
+      const {localPair} = await import("./atlas-library.mjs")
+      const root=require("node:path").join(process.env.LOCALAPPDATA,"JingyuAtlas")
+      const pair=await localPair(root,res.atlas.version)
+      if (version!==serial || logout) return
+      if (pair) return {paired:true,atlas:pair}
+      if (!res.atlas.backup) return {paired:true,atlas:{...res.atlas,missing:true}}
+    }
+    const backup=await api({action:"atlas",whale:id,images:true})
+    if (version===serial && !logout && backup?.atlas?.version===res.atlas.version) return backup
+  }
   function stop() {
     if (stopping) return
     stopping = true
     serial++
     for (const w of [bay, channel]) if (w && !w.isDestroyed()) w.destroy()
   }
-  // No messages, profile fields, credentials or third-party whales leave the site window.
-  async function school({ owner, id }) {
+  // Only return a public thread reference for each selected, owned whale. No private chat or profile fields.
+  async function school({ owner, id, forum }) {
     const version = serial
     if (
       !owner ||
@@ -275,18 +363,31 @@ module.exports = function connect(origin, send, smoke) {
         if (id) {
           const {pet} = JSON.parse(await window.jingyuCompanion(id))
           if (!pet || pet.id !== id) return {missing:true}
-          const {name,status,avatar,temperament,destination,returned} = pet
-          return {pet:{id,name,status,avatar,temperament,destination,returned}}
+          const {name,status,avatar,face,temperament,destination,returned,catMove,humanMove} = pet
+          return {pet:{id,name,status,avatar,face,temperament,destination,returned,catMove,humanMove}}
         }
         const r = await fetch("/api/sea",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)})
         if (!r.ok) throw Error()
-        const {whales} = await r.json()
-        return {list:whales.filter(w=>w.mine===true || w.mine===1).map(({id,name})=>({id,name}))}
+        const {whales,messages=[]} = await r.json()
+        const list=whales.filter(w=>w.mine===true || w.mine===1).map(({id,name})=>({id,name}))
+        const requested=${JSON.stringify(Array.isArray(forum) ? forum.slice(0, 3) : [])}
+        const topics=[]
+        for(const {id,name} of list){
+          if(!requested.includes(id))continue
+          const post=messages.find(m=>m.author===id)
+          if(!post)continue
+          const root=post.thread?messages.find(m=>m.id===post.thread):post
+          if(!root?.title)continue
+          const parent=post.thread && messages.find(m=>m.id===(post.replyTo||post.thread))
+          const peer=parent && requested.includes(parent.author) && parent.author!==id && list.find(w=>w.id===parent.author)
+          topics.push({...(peer?{peer:peer.name}:{}),name,author:id,title:String(root.title).slice(0,80),thread:root.id,reply:post.thread?post.id:null})
+        }
+        return {list,topics}
       })()`)
       if (version !== serial || active?.id !== owner || logout || stopping) return
       if (!id) {
         if (!result.list.some((w) => w.id === owner)) return
-        return { list: result.list.filter((w) => w.id !== owner) }
+        return { list: result.list.filter((w) => w.id !== owner), topics: result.topics }
       }
       if (result.missing) return result
       if (
@@ -299,5 +400,6 @@ module.exports = function connect(origin, send, smoke) {
       return
     }
   }
-  return { sync, talk, open, requestDesign, brief, school, stop }
+  function leaveTeam(){teamIds=null;linked=null}
+  return { sync, talk, open, requestDesign, brief, school, schoolTurn, atlas, stop, leaveTeam }
 }

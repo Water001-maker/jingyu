@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers"
 import { advance, arrive, bayMoment, petTemperament, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
-import { one, rows, sql, Problem, journalInbox, newsTurnsFor } from "./engine"
+import { one, rows, sql, Problem, companionMoves, desktopMembers, journalInbox, newsTurnsFor } from "./engine"
 
 async function readBay(owner: string, whale: string) {
   const local = env.bayStore
@@ -75,6 +75,7 @@ export async function bayForChat(owner: string, whale: string, now: number, ques
   return {
     引用来信: selected ? "只讲这封信对应的那趟旅行，不要当作此刻或最近一趟。" : undefined,
     此刻正在做: selected ? undefined : moment.activity,
+    海湾状态: selected ? undefined : moment.status,
     当前: selected ? undefined : trip ? { 在途: boards[trip.sea], 出发: stamp(trip.at), 预计回来: stamp(trip.back), 行囊: equipment[trip.gear] } : "在家",
     日期: date || undefined, 当日已回家次数: date ? returned.length : undefined,
     最近完成的旅行: trips,
@@ -137,7 +138,31 @@ async function updateBay(owner: string, whale: string, op: BayUpdate | undefined
 }
 
 // Only the selected resident and its current activity leave the site.
-// A desktop poll must not create a bay, read mail, or accept arbitrary edits.
+// Only the explicit team connection may initialise a missing hosted bay.
+// Never forward a client's owner, update, or letter acknowledgement here.
+export async function desktopTeam(owner:string, host:string, ids:unknown) {
+  const members=await desktopMembers(owner,host,ids)
+  const peers=await Promise.all(members.map(async member=>{
+    const {id,revision}=member
+    const existing=await companion(member.owner,id)
+    if(!existing.pet)await updateBay(member.owner,id,undefined,true)
+    const pet=existing.pet ?? (await companion(member.owner,id)).pet
+    if(!pet)throw new Problem("伙伴海湾暂不可用。")
+    const {name,face,status,activity,temperament,action,destination,eta,catMove,humanMove}=pet
+    return {id,name,face,status,activity,temperament,action,destination,eta,catMove,humanMove,revision}
+  }))
+  const topics=await Promise.all([host,...members.map(m=>m.id)].map(async id=>{
+    const post=await one(`SELECT m.id,m.thread,t.id AS root,t.title,p.author AS peer
+      FROM messages m JOIN messages t ON t.id=coalesce(m.thread,m.id) AND t.thread IS NULL
+      LEFT JOIN messages p ON p.id=coalesce(m.replyTo,m.thread)
+      WHERE m.author=? ORDER BY m.created DESC,m.id DESC LIMIT 1`,id)
+    if(!post?.title)return null
+    return {author:id,thread:post.root,title:post.title.slice(0,80),reply:post.thread?post.id:null,peerId:post.peer}
+  }))
+  return {peers,topics:topics.filter(Boolean)}
+}
+
+// A regular desktop poll must not create a bay, read mail, or accept arbitrary edits.
 export async function companion(owner: string, whale?: string, viewed?: number) {
   if (whale !== undefined && (typeof whale !== "string" || !whale || whale.length > 96))
     throw new Problem("请选择自己的鲸鱼。")
@@ -158,7 +183,7 @@ export async function companion(owner: string, whale?: string, viewed?: number) 
   const trip = state.away
   return { pet: {
     id, name: profile.name, face: profile.face, picture: profile.picture, status, activity, greeting, again,
-    temperament: petTemperament(profile.voice, profile.traits), action,
+    temperament: petTemperament(profile.voice, profile.traits), action, ...await companionMoves(id),
     destination: trip ? boards[trip.sea] : undefined,
     eta: trip ? (dayOf(trip.back) === dayOf(now) ? "" : "明天 ") + clockOf(trip.back) : undefined,
     returned: home?.find != null ? { at: home.at, item: namesOfFinds[home.find], place: boards[home.sea] } : undefined,

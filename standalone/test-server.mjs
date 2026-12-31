@@ -141,7 +141,7 @@ try {
   const persisted=await sql("SELECT count(*) AS n FROM bay_state WHERE whale=?",id).first()
   assert.equal(persisted.n,env.DEEPOCEAN_BAY_DIR?0:1)
   console.log("PASS · "+(env.DEEPOCEAN_BAY_DIR?"SQLite + MySQL":"MySQL")+" bay ownership and concurrent updates")
-  await manage("settings",{provider:"ds",model:"deepseek-flash",enabled:true,pace:2,budget:48000,output:384,key:"fixture-only-token"})
+  await manage("settings",{provider:"ds",model:"deepseek-flash",enabled:true,pace:2,budget:48000,desktopBudget:20000,output:384,key:"fixture-only-token"})
   const {revision}=await manage("home")
   assert.equal((await api({action:"memory",whale:id,memory:"旧入口"})).status,400)
   const {pair} = await manage("talk",{question:"独立版测试的口令是什么？",localExcerpt:"独立版测试的口令是蓝橘子。",revision})
@@ -166,7 +166,8 @@ try {
   const friend=await manage("desktopTalk",{...request,scene:"companion",cues:["pink","left","design"],title:"never relay this"})
   assert.equal(friend.text,"左边的粉色小伙伴，你好呀！")
   const after=await manage("home")
-  assert.equal(after.used,home.used+330)
+  assert.equal(after.used,home.used)
+  assert.equal(after.desktopUsed,330)
   assert.deepEqual(after.pairs,home.pairs)
   console.log("PASS · desktop labels, role history, ownership, revision, metering and isolation")
   const rpc = token=>call("/api/mcp",JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",

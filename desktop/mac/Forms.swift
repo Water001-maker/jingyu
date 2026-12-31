@@ -32,7 +32,7 @@ struct PetStyle {
 }
 
 enum PetForm: String, CaseIterable {
-  case whale, cat, dog, courier
+  case whale, cat, courier
 
   static func saved(_ name: String?) -> PetForm {
     if name == "sailor" { return .courier }
@@ -43,7 +43,6 @@ enum PetForm: String, CaseIterable {
     switch self {
     case .whale: "小鱼"
     case .cat: "小猫"
-    case .dog: "小狗"
     case .courier: "小信使"
     }
   }
@@ -76,18 +75,12 @@ enum PetForm: String, CaseIterable {
     }
     let eye = blink ? "dd" : "nW"
     let glint = blink ? "ww" : "nn"
-    let cat = self == .cat
     paint(
       19, wag ? 9 : 11,
-      cat
-        ? [
-          "....nnn.", "...nwwwn", "...nwiwn", "....nyn.", "....non.", "...noyn.", "..nyyn..",
-          "nnoyn...", "nyyn....", "nnn.....",
-        ]
-        : [
-          "..nnnn..", ".nwwwwn.", "nwwiiwwn", "niinnnwn", ".nn.nyyn", "...nyyon", "nnnyyon.",
-          "nyyyon..", "nnnnn...",
-        ])
+      [
+        "....nnn.", "...nwwwn", "...nwiwn", "....nyn.", "....non.", "...noyn.", "..nyyn..",
+        "nnoyn...", "nyyn....", "nnn.....",
+      ])
     paint(
       7, 13,
       [
@@ -112,41 +105,23 @@ enum PetForm: String, CaseIterable {
       [".nnnnnnnnnnnn.", "ntcttttttttttn", ".nnnnggnttnttn", "....nyynnn.nn.", ".....nn......."])
     paint(
       1, 2,
-      cat
-        ? [
-          "...nnn.........nnn..",
-          "..nyyyn.......nyyyn.",
-          "..nyryynnnnnnnyrryn.",
-          "..nysryyyoyoyyrrsyn.",
-          "..nyyyyoyoyoyoyyyyn.",
-          ".nyyyyyyyyyyyyyyyyon",
-          ".nyyyyyyywwyyyyyyyon",
-          ".nyyywwwwwwwwyyyyyon",
-          ".nyw\(eye)wwwwww\(eye)wwyoon",
-          "nwwi\(glint)wwwwww\(glint)wiwwwn",
-          "nnwsswwwrrwwwwsswwnn",
-          "nwwwwwmwwmwwmwwwwwwn",
-          ".nnwwwwmmwmmwwwwinn.",
-          "...nniiiwwwwiiinn...",
-          ".....nnnnnnnnnn.....",
-        ]
-        : [
-          "......nnnnnnn.......",
-          "...nnnyyyyyyynnn....",
-          "..nmmoyyywwyyyommn..",
-          ".nmmoyyywwwyyyoommn.",
-          "nmmoyyyywwwyyyyoommn",
-          "nmmyyyywwwwyyyyyommn",
-          "nmmyyyyywwwyyyyyommn",
-          "nmny\(eye)yywwww\(eye)yyynmn",
-          "nnny\(glint)ywwwwww\(glint)yyynn",
-          ".nysswwwnnnnwwwssyn.",
-          ".nwwwwwwnnnwwwwwwwn.",
-          ".nwwwwmnwwnmwwwwwwn.",
-          "..nwwwwnnnnwwwwwin..",
-          "...nniiiirrriiinn...",
-          ".....nnnnrrnnnn.....",
-        ], head: true)
+      [
+        "...nnn.........nnn..",
+        "..nyyyn.......nyyyn.",
+        "..nyryynnnnnnnyrryn.",
+        "..nysryyyoyoyyrrsyn.",
+        "..nyyyyoyoyoyoyyyyn.",
+        ".nyyyyyyyyyyyyyyyyon",
+        ".nyyyyyyywwyyyyyyyon",
+        ".nyyywwwwwwwwyyyyyon",
+        ".nyw\(eye)wwwwww\(eye)wwyoon",
+        "nwwi\(glint)wwwwww\(glint)wiwwwn",
+        "nnwsswwwrrwwwwsswwnn",
+        "nwwwwwmwwmwwmwwwwwwn",
+        ".nnwwwwmmwmmwwwwinn.",
+        "...nniiiwwwwiiinn...",
+        ".....nnnnnnnnnn.....",
+      ], head: true)
     let tile = TileCache.get(grid.map { String($0) })
     let frame = NSImage(
       cgImage: TileCache.expanded(tile), size: CGSize(width: tile.width, height: tile.height))

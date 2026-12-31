@@ -1,4 +1,4 @@
-// Only the foreground window is inspected. No screenshots, window titles,
+// Check the foreground window and whether the desktop covers it. No screenshots, window titles,
 // input hooks or process inventory. Output is one of four fixed categories.
 using System;
 using System.Diagnostics;
@@ -13,13 +13,41 @@ class Activity {
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder name,int count);
     [DllImport("shell32")] static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h,int attribute,out int value,int size);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int size; public Rect bounds,work; public int flags; }
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int x,y; }
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h,out Rect rect);
+    [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h,int flags);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    static string WindowClass(IntPtr h) {
+        var cls=new StringBuilder(120);
+        GetClassName(h,cls,cls.Capacity);
+        return cls.ToString();
+    }
+    static bool Desktop(string cls) {
+        return cls=="Progman" || cls=="WorkerW" || cls=="Shell_TrayWnd" || cls=="Shell_SecondaryTrayWnd";
+    }
+    static bool CoversMonitor(Rect r,Rect bounds) {
+        return r.left<=bounds.left && r.right>=bounds.right && r.top<=bounds.top && r.bottom>=bounds.bottom;
+    }
+    static bool DesktopAtCenter(IntPtr h,Rect r) {
+        var center=new Point { x=(r.left+r.right)/2,y=(r.top+r.bottom)/2 };
+        var root=GetAncestor(WindowFromPoint(center),2); // GA_ROOT
+        return root!=IntPtr.Zero && root!=h && Desktop(WindowClass(root));
+    }
     static readonly HashSet<string> games = new HashSet<string>(
       "deltaforce deltaforceclient-win64-shipping deltaforceclient deltaforceclient-win64-test dfm dfmclient-win64-shipping tgame tgame-win64-shipping valorant-win64-shipping valorant cs2 csgo dota2 r5apex r5apex_dx12 overwatch tslgame rainbow6 rainbow6_dx11 rainbow6_vulkan fortniteclient-win64-shipping gta5 gta5_enhanced rdr2 eldenring cyberpunk2077 blackmythwukong b1-win64-shipping yuanshen genshinimpact starrail zenlesszonezero narakabladepoint naraka wow wowclassic war3 warcraft3 destiny2 cod cod22 bf2042 robloxplayerbeta minecraft.windows javaw_minecraft helldivers2 palworld-win64-shipping ffxiv_dx11 warframe.x64 rocketleague deadbydaylight-win64-shipping monsterhunterwilds".Split(' '),StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> video = new HashSet<string>(
       "chrome msedge firefox brave opera arc vivaldi browser 360chrome 360se qqbrowser bilibili bilibilidesktop 哔哩哔哩 vlc potplayermini64 potplayermini mpv wmplayer mediaplayer mpc-hc64 mpc-be64 douyin 抖音 huya douyu qqlive iqiyi youku obs64 obs32 livehime bilibililive douyulive huyaLive qqmusic cloudmusic".Split(' '),StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> office = new HashSet<string>(
       "winword excel powerpnt onenote wps et wpp notepad code devenv photoshop premiere illustrator acrobat acrord32 explorer applicationframehost blender figma wechat weixin teams zoom dingtalk".Split(' '),StringComparer.OrdinalIgnoreCase);
-    static string Classify(string name,string cls,string path,bool direct3D) {
+    static string Classify(string name,string cls,string path,bool direct3D,bool fullscreen) {
+        if(Desktop(cls))return "normal";
         name=name.ToLowerInvariant();
         if(games.Contains(name)||name=="league of legends"||name=="league of legends (tm) client")return "game";
         if(video.Contains(name))return "media";
@@ -28,43 +56,67 @@ class Activity {
             (name=="javaw"&&(cls=="GLFW30"||cls=="LWJGL"))||
             name.EndsWith("-win64-shipping")||name.EndsWith("-win64-shipping-eac")||
             path.IndexOf(@"\steamapps\common\",StringComparison.OrdinalIgnoreCase)>=0||
-            path.IndexOf(@"\XboxGames\",StringComparison.OrdinalIgnoreCase)>=0||direct3D)return "game";
+            path.IndexOf(@"\XboxGames\",StringComparison.OrdinalIgnoreCase)>=0||
+            (direct3D && fullscreen))return "game";
         return "normal";
     }
-    static string Sample(int owner) {
-        var h=GetForegroundWindow();
+    internal static string SampleWindow(IntPtr h,int owner) {
         int pid,state;
         if(h==IntPtr.Zero||GetWindowThreadProcessId(h,out pid)==0)return null;
-        if(pid==owner)return null;
-        var cls=new StringBuilder(120); GetClassName(h,cls,cls.Capacity);
-        bool d3d=SHQueryUserNotificationState(out state)==0&&state==3;
+        var cls=WindowClass(h);
+        if(pid==owner || Desktop(cls))return "normal";
+        // Win+D, minimising, and switching virtual desktops can leave an old HWND in front.
+        int cloak;
+        if(!IsWindowVisible(h) || IsIconic(h) ||
+           (DwmGetWindowAttribute(h,14,out cloak,sizeof(int))==0 && cloak!=0))return "normal";
+        Rect rect;
+        var monitor=MonitorFromWindow(h,0);
+        if(monitor==IntPtr.Zero || !GetWindowRect(h,out rect) ||
+           rect.right<=rect.left || rect.bottom<=rect.top)return "normal";
+        // Notification state is global. A background game must not turn any window into a game.
+        var info=new MonitorInfo { size=Marshal.SizeOf(typeof(MonitorInfo)) };
+        bool d3d=SHQueryUserNotificationState(out state)==0 && state==3;
+        bool fullscreen=d3d && GetMonitorInfo(monitor,ref info) && CoversMonitor(rect,info.bounds);
         string name="",path="";
         try {
             using(var p=Process.GetProcessById(pid)){
                 name=p.ProcessName;
-                if(games.Contains(name)||video.Contains(name)||office.Contains(name))
-                    return Classify(name,cls.ToString(),"",d3d);
-                if(pid!=previous){
-                    previous=pid;
-                    previousPath="";
-                    try {previousPath=p.MainModule.FileName;} catch {}
+                if(!games.Contains(name) && !video.Contains(name) && !office.Contains(name)){
+                    if(pid!=previous){
+                        previous=pid;
+                        previousPath="";
+                        try {previousPath=p.MainModule.FileName;} catch {}
+                    }
+                    path=previousPath;
                 }
-                path=previousPath;
             }
         } catch {}
-        return Classify(name,cls.ToString(),path,d3d);
+        var result=Classify(name,cls,path,d3d,fullscreen);
+        if(result=="game" && DesktopAtCenter(h,rect))return "normal";
+        return result;
     }
     static int previous;
     static string previousPath="";
+    // Ignore a short focus handoff, but don't keep the previous game state indefinitely.
+    static string StableSample(string value,ref int missing) {
+        if(value!=null){missing=0;return value;}
+        return ++missing>=3 ? "normal" : null;
+    }
     static int Main(string[] args) {
         if(args.Length==0)return 1;
         if(args[0]=="test"){
-            if(Classify("chrome","","",true)!="media"||Classify("Bilibili","","",true)!="media"||
-               Classify("obs64","","",true)!="media"||Classify("POWERPNT","","",true)!="office"||
-               Classify("DeltaForceClient-Win64-Shipping","","",false)!="game"||
-               Classify("unknown","UnityWndClass","",false)!="game"||
-               Classify("unknown","",@"C:\steamapps\common\game\a.exe",false)!="game"||
-               Classify("unknown","","",true)!="game"||Classify("unknown","","",false)!="normal")return 1;
+            int gaps=0;
+            if(Classify("chrome","","",true,true)!="media"||Classify("Bilibili","","",true,true)!="media"||
+               Classify("obs64","","",true,true)!="media"||Classify("POWERPNT","","",true,true)!="office"||
+               Classify("DeltaForceClient-Win64-Shipping","UnrealWindow","",false,false)!="game"||
+               Classify("unknown","UnityWndClass","",false,false)!="game"||
+               Classify("unknown","",@"C:\steamapps\common\game\a.exe",false,false)!="game"||
+               Classify("unknown","","",true,true)!="game"||Classify("unknown","","",false,true)!="normal"||
+               Classify("unknown","","",true,false)!="normal"||Classify("","WorkerW","",true,true)!="normal"||
+               Classify("explorer","Progman","",true,true)!="normal"||
+               StableSample(null,ref gaps)!=null||StableSample("game",ref gaps)!="game"||
+               StableSample(null,ref gaps)!=null||StableSample(null,ref gaps)!=null||
+               StableSample(null,ref gaps)!="normal")return 1;
             Console.WriteLine("ok");return 0;
         }
         Console.InputEncoding=new UTF8Encoding(false);
@@ -72,14 +124,16 @@ class Activity {
         if(extra!=null)foreach(string game in extra.Split('|'))if(game.Length>0)games.Add(game);
         using(var parent=Process.GetProcessById(int.Parse(args[0]))){
             string last="";
+            int missing=0;
             while(!parent.HasExited){
                 string value=null;
-                try{value=Sample(parent.Id);}catch{}
+                try{value=SampleWindow(GetForegroundWindow(),parent.Id);}catch{}
+                value=StableSample(value,ref missing);
                 if(value!=null&&value!=last){
                     try{Console.WriteLine(value);Console.Out.Flush();}catch(IOException){break;}
                     last=value;
                 }
-                Thread.Sleep(450);
+                Thread.Sleep(250);
             }
         }
         return 0;

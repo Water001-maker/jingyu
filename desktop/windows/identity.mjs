@@ -22,7 +22,9 @@ export function identity(pet, choice = 0) {
     ["calm", "curious", "lively"][pet?.design?.mood] ||
     (Object.hasOwn(rhythm, pet?.temperament) ? pet.temperament : "balanced")
   const [speed, pace, favorite, defaultRole] = rhythm[nature]
-  const hints = pet?.design || {}
+  const hints =
+    pet?.design ||
+    (pet?.id === "guest5" ? { role: 2, hue: 3 } : pet?.id === "guest6" ? { role: 1, hue: 4 } : {})
   const personal = index(hints.interest, gestures.length) ? hints.interest : favorite
   const seed = seedOf(
     [pet?.id || "guest", pet?.name || "", nature, hints.role, hints.hue, personal].join("/"),
@@ -57,8 +59,17 @@ export function identity(pet, choice = 0) {
   }
 }
 export function chooseIdle(person, pet, pool, last) {
-  const favorite = person.favorite
+  const favorite = gestures.includes(pet?.humanMove) ? pet.humanMove : person.favorite
   if (favorite !== last && Math.random() < 0.46) return favorite
   const options = pool(pet, last)
   return options[Math.floor(Math.random() * options.length)]
+}
+
+// Keep explicitly selected outfits. Only choose an unused base when defaults coincide.
+export function distinctDesign(base, others) {
+  if (base.atlas || base.choice === -1) return base
+  const used = new Set(others.filter((d) => d && !d.atlas).map((d) => d.role))
+  if (!used.has(base.role)) return base
+  const role = roles.findIndex((_, i) => !used.has(i))
+  return role < 0 ? base : { ...base, role, name: roles[role] }
 }

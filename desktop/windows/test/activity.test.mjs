@@ -11,6 +11,48 @@ test("native foreground rules distinguish games, office and full-screen media", 
   const exe = fileURLToPath(new URL("../assets/activity.exe", import.meta.url))
   assert.equal(execFileSync(exe, ["test"], { windowsHide: true, encoding: "utf8" }).trim(), "ok")
 })
+test("a game window on an isolated desktop stops hiding pets when minimized or hidden", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jingyu-window-"))
+  const exe = join(dir, "fixture-win64-shipping.exe")
+  t.after(() => {
+    try {
+      unlinkSync(exe)
+    } finally {
+      rmdirSync(dir)
+    }
+  })
+  const compiler = join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+  const opts = { cwd: fileURLToPath(new URL("../", import.meta.url)), windowsHide: true, encoding: "utf8" }
+  execFileSync(compiler, [
+    "/nologo", "/codepage:65001", "/target:exe", "/platform:x64", "/main:WindowTest",
+    "/out:" + exe, "activity.cs", "test\\activity-window.cs",
+  ], opts)
+  assert.deepEqual(execFileSync(exe, [], opts).trim().split(/\s+/), ["normal", "game", "normal", "game", "normal"])
+})
+test("leaving a game restores the pet quickly and a focus bounce cancels the restore", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const changes = []
+  const monitor = new Modes("", (status) => changes.push(status.blocked))
+  monitor.sample("game")
+  monitor.sample("normal")
+  t.mock.timers.tick(300)
+  assert.equal(monitor.blocked, true)
+  monitor.sample("game")
+  t.mock.timers.tick(1000)
+  assert(!changes.includes(false))
+  for (const category of ["normal", "office", "media"]) {
+    monitor.sample("game")
+    monitor.sample(category)
+    t.mock.timers.tick(450)
+    assert.equal(monitor.blocked, false)
+    assert.equal(monitor.category, category)
+  }
+  monitor.sample("game")
+  monitor.sample("normal")
+  monitor.stop()
+  t.mock.timers.tick(1000)
+  assert.equal(monitor.blocked, true)
+})
 test("auto receives only a category from the native process and manual modes persist", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "jingyu-mode-"))
   const file = join(dir, "display-mode.json")

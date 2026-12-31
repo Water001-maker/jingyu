@@ -1,14 +1,19 @@
+import { swims } from "./behavior.mjs"
 // Desktop coordinates are independent of the native window. Only a running
 // game needs the monitor-wide playfield. Keep the idle HWND small even when
 // the whale is moving so that it cannot cover unrelated video surfaces.
 export function viewport(area, pet, panel, playing) {
-  if (playing) return { x: 0, y: 0, width: area.width, height: area.height }
+  // A moving shared HWND can be composited one frame before its CSS offset.
+  // Lock both coordinate systems for the gesture only. A tap or a solo pet
+  // retains the compact surface, as does the group immediately after release.
+  const groupDrag = pet.school?.members.length && (pet.drag?.moved || pet.school.drag?.moved)
+  if (playing || groupDrag) return { x: 0, y: 0, width: area.width, height: area.height }
   // Keep the native transparent window still throughout a walk. Only the
   // canvas sprite moves. Bound it to the path so video remains unobstructed.
   const trip = pet.trip
   if (!panel && trip && ["roam", "lap", "return", "corner"].includes(trip.kind)) {
     const { start, target } = trip
-    const rise = (trip.kind === "roam" || trip.kind === "lap") && pet.style?.form !== "whale" ? 0 : 22
+    const rise = (trip.kind === "roam" || trip.kind === "lap") && !swims(pet.style?.form) ? 0 : 22
     const left = Math.max(0, Math.floor(Math.min(start.x, target.x)) - 106)
     const top = Math.max(0, Math.floor(Math.min(start.y, target.y)) - 98 - rise)
     const right = Math.min(area.width, Math.ceil(Math.max(start.x, target.x)) + 106)

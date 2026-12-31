@@ -18,23 +18,19 @@ function grids(s) {
     ),
   )
 }
-const friends = grids(source("Forms").split("let eye =")[1].split("let tile =")[0])
 const [crab, spark, spiky, shell] = grids(source("BeachArt"))
 const [pearl, starfish, crate] = grids(arcade.split("func pearl(")[1])
 const tiles = { crab, spark, spiky, shell, pearl, starfish, crate }
-assert.equal(friends.length, 8, "Mac pixel sprite layout changed")
-for (const rows of [...friends, ...Object.values(tiles)]) {
+for (const rows of Object.values(tiles)) {
   assert(rows.length > 0 && rows.every((r) => r.length === rows[0].length))
   for (const c of rows.join("")) assert(c in palette || ".EG".includes(c))
 }
-const data = { friends, tiles, palette }
+const data = { tiles, palette }
 assert(!JSON.stringify(data).includes("\\#("))
 const dir = join(root, "assets")
 mkdirSync(dir, { recursive: true })
 copyFileSync(join(root, "../../public/blue-spout.png"), join(dir, "blue.png"))
 writeFileSync(join(dir, "art.mjs"), "export default " + JSON.stringify(data) + "\n")
-for (const name of ["buddy5.svg", "buddy6.svg"]) {
+for (const name of Array.from({ length: 9 }, (_, i) => "buddy" + i + ".svg")) {
   copyFileSync(join(root, "../../public", name), join(dir, name))
 }
-const stories = JSON.parse(readFileSync(join(root, "../school.json"), "utf8"))
-writeFileSync(join(dir, "school.mjs"), "export default " + JSON.stringify(stories) + "\n")

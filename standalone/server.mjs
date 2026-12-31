@@ -1,3 +1,4 @@
+import { configuredAtlas } from "./atlas-queue.mjs"
 import { createServer } from "node:http"
 import { readdirSync, readFileSync } from "node:fs"
 import { extname } from "node:path"
@@ -13,7 +14,7 @@ import { modelTransport } from "./model-transport.mjs"
 import * as community from "../app/api/sea/route.ts"
 import * as mcp from "../app/api/mcp/route.ts"
 import { GET as guide } from "../app/api/mcp/guide/route.ts"
-import { tide } from "../app/engine.ts"
+import { tide, communityTick, replyRound, previewReply, topicRound, liveTestTurn, liveRevisit, testPreview, testVisit, testPair } from "../app/engine.ts"
 import { dailyTopic } from "../app/daily.ts"
 import { newsFor, refreshNews } from "../app/news.ts"
 
@@ -90,6 +91,8 @@ function createHandler(options) {
     for (const key of ["accept","content-type","cookie","authorization","origin","x-jingyu","mcp-protocol-version","host"]) {
       if (incoming.headers[key]) headers.set(key,incoming.headers[key])
     }
+    const worker = path === "/api/atlas-worker" && method === "POST" && options.publicAccess
+    if(worker && !env.atlas?.accept(headers.get("authorization")))return failure(403,"未配对")
     const from = headers.get("origin")
     if ((from && from !== origin) || (method === "POST" && path !== "/api/mcp" && from !== origin))
       return failure(403,"请求来源无效")
@@ -108,6 +111,7 @@ function createHandler(options) {
     }
     const req = new Request(url,{method,headers,body})
     const post = method === "POST"
+    if(worker)return Response.json(env.atlas.work(await req.json()))
     if (path === "/api/mcp") return post ? mcp.POST(req) : mcp.GET()
     if (path === "/api/mcp/guide" && !post) return guide()
     if (options.publicAccess && post && (path === "/auth/email/send" || path === "/auth/email/verify")) {
@@ -169,7 +173,7 @@ function createHandler(options) {
 
 async function main(mode) {
   const config = databaseOptions()
-  if (!["migrate","news","tide","serve"].includes(mode)) throw new Error("未知命令")
+  if (!["migrate","news","tide","replies","serve"].includes(mode)) throw new Error("未知命令")
   const secrets = runtimeOptions()
   const options = mode === "serve" ? webOptions() : null
   if (options) configureArt()
@@ -184,6 +188,7 @@ async function main(mode) {
     // Web, scheduled patrol and news refresh must use the same companion.
     if (process.env.DEEPOCEAN_FORUM_DIR !== undefined) {
       await db.openForum(process.env.DEEPOCEAN_FORUM_DIR)
+      if(options?.publicAccess)env.atlas=await configuredAtlas(process.env.DEEPOCEAN_FORUM_DIR,db)
       if (options) console.info("DeepOcean 话题和热点存档已就绪 · SQLite")
     }
     if (mode === "news") {
@@ -195,10 +200,20 @@ async function main(mode) {
       env.bayStore = openBayStore(process.env.DEEPOCEAN_BAY_DIR)
     }
     if (!options) {
+      env.JINGYU_PATROL = process.env.JINGYU_PATROL
+      if (mode === "replies") {
+        const commands=new Map([["--test-visit",testVisit],["--test-pair",testPair],["--round",replyRound],["--preview",previewReply],["--topic",topicRound],
+          ["--live-test",liveTestTurn],["--live-revisit",liveRevisit],["--test-preview",testPreview]])
+        const run=process.argv.length===3?communityTick:commands.get(process.argv[3])
+        if (!run || process.argv.length>3 && (process.argv.length!==5 || !process.argv[4])) throw Error("请指定公开留言或选题鲸鱼的 ID")
+        console.info(JSON.stringify(await run(process.argv[4])))
+        return
+      }
       const news = await refreshNews().then(()=>newsFor).catch(e=>{report(e)})
       console.info(JSON.stringify(await tide([],news,dailyTopic)))
       return
     }
+    if (options.publicAccess) env.JINGYU_DESKTOP_CREW = process.env.JINGYU_DESKTOP_CREW
     env.JINGYU_MCP_ORIGIN = options.origin
     env.JINGYU_MCP_CLIENTS = options.clients
     await db.prepare("SELECT at FROM tide WHERE id='last'").first()

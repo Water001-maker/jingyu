@@ -16,10 +16,30 @@ let server,
   revision = "r1",
   profiles = 0,
   turns = 0
+const studioJobs = []
+let queuedPair = null, downloads = 0
 let draws = 0,
   persona = "蓝色头发，喜欢观察星空的天文学家",
   rejectArt = false
-exports.draw = (profile, outfit, reference) => {
+exports.draw = (profile, outfit, reference, kind) => {
+  if (kind) studioJobs.push([profile.name, kind])
+  if (kind === "auto") {
+    assert.equal(profile.persona, "慵懒的小布偶猫")
+    return require("../painter.cjs").png(path.resolve(__dirname, "../art/mist.png"))
+  }
+  if (kind === "cat" || kind === "daily") {
+    if (kind === "daily") assert(Buffer.isBuffer(reference))
+    return require("../painter.cjs").png(
+      path.resolve(
+        __dirname,
+        kind === "cat"
+          ? profile.name === "星砂"
+            ? "../art/cat-rag.png"
+            : "../art/cat-cow.png"
+          : "../art/cat-guide.png",
+      ),
+    )
+  }
   if (outfit) {
     assert.equal(outfit, "海盐水手服")
     assert(Buffer.isBuffer(reference) && reference.length > 4000)
@@ -49,14 +69,19 @@ exports.fixture = async () => {
     if (file === "/api/sea") {
       if (req.method === "GET") {
         res.setHeader("content-type", "application/json")
-        return res.end(JSON.stringify({
-          whales: [
-            { id, name: "小浪花", mine: 1 },
-            { id: "friend", name: "星砂", mine: true, bio: "private" },
-            { id: "other", name: "其他人的鲸鱼", mine: 0 },
-          ],
-          messages: [{ body: "not for the renderer" }],
-        }))
+        return res.end(
+          JSON.stringify({
+            whales: [
+              { id, name: "小浪花", mine: 1 },
+              { id: "friend", name: "星砂", mine: true, bio: "private" },
+              { id: "other", name: "其他人的鲸鱼", mine: 0 },
+            ],
+            messages: [
+              { id: "t", author: "other", title: "晴天出海", body: "not for the renderer" },
+              { id: "r", author: "friend", thread: "t", body: "not for the renderer" },
+            ],
+          }),
+        )
       }
       assert.equal(req.headers["x-jingyu"], "1")
       let body = ""
@@ -66,7 +91,15 @@ exports.fixture = async () => {
       if (fail) return res.writeHead(503).end()
       if (!signedIn) return res.writeHead(401).end()
       const send = (obj) => res.end(JSON.stringify(obj))
+      if (query.action === "atlas") {
+        if (!queuedPair) return send({ paired: false, atlas: null })
+        const { cat, human, ...meta } = queuedPair
+        if (query.images) downloads++
+        return send({ paired: true, atlas: query.images ? queuedPair : meta })
+      }
       if (query.action === "home") {
+        if (query.whale === "friend")
+          return send({ card: { id: "friend", name: "星砂" }, persona: "慵懒的小布偶猫" })
         profiles++
         assert.equal(query.whale, id)
         return send({
@@ -76,11 +109,34 @@ exports.fixture = async () => {
         })
       }
       if (query.action === "desktopStatus") return send({ model: "mock", hasKey: true, revision })
+      if(query.action==="desktopTeam"){
+        assert.equal(query.whale,id)
+        const peers=query.members.map((peer,i)=>({
+          id:peer,name:["多一勺","再来一颗"][i],revision:"peer-"+peer,
+          status:i?"正在旅行":"在家休息",activity:i?"读书":"吹海风",temperament:"calm"
+        }))
+        return send({peers,topics:[id,...query.members].map((author,i)=>({author,thread:"thread"+i,title:"帖子"+i}))})
+      }
+      if (query.action === "desktopSchool") {
+        assert.equal(query.whale, id)
+        assert.equal(query.actorRevision,process.env.PET_CHECK_FORMS && query.actor!==id ? "peer-"+query.actor : revision)
+        assert(query.team.includes(query.actor))
+        assert(query.dialogue.every((line, i) => line.text.endsWith("turn" + i)))
+        assert(!body.includes("not for the renderer"))
+        return send({
+          text: [query.actor, query.topic, query.scene, "turn" + query.dialogue.length].join(" "),
+        })
+      }
       if (query.action === "desktopTalk") {
         assert.equal(query.whale, id)
         assert.equal(query.revision, revision)
         assert.equal(query.scene, "idle")
         assert.deepEqual(query.cues, [])
+        if(process.env.PET_CHECK_FORMS){
+          assert.equal(query.actorRevision,query.actor?"peer-"+query.actor:undefined)
+          assert.deepEqual(query.history,[])
+          return send({text:"reply-"+(query.actor||id)})
+        }
         if (turns === 1) assert.equal(query.history.at(-1).text, "陪我看海吗？")
         turns++
         return send({ text: query.question ? "好呀！" : "陪我看海吗？" })
@@ -143,7 +199,8 @@ exports.run = async (pet, bay, activity) => {
       if (await test()) return
       await wait(60)
     }
-    throw Error("Timeout: " + test + " " + errors.join())
+    const positions=await read("({pointer:s.pointer,area:s.area,poses:[s,...s.school.members].map(({x,y,dy,right})=>({x,y,dy,right}))})").catch(()=>null)
+    throw Error("Timeout: " + test + " " + errors.join() + JSON.stringify(positions))
   }
   const shot = async (name, rect) => {
     await wait(180)
@@ -167,9 +224,66 @@ exports.run = async (pet, bay, activity) => {
   try {
     await until(() => js("!!window.fixture"))
     await read("s.close()")
+    if (process.env.PET_CHECK_FORMS === "1") {
+      id = process.argv.find(arg=>/^--(local-fish|bay-team)=/.test(arg)).split("=")[1].split(",")[0]
+      await bay.sync()
+      await require("./group-forms.cjs").check(pet, read, until, shot)
+      assert.deepEqual(errors, [])
+      return app.exit(0)
+    }
     await bay.sync()
     await until(() => read("chat.model.hasKey"))
     assert(await read('s.pet.avatar.length>128 && s.message?.kind==="status"'))
+    if (process.env.PET_CHECK_DRAG) {
+      await require("./group-drag.cjs").check(pet,read,until,output)
+      assert.deepEqual(errors,[])
+      return app.exit(0)
+    }
+    if (process.env.PET_CHECK_ATLAS) {
+      const png = require("../painter.cjs").png
+      const local = process.env.PET_CHECK_ATLAS === "local"
+      const real = local || process.env.PET_CHECK_ATLAS === "accept"
+      const sheet = kind => png(real ? path.resolve(output, "../tafi-" + kind + ".png") :
+        path.resolve(__dirname, "../art", kind === "cat" ? "cat-rag.png" : "mist.png"))
+      queuedPair = { state: "painting", done: 1, version: "test-v1" }
+      await read("s.atelier.select(s.pet.id)")
+      await until(() => read("!s.atelier.state.loading && s.atelier.state.waiting"))
+      assert.equal(downloads, 0)
+      queuedPair = { state: "ready", version: "test-v1", done: 2, cat: sheet("cat"), human: sheet("human") }
+      if (local) {
+        const { saveSheet, versionOf } = await import("../atlas-library.mjs")
+        const root = process.env.LOCALAPPDATA = fs.mkdtempSync(path.join(app.getPath("temp"), "jingyu-smoke-"))
+        app.on("quit", () => fs.rmSync(root, { recursive: true, force: true }))
+        const forms = {cat:"蓝猫",human:"水手",catPose:"玩线球",humanPose:"跑步"}
+        const version = versionOf("one",forms)
+        queuedPair = { state:"ready", version, done:2, local:true, backup:false }
+        await read("s.atelier.refreshSheets()")
+        await until(() => read("s.atelier.state.missing"))
+        assert.equal(downloads, 0)
+        for (const kind of ["cat","human"]) {
+          await saveSheet(path.join(root,"JingyuAtlas"),version,forms,kind,Buffer.from(sheet(kind).split(",")[1],"base64"))
+        }
+      }
+      await read("s.atelier.refreshSheets()")
+      await until(() => read("!!s.atelier.state.own && !!s.atelier.state.cat"))
+      assert.equal(await read("s.atelier.state.items.length"), 1)
+      await read("s.atelier.select(s.pet.id)")
+      await until(() => read("!s.atelier.state.loading && !!s.atelier.state.own"))
+      assert.equal(downloads, local ? 0 : 1)
+      assert.equal(studioJobs.length + draws, 0)
+      const first = await read("s.atelier.state.active")
+      queuedPair = { state:"ready", version:"test-v2", done:2, cat:sheet("cat"), human:sheet("human") }
+      await read("s.atelier.refreshSheets()")
+      await until(() => read("s.atelier.state.items.length === 2"))
+      assert(await read("s.atelier.state.items.some(item=>item.id===" + JSON.stringify(first) + ")"))
+      assert.equal(studioJobs.length + draws, 0)
+      assert(await read("s.atelier.state.previousCat"))
+      await act("studio.restoreCat")
+      assert(await read("!!s.atelier.state.cat && s.atelier.state.note.includes('切换猫造型')"))
+      assert.equal(studioJobs.length + draws, 0)
+      console.log("PASS pending, complete pair, cached relaunch, restored cat, retained wardrobe and no local generation")
+      return app.exit(0)
+    }
     // Encoding GIFs can outlast the first automatic greeting. Keep it out of the viewport test.
     await read("chat.next=Date.now()+180000")
     if (!process.env.PET_SKIP_POSES) await require("./poses.cjs").capture(js, output)
@@ -190,18 +304,167 @@ exports.run = async (pet, bay, activity) => {
     console.log("PASS site bridge, avatar, letter, shared acknowledgement")
     await act("school")
     assert.deepEqual(await read("s.school.list"), [{ id: "friend", name: "星砂" }])
-    await act("school.add.0")
+    // Measure in the same task as insertion, before requestAnimationFrame can correct a bad origin.
+    const initial = await read(`(async()=>{
+      await action("school.add.0")
+      s.hit()
+      const m=s.school.members[0]
+      return {left:m.el.offsetLeft,top:m.el.offsetTop,x:m.x,y:m.y,view:s.view}
+    })()`)
+    assert.equal(initial.left, Math.round(initial.x - 55))
+    assert.equal(initial.top, Math.round(initial.y - 45))
+    assert(initial.view.width <= 450 && initial.view.height <= 220, JSON.stringify(initial))
     await act("school")
     await act("school.add.1")
     await until(() => read("s.school.members.length===2"))
-    await read("s.reader=false,s.school.next=0,s.school.frame(Date.now())")
+    assert(await read("!s.school.automatic"))
+    await act("school.auto")
+    await read("s.close(),s.reader=false,s.school.next=0,s.school.frame(Date.now())")
     assert(await read("s.school.speaking && s.school.lines.length===3"))
+    await until(() => read("s.school.lines[1]?.[1]?.endsWith('turn1')"))
     await read("s.school.at=1,s.school.frame(Date.now())")
     assert.equal(await read("s.school.bubble.querySelector('strong').textContent"), "桃桃")
+    await read("s.hit()")
+    await shot("school")
+    await until(() => read("s.school.lines[1]?.[1]==='friend auto idle turn2'"))
+    await read(
+      "s.school.at=1,s.school.frame(Date.now()),s.school.end(),pointer({x:(s.x+s.school.members[1].x)/2+32,y:s.y-120})",
+    )
+    await until(() =>
+      read(
+        "[s,...s.school.members].every(p=>p.dy<0 && Math.abs(p.angle)>0.005 && p.right===(p.x<s.pointer.x))",
+      ),
+    )
+    await shot("school-up")
+    await read("pointer({x:(s.x+s.school.members[1].x)/2-32,y:Math.min(s.area.height-1,s.y+100)})")
+    await until(() => read("[s,...s.school.members].every(p=>p.dy>0 && p.right===(p.x<s.pointer.x))"))
+    await shot("school-down")
+    await read("s.style.form='cat'")
+    for (const i of [0, 1]) {
+      await act("school.mate." + i)
+      await act("school.form.cat")
+    }
+    await read("s.close(),s.hit()")
+    assert(await read("s.style.form==='cat'&&s.school.members.every(m=>m.style.form==='cat')"))
+    assert.equal(await read("new Set([s,...s.school.members].map(m=>m.style.coat)).size"), 3)
+    assert.equal(await read("new Set([s,...s.school.members].map(m=>m.style.design.role)).size"), 3)
+    await shot("school-kittens")
+    await act("school.mate.0")
+    await act("school.act.yarn")
+    assert(await read("s.school.members[0].clip?.act==='yarn'"))
+    await read("s.style.form='whale'")
+    for (const form of ["cat", "sailor"]) {
+      await read("[s,...s.school.members].forEach(m=>{m.style.form='" + form + "';m.clip=null}),s.hit()")
+      await shot("school-" + form)
+      const previous = await read("s.school.autoKey")
+      await read("s.school.autoKey=null")
+      assert(await read("s.school.gather()"))
+      assert(await read("!s.school.speaking"))
+      await until(() => read("s.school.pair && !s.school.toy.hidden"))
+      assert.equal(await read("s.school.toy.className"), form === "cat" ? "shared-yarn" : "shared-heart")
+      await wait(850)
+      await shot("pair-" + form)
+      await read("s.school.end(),s.school.autoKey=" + JSON.stringify(previous))
+    }
+    await read("s.style.form='whale'")
+    await act("school.mate.1")
+    await act("school.form.whale")
+    await act("school.mate.0")
+    await act("school.form.cat")
+    await act("school.topic.sea")
+    assert(
+      await read(
+        "s.school.members[0].style.form==='cat' && s.school.topic(s.school.members[0])==='sea' && s.style.form==='whale' && s.school.members[1].style.form==='whale'",
+      ),
+    )
+    await panelShot("school-mate")
+    await act("school.mate.1")
+    assert.equal(await read("s.panel.querySelectorAll('.forms .form').length"), 3)
+    await act("school.form.sailor")
+    assert(
+      await read(
+        "JSON.parse(localStorage.getItem('form.friend')).form==='sailor' && s.school.members[0].style.form==='cat'",
+      ),
+    )
+    await act("school.form.whale")
+    await act("school.mate.0")
+    await act("school.form.sailor")
+    await wait(200)
+    await act("school.form.whale")
+    await act("school.forum")
+    assert.deepEqual(await read("s.school.forumRows"), [
+      { author: "friend", name: "星砂", title: "晴天出海", thread: "t", reply: "r" },
+    ])
+    assert(!(await read("s.panel.innerText.includes('not for the renderer')")))
+    await panelShot("school-forum")
+    await act("school")
+    await panelShot("school-menu")
+    await act("school.gather")
+    await until(() => read(
+      "s.school.play && s.school.speaking && (s.school.pair ? s.school.pair.form==='whale' && !s.school.toy.hidden && s.school.toy.className==='school-pearl' : !s.school.pearl.hidden)",
+    ))
+    await shot("school-play")
+    assert(await read("s.school.lines.length===3 && !s.school.members.some(m=>m.route)"))
+    assert(await read("s.school.pair?.form==='whale' && s.school.resting(Date.now()+5000) && !s.school.resting(Date.now()+12000)"))
+    // Use a mixed-form encounter to exercise the longer chat-only hold below.
+    await read("s.school.end(),s.school.members[0].style.form='cat',s.hit()")
+    await wait(150)
+    const companion = await read(
+      "({x:Math.round(s.school.members[0].x-s.view.x),y:Math.round(s.school.members[0].y-s.view.y)})",
+    )
+    pet.webContents.sendInputEvent({ type: "mouseDown", ...companion, button: "left", clickCount: 1 })
+    await until(() => read("!!s.school.drag"))
+    const meetPoint = await read("({x:Math.round(s.x-s.view.x),y:Math.round(s.y-s.view.y)})")
+    pet.webContents.sendInputEvent({
+      type: "mouseMove",
+      ...meetPoint,
+      button: "left",
+      modifiers: ["leftButtonDown"],
+    })
+    await until(() => read("s.school.drag?.moved"))
+    pet.webContents.sendInputEvent({ type: "mouseUp", ...meetPoint, button: "left", clickCount: 1 })
+    await until(() => read("!s.school.drag && s.school.play && s.school.speaking"))
+    await until(() => read("s.school.lines[0]?.[1]==='guest5 sea meet turn0'"))
+    await read("s.school.frame(Date.now()+1800)")
+    assert(await read("s.school.resting(Date.now()+33000)&&Math.abs(s.x-s.school.members[0].x)>=125"))
+    await read("s.school.end()")
+    assert(await read("s.school.meet(s)"))
+    await read("s.school.end()")
+    assert(await read("s.school.react('video',true)&&s.school.lines.length===3"))
+    await until(() => read("s.school.lines[1]?.[1]?.endsWith('video turn1')"))
+    await read("s.school.frame(Date.now()),s.hit()")
+    await shot("school-video")
+    await read("s.school.end()")
+    await read(
+      "s.school.holdUntil=0,s.school.encounterAfter=0,s.school.members[0].route={x:s.x-160,y:s.y,start:Date.now(),target:s.x-130,targetY:s.y},s.school.frame(Date.now())",
+    )
+    assert(await read("s.school.play && s.school.speaking"))
+    assert.equal(turns, 0)
+    console.log("PASS separate forms and topics, encounter, bubble play, screen tags and real thread links")
+    assert(await read("getComputedStyle(s.school.bubble).pointerEvents==='none'"))
+    await act("school")
+    await act("school.auto")
+    await act("close")
+    await read("s.school.next=0,s.school.frame(Date.now())")
+    assert(await read("!s.school.automatic && !s.school.speaking && s.school.bubble.hidden"))
+    await act("school.chat")
+    assert(await read("s.school.speaking"))
+    const previousInvite = await read("localStorage.getItem('invite')")
+    await act("run")
+    await until(() => read("s.playing && s.school.bubble.hidden && s.school.members.every(m=>m.el.hidden)"))
+    await act("end")
+    await until(() => read("!s.playing && s.school.members.every(m=>!m.el.hidden)"))
+    // Starting a game sets a two-hour cooldown. Keep the invitation test independent.
+    await read(
+      previousInvite === null
+        ? "localStorage.removeItem('invite')"
+        : "localStorage.invite=" + JSON.stringify(previousInvite),
+    )
+    await act("school.auto")
     await act("school.clear")
     assert(await read("!s.school.members.length && !s.school.speaking"))
     assert.equal(turns, 0)
-    console.log("PASS owned roster, three pets, local turn-taking and cleanup")
+    console.log("PASS owned roster, three pets, per-speaker AI requests and cleanup")
     // Exercise the actual input handlers, including focus loss and pointer capture.
     await read("s.close(),pointer({x:s.x,y:s.y})")
     const point = () => read("({x:Math.round(s.x-s.view.x),y:Math.round(s.y-s.view.y)})")
@@ -268,7 +531,12 @@ exports.run = async (pet, bay, activity) => {
     await until(() => read("s.hints?.role===1 && s.hints?.hue===1 && !s.atelier.state.loading"))
     assert(await read("Object.keys(s.hints).sort().join(',')==='hue,interest,mood,role'"))
     await panelShot("island")
-    for (const form of ["cat", "dog", "sailor", "whale"]) {
+    assert.deepEqual(await read("Array.from(s.panel.querySelectorAll('.forms canvas'),c=>c.dataset.form)"), [
+      "whale",
+      "cat",
+      "sailor",
+    ])
+    for (const form of ["cat", "sailor", "whale"]) {
       await act("form." + form)
       assert(
         await read(
@@ -377,6 +645,77 @@ exports.run = async (pet, bay, activity) => {
     assert.equal(await read("s.atelier.state.active"), ownId)
     await act("deck")
     await panelShot("ai-deck")
+    await act("studio")
+    assert(
+      await read("window.desktop.ask('paint',{owner:s.pet.id,id:'other',kind:'cat'}).then(r=>!!r.error)"),
+    )
+    await panelShot("studio")
+    await act("studio.toggle")
+    await until(() => read("!!s.atelier.state.picture&&!s.atelier.state.busy"))
+    assert(await read("!!s.style.catAtlas && s.atelier.state.days.length===1"))
+    await act("studio.daily")
+    assert.equal(await read("s.atelier.state.days.length"), 1)
+    await until(async () => studioJobs.length >= 5 && (await read("!s.atelier.state.busy")))
+    assert.deepEqual(studioJobs, [
+      ["小浪花", "cat"],
+      ["小浪花", "daily"],
+      ["星砂", "cat"],
+      ["星砂", "auto"],
+      ["星砂", "daily"],
+    ])
+    await act("studio.toggle")
+    await read("s.atelier.select(s.pet.id)")
+    await until(() => read("!s.atelier.state.loading && !!s.style.catAtlas && !!s.atelier.state.latest"))
+    // Add earlier days only in the isolated smoke profile. No image prompts on review.
+    await act("studio")
+    await act("viewCG")
+    await until(() => read("s.opened==='illustration'&&s.panel.querySelector('img').naturalWidth>0"))
+    assert(await read("s.panel.querySelector('img').src===s.atelier.state.latest"))
+    await act("gallery.zoom")
+    assert(await read("!!s.panel.querySelector('.cg-full.zoomed')"))
+    await act("gallery.list")
+    assert.equal(await read("s.panel.querySelectorAll('.cg-card').length"), 1)
+    await panelShot("cg-single")
+    await read(`(async()=>{
+      const db=await new Promise((resolve,reject)=>{
+        const request=indexedDB.open("jingyu-art",1)
+        request.onsuccess=()=>resolve(request.result)
+        request.onerror=()=>reject(request.error)
+      })
+      const a=s.atelier.state
+      const tx=db.transaction("residents","readwrite"),store=tx.objectStore("residents")
+      const dates=Array.from({length:7},(_,i)=>"2020-05-0"+(i+1))
+      for(const day of dates)store.put(a.latest,["daily",a.key,day])
+      store.put([...dates,...a.days],["album",a.key])
+      await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject})
+      db.close()
+    })()`)
+    await act("menu")
+    assert(await read("!!s.panel.querySelector('[data-id=gallery]')"))
+    await act("gallery")
+    await until(() =>
+      read(
+        "s.panel.querySelectorAll('.cg-card').length===6 && [...s.panel.querySelectorAll('img')].every(i=>i.naturalWidth>0)",
+      ),
+    )
+    await panelShot("cg-history")
+    await act("gallery.older")
+    assert.equal(await read("s.panel.querySelectorAll('.cg-card').length"), 2)
+    await act("gallery.6")
+    await until(() => read("s.panel.querySelector('img')?.naturalWidth>0"))
+    assert.equal(await read("s.panel.querySelector('img').dataset.day"), "2020-05-02")
+    await panelShot("cg-large")
+    await read("document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}))")
+    assert.equal(await read("s.panel.querySelector('img').dataset.day"), "2020-05-01")
+    await read("document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))")
+    assert.equal(await read("s.panel.querySelector('img').dataset.day"), "2020-05-02")
+    await read("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+    assert(await read("s.opened==='gallery'&&s.gallery.page===1"))
+    await act("gallery.back")
+    assert(await read("s.opened==='menu'&&!s.gallery"))
+    assert.equal(studioJobs.length, 5)
+    console.log("PASS CG archive, paging, original PNG, keyboard and no generation")
+    await act("deck")
     await read("chat.next=Date.now()+240000")
     await act("lap")
     assert(await read("s.trip?.kind==='lap'"))
@@ -506,7 +845,7 @@ exports.run = async (pet, bay, activity) => {
     await act("form.cat")
     await act("close")
     console.log(
-      "PASS 4 pixel forms, 5 actions, pin, mute, hit regions, transparent gameplay, pause and result for all 7 games",
+      "PASS 3 forms, 5 actions, pin, mute, hit regions, transparent gameplay, pause and result for all 7 games",
     )
     await read("localStorage.auto=chat.model.revision,chat.start(null,true)")
     await act("chat")

@@ -54,7 +54,7 @@ class Modes {
         this.resume = setTimeout(() => {
           this.resume = null
           if (this.mode === "auto" && this.category !== "game") this.apply(false)
-        }, 1800)
+        }, 450)
     } else this.apply(false)
     if (value === "game") this.seenGame = true
   }

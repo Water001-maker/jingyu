@@ -34,7 +34,7 @@ await build({
   }]
 })
 const manifest = JSON.parse(await readFile(join(base,"package.json"),"utf8"))
-manifest.scripts = { start:"node server.mjs", migrate:"node server.mjs migrate", tide:"node server.mjs tide", news:"node server.mjs news" }
+manifest.scripts = { start:"node server.mjs", migrate:"node server.mjs migrate", tide:"node server.mjs tide", replies:"node server.mjs replies", news:"node server.mjs news" }
 await writeFile(join(target,"package.json"),JSON.stringify(manifest,null,2)+"\n")
 for (const name of ["package-lock.json","mysql-schema.sql","init.mjs"]) {
   await copyFile(join(base,name),join(target,name))

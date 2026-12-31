@@ -6,7 +6,7 @@
     // Exercise the actual macOS menu without a web session or screen capture permission.
     func testDeck() {
       testSavedForms()
-      precondition(PetForm.allCases == [.whale, .cat, .dog, .courier])
+      precondition(PetForm.allCases == [.whale, .cat, .courier])
       precondition(state.portrait(.whale) === state.image)
       precondition(Bundle.main.image(forResource: "Courier") != nil)
       prepareDeck()
@@ -21,7 +21,7 @@
         precondition(data.count > 8000)
         try! data.write(to: URL(fileURLWithPath: "outputs/deck-" + form.rawValue + ".png"))
       }
-      print("PASS · Mac deck, original avatar, four forms and courier")
+      print("PASS · Mac deck, original avatar, three forms and courier")
     }
 
     func testSavedForms() {
@@ -33,7 +33,7 @@
       precondition(PetStyle.load("first", defaults: defaults).form == .courier)
       precondition(defaults.object(forKey: "usePixelPet") == nil)
       precondition(PetStyle.load("second", defaults: defaults).form == .whale)
-      for (name, expected) in [("cat", PetForm.cat), ("dog", .dog), ("whale", .whale),
+      for (name, expected) in [("cat", PetForm.cat), ("dog", .whale), ("whale", .whale),
                                ("courier", .courier), ("sailor", .courier), ("unknown", .whale)] {
         for oldMode in [true, false] {
           defaults.set(["form": name, "illustrated": oldMode] as [String: Any], forKey: "petStyle.second")
@@ -203,9 +203,9 @@
       print(
         "PASS · courier sprites, blink and return, letter scene, click away, no acknowledgement")
       let original = state.image
-      precondition(PetForm.allCases == [.whale, .cat, .dog, .courier])
+      precondition(PetForm.allCases == [.whale, .cat, .courier])
       precondition(state.portrait(.whale) === original)
-      for f in [PetForm.cat, .dog, .whale] {
+      for f in [PetForm.cat, .whale] {
         transform(f)
         precondition(
           state.form == f && PetStyle.load(state.resident?.id).form == f && state.image === original
@@ -221,7 +221,7 @@
         if f == .whale { capture(deck, "pixel-deck") }
         capture(panel, "form-" + f.rawValue)
       }
-      let sheet = NSImage(size: CGSize(width: 640, height: 152))
+      let sheet = NSImage(size: CGSize(width: 486, height: 152))
       sheet.lockFocus()
       NSColor(red: 0.94, green: 0.98, blue: 1, alpha: 1).setFill()
       NSBezierPath(roundedRect: CGRect(origin: .zero, size: sheet.size), xRadius: 22, yRadius: 22)
@@ -289,7 +289,7 @@
         addPastimeMenu(menu)
         let items = menu.items[0].submenu!.items
         precondition(items.count == Pastime.allCases.count)
-        for (idx, form) in [PetForm.whale, .cat, .dog, .whale, .courier].enumerated() {
+        for (idx, form) in [PetForm.whale, .cat, .cat, .whale, .courier].enumerated() {
           state.form = form
           previewPastime(items[idx])
           guard let clip = state.clip else { fatalError("Missing preview") }

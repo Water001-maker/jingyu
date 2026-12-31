@@ -52,7 +52,7 @@ export function regions(bytes, w, h) {
       body.x2 - body.a > w * 0.28 ||
       items[1]?.count > body.count * 0.38
     )
-      throw Error("第 " + (i + 1) + " 格人物缺失或粘连，已保留旧形象。")
+      throw Error("第 " + (i + 1) + " 格形象缺失或粘连，已保留旧形象。")
     let { a, b, x2, y2 } = body
     for (const part of items) {
       if (
@@ -72,7 +72,7 @@ export function regions(bytes, w, h) {
   })
   return { frames, owner, labels }
 }
-export async function prepareSet(src) {
+export async function prepareSet(src, cat = false) {
   const image = new Image()
   image.src = src
   try {
@@ -119,19 +119,21 @@ export async function prepareSet(src) {
     t.putImageData(tile, 0, 0)
     const grip = i === 12 || i === 13,
       run = i >= 4 && i <= 7
-    const target = run
-      ? 210
-      : grip
-        ? 224
-        : [8, 9, 14].includes(i)
-          ? Math.min(206, (224 * height) / standard)
-          : 224
+    const target = cat
+      ? Math.min(222, (213 * height) / standard)
+      : run
+        ? 210
+        : grip
+          ? 224
+          : [8, 9, 14].includes(i)
+            ? Math.min(206, (224 * height) / standard)
+            : 224
     const scale = Math.min(target / height, 272 / width)
     const dw = Math.round(width * scale),
       dh = Math.round(height * scale)
-    const pivot = n ? sum / n : width / 2
+    const pivot = cat ? width / 2 : n ? sum / n : width / 2
     const left = Math.max(5, Math.min(283 - dw, Math.round(144 - (pivot * 0.7 + width * 0.15) * scale)))
-    const top = grip ? 20 : i === 9 ? 216 - dh : 240 - dh
+    const top = cat ? 240 - dh : grip ? 20 : i === 9 ? 216 - dh : 240 - dh
     const sx = (i % 4) * 288,
       sy = (i >> 2) * 272
     c.drawImage(tmp, 0, 0, width, height, sx + left, sy + top, dw, dh)
@@ -141,6 +143,6 @@ export async function prepareSet(src) {
     poses.add(hash)
   }
   if (poses.size < 13) throw Error("动作重复过多，已保留旧形象。")
-  prepareStride(canvas)
+  if (!cat) prepareStride(canvas)
   return canvas
 }

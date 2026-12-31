@@ -2,8 +2,9 @@ import { remark, request, observation } from "./behavior.mjs"
 import { random } from "./games.mjs"
 
 export class Conversation {
-  constructor(ui) {
+  constructor(ui, member = null) {
     this.ui = ui
+    this.member = member
     this.token = 0
     this.screenStatus = ""
     this.reset()
@@ -42,6 +43,7 @@ export class Conversation {
     this.log = this.log.slice(-24)
   }
   render() {
+    if (this.ui.currentChat && this.ui.currentChat !== this) return
     const { panel } = this.ui
     const thread = panel.querySelector(".thread")
     if (!thread) return
@@ -68,6 +70,10 @@ export class Conversation {
     const token = ++this.token
     const scene = this.automatic && this.ui.screenMode && this.scene?.until > Date.now() ? this.scene : null
     const body = request(this.ui.pet.id, this.model.revision, this.log, q, scene)
+    if(this.member){
+      body.actor=this.member.pet.id
+      body.actorRevision=this.member.pet.revision
+    }
     this.draft = ""
     this.issue = ""
     this.sending = true
@@ -120,7 +126,10 @@ export class Conversation {
     const value = await window.desktop.ask("inspect", { x: ui.x, y: ui.y })
     if (token !== this.token) return
     this.busy = false
-    const found = observation(value, this.observed)
+    if (!ui.screenMode) return
+    const tags=value.split(" ")
+    const local=tags.find(tag=>tag.startsWith("local-"))?.slice(6)
+    const found = observation(tags.filter(tag=>!tag.startsWith("local-")).join(" "), this.observed)
     this.screenStatus = found
       ? "已识别场景"
       : {
@@ -135,14 +144,19 @@ export class Conversation {
     if (
       !manual &&
       (!ui.canSpeak() ||
-        (this.lastTopic === found.scene && this.repeat > Date.now()) ||
+        (this.lastTopic === (local || found.scene) && this.repeat > Date.now()) ||
         (found.scene === "desktop" && this.next > Date.now()))
     )
       return
     this.observed = found
-    this.lastTopic = found.scene
+    this.lastTopic = local || found.scene
     this.repeat = Date.now() + 600000
     if (found.scene === "companion") ui.peek(found.cues)
+    if (ui.school?.react(local || found.scene, manual)) {
+      this.next = Date.now() + 120000
+      this.nextLook = Date.now() + 90000
+      return
+    }
     await this.start(found, manual)
   }
   async start(found, manual) {

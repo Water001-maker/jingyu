@@ -46,3 +46,26 @@ test("a full desktop lap stays on one stationary narrow native surface", () => {
     assert.equal(new Set(bounds).size, 1)
   }
 })
+
+test("only an actual group drag fixes both the viewport and its origin, including panel changes",()=>{
+  const area={width:2560,height:1392}
+  const school={members:[{},{}]}
+  const pet={x:800,y:700,school}
+  const full={x:0,y:0,...area}
+  for(const actor of [pet,school]){
+    actor.drag={moved:false}
+    assert.deepEqual(viewport(area,pet,null,false),{x:pet.x-106,y:pet.y-98,width:212,height:196})
+    actor.drag.moved=true
+    for(const [x,y] of [[800,700],[2011,1280],[72,62],[2400,100],[300,1190]]){
+      pet.x=x;pet.y=y
+      for(const panel of [null,{x:100,y:100,width:230,height:110}]){
+        assert.deepEqual(viewport(area,pet,panel,false),full)
+      }
+    }
+    actor.drag=null
+    assert.equal(viewport(area,pet,null,false).width,212)
+  }
+  pet.drag={moved:true}
+  school.members=[]
+  assert.equal(viewport(area,pet,null,false).height,196)
+})

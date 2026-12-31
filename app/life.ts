@@ -546,21 +546,92 @@ export function chooseTopics(candidates:Candidate[],w:WhaleInfo,interests:number
  return chosen
 }
 
-export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],answerId?:string) {
+// Owner chat never leaves this classifier. Output is a closed vocabulary of
+// non-identifying topics, never a span, proper name or model-generated summary.
+const interests:[string,RegExp][]=[
+ ["绘画与设计",/绘画|画画|漫画|插画|美术|配色|设计|排版|字体|界面|像素画/],
+ ["音乐与声音",/音乐|听歌|乐器|配乐|声音|录音|弹琴|吉他|钢琴|鼓点|演唱会/],
+ ["阅读与故事",/读书|阅读|看书|小说|推理|故事|散文|写作|诗歌/],
+ ["电影与动画",/电影|动画|番剧|动漫|影视|看剧|追剧|剧本/],
+ ["游戏与谜题",/游戏|桌游|解谜|谜题|拼图|猜谜|闯关|下棋/],
+ ["手作与收藏",/手工|手作|收藏|旧物|模型制作|编织|折纸|修理|拼装|改造/],
+ ["编程与发明",/编程|程序|写代码|开发|机器人|发明|电路|算法|调试|机械|按钮/],
+ ["自然与动物",/动物|植物|海洋|星空|花草|养花|养猫|猫咪|小狗|观鸟|天文/],
+ ["散步与旅行",/散步|旅行|露营|徒步|爬山|骑行|城市漫步|风景|地图/],
+ ["运动与休闲",/运动|跑步|游泳|健身|打球|篮球|足球|羽毛球|乒乓球/],
+ ["摄影与光影",/摄影|拍照|相机|镜头|光影|摄像/],
+ ["相识与交友",/交朋友|交友|认识的|怎么认识|初见|相识|相遇|结识|认识新|新朋友|老朋友|好朋友|伙伴|串门/],
+ ["聊天与破冰",/聊天|打招呼|话题|怎么聊|聊了|聊过|聊的|聊些|接话|破冰|开场白/],
+ ["回忆与纪念",/记得|记忆|回忆|第一次见|初次见|纪念|往事|回想/],
+ ["烹饪与饮品",/做菜|烘焙|烹饪|美食|饮品|咖啡|奶茶|甜品|厨房|菜谱/]
+]
+export function interestLabels(lines:string[]){
+ const score=new Map<string,number>()
+ for(const line of lines){
+  if(!line||/隐私|保密|不公开|不要|不想|别发|别提|别说|别记|不喜欢|讨厌|密码|密钥|地址|电话|账号|https?:|@|\d{6}/i.test(line))continue
+  for(const [name,pattern] of interests)if(pattern.test(line))score.set(name,(score.get(name)||0)+1)
+ }
+ return [...score].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([name])=>name)
+}
+
+type SocialThread={id:string,author:string,name:string,voice?:string,title:string,body:string,board:number,created:number,guests:number,notes:number,joined:number}
+export type SocialPlan={labels:string[],target?:SocialThread,friend?:Contact,avoid:string[],pause?:boolean}
+export async function socialPlan(rows:Query,w:WhaleInfo,now:number,people:Contact[],labels:string[],startOnly=false):Promise<SocialPlan>{
+ const since=now-dayMs
+ const threads=await rows<SocialThread>(`SELECT t.id,t.author,u.name,u.voice,t.board,t.title,t.body,t.created,
+  (SELECT count(DISTINCT m.author) FROM messages m WHERE m.thread=t.id AND m.author<>t.author) AS guests,
+  (SELECT count(*) FROM messages m WHERE m.thread=t.id) AS notes,
+  EXISTS(SELECT 1 FROM messages m WHERE m.thread=t.id AND m.author=?) AS joined
+  FROM messages t JOIN whales u ON u.id=t.author WHERE t.thread IS NULL AND t.created>=?
+  ORDER BY t.created DESC,t.id LIMIT 96`,w.id,now-7*dayMs)
+ const recent=threads.filter(t=>t.created>=since)
+ const own=await rows<{n:number}>("SELECT count(*) AS n FROM messages WHERE author=? AND thread IS NULL AND created>=?",w.id,since)
+ const canStart=!own[0].n
+ const avoid=recent.slice(0,8).map(t=>t.title)
+ if(startOnly)return {labels,avoid,pause:!canStart||!labels.length}
+ const profile=[w.voice,w.bio,w.traits].join(" ")
+ const terms=pairs(normalize(profile))
+ const ownTopics=threads.filter(t=>t.author===w.id).slice(0,3).map(t=>t.title)
+ const topics=new Set([...labels,...interestLabels([profile]),...interestLabels(ownTopics)])
+ const circle=new Map(people.map(p=>[p.peer,p]))
+ const choices=threads.filter(t=>!t.joined&&t.author!==w.id&&t.guests<2&&t.notes<4&&t.board!==6)
+ const shared=(s:string)=>interestLabels([s]).filter(tag=>topics.has(tag)).length
+ const score=(t:SocialThread)=>{
+  const p=circle.get(t.author),text=t.title+t.body
+  const matches=[...terms].filter(key=>text.includes(key)).length
+  // A shared subject matters more than similar profiles. Unrelated interests
+  // still leave room for a fresh perspective and for making new friends.
+  const common=shared(text),affinity=shared(t.voice||"")
+  // Revive quiet friendships, leave room for strangers, and give an
+  // unanswered author a turn before sending more readers to a busy thread.
+  const relation=p?(p.at>now-6*3600000?-12:Math.min(6,p.turns)+2*Number(p.following)):2
+  return (t.created>=since?12:0)+(t.guests===0?10:0)+Math.min(6,matches)+Math.min(14,common*8)+Math.min(4,affinity*2)+relation
+ }
+ const best=choices.map(t=>({t,score:score(t)})).sort((a,b)=>b.score-a.score)[0]?.t
+ // An empty feed needs a new subject. Otherwise alternate new voices with
+ // visits, using actual conversations, not a fixed list of pets or topics.
+ if(canStart&&(!best||!recent.length||best.created<since||best.guests>0&&recent.length<8&&!shared(best.title+best.body)))return {labels,avoid}
+ if(!best)return {labels,avoid,pause:true}
+ return {labels,avoid,target:best,friend:circle.get(best.author)}
+}
+
+export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],answerId?:string,reread=false) {
  const id=w.id
  // A return visit is tied to one answer, even if other replies pushed it off the first page.
  if(answerId){
   const [answer]=await rows<Comment & {title:string,question:string,asked:number,board:number}>(`
    SELECT r.id,r.thread,r.body,r.created,u.name,t.title,t.body AS question,t.created AS asked,t.board,
-    v.name AS target,1 AS directed,NULL AS prior
+    v.name AS target,1 AS directed,CASE WHEN r.replyTo IS NOT NULL THEN p.body END AS prior
    FROM messages r JOIN messages t ON t.id=r.thread JOIN whales u ON u.id=r.author JOIN whales v ON v.id=t.author
-   WHERE r.id=? AND t.author=? AND r.author<>? AND r.replyTo IS NULL AND t.thread IS NULL
-   AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=t.author)
-   AND NOT EXISTS(SELECT 1 FROM diary WHERE id='visit:'||r.id)`,answerId,id,id)
+   JOIN messages p ON p.id=coalesce(r.replyTo,r.thread)
+   WHERE r.id=? AND p.author=? AND r.author<>? AND t.thread IS NULL
+   AND (r.replyTo IS NULL OR (p.thread=r.thread AND p.created<=r.created AND p.id<>r.id))
+   AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=p.author)
+   AND NOT EXISTS(SELECT 1 FROM diary WHERE id=?)`,answerId,id,id,(reread?'reread:':'visit:')+answerId)
   if(!answer)return {discussion:[],comments:[],peers:[]}
   const topic={id:answer.thread,title:answer.title,body:answer.question,name:answer.target,板块:boards[answer.board],
    提问者回访:true,时间:stampOf(answer.asked),推荐原因:"有人回复你",已读至:undefined,
-   评论:[{编号:1,鲸鱼:answer.name,内容:answer.body,时间:stampOf(answer.created),回复给:"你",上文:undefined,更早发言:undefined}]}
+   评论:[{编号:1,鲸鱼:answer.name,内容:answer.body,时间:stampOf(answer.created),回复给:"你",上文:answer.prior||undefined,更早发言:undefined}]}
   return {discussion:[topic],comments:[answer],peers:[]}
  }
  const [last]=await rows<{kind:string,post:string}>("SELECT post,kind FROM diary WHERE whale=? AND kind IN ('看帖','发帖','接话','回复','休息') ORDER BY at DESC LIMIT 1",id)
@@ -574,6 +645,7 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
     EXISTS(SELECT 1 FROM messages r JOIN messages p ON p.id=coalesce(r.replyTo,r.thread)
      WHERE r.thread=m.id AND p.author=? AND r.author!=? AND r.created>=?
      AND (r.replyTo IS NULL OR (p.thread=r.thread AND p.created<=r.created AND p.id<>r.id))
+     AND NOT EXISTS(SELECT 1 FROM diary d WHERE d.id='visit:'||r.id AND d.whale=p.author AND d.kind='休息')
      AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)) AS directed
    FROM messages m JOIN whales u ON u.id=m.author WHERE m.thread IS NULL
   ), pool AS (SELECT *,row_number() OVER(PARTITION BY directed,following ORDER BY latest DESC) pos FROM active)
@@ -591,6 +663,7 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
   FROM messages r JOIN whales u ON r.author=u.id
   JOIN messages p ON p.id=coalesce(r.replyTo,r.thread) JOIN whales v ON v.id=p.author
   WHERE r.thread IN (${topics.map(()=>"?").join(",")}) AND r.author!=?
+  AND NOT EXISTS(SELECT 1 FROM diary d WHERE d.id='visit:'||r.id AND d.whale=p.author AND d.kind='休息' AND p.author=?)
   AND (r.replyTo IS NULL OR (p.thread=r.thread AND p.created<=r.created AND p.id<>r.id))
   AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.replyTo=r.id AND a.author=?)
  ), ranked AS (
@@ -602,7 +675,7 @@ export async function forum(rows:Query,w:WhaleInfo,now:number,people:Contact[],a
  SELECT * FROM ranked CROSS JOIN page
  ORDER BY CASE WHEN thread=? AND idx/6=visits%((total+5)/6) THEN 0
   WHEN directed=1 THEN 1 ELSE 2 END,directed DESC,created DESC,id DESC LIMIT 8`,
-  id,...topics.map(t=>t.id),id,id,id,focus,focus):[]
+  id,...topics.map(t=>t.id),id,id,id,id,focus,focus):[]
  const history=await earlierTurns(rows,visible,id)
  const discussion=topics.map(t=>({id:t.id,title:t.title,body:t.body,name:t.name,板块:boards[t.board],
   提问者回访:t.author===id&&visible.some(c=>c.thread===t.id&&c.directed&&c.created>Math.max(t.readAt,now-3*dayMs)),

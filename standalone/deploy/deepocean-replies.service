@@ -1,0 +1,26 @@
+[Unit]
+Description=DeepOcean forum replies
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=deepocean
+Group=deepocean
+WorkingDirectory=/opt/deepocean/current
+EnvironmentFile=/etc/deepocean/site.env
+EnvironmentFile=-/etc/deepocean/patrol.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.mjs replies
+TimeoutStartSec=5min
+TimeoutStopSec=60s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=deepocean-replies
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=

@@ -8,7 +8,7 @@ async function sample() {
   const { portrait, effects, setAvatar, s } = window.fixture
   const sheet = document.createElement("canvas")
   sheet.width = 7 * 178
-  sheet.height = 5 * 160
+  sheet.height = 4 * 160
   const ctx = sheet.getContext("2d")
   ctx.fillStyle = "#ecf4fa"
   ctx.fillRect(0, 0, sheet.width, sheet.height)
@@ -21,7 +21,7 @@ async function sample() {
     c.clearRect(0, 0, 200, 184)
     c.translate(100, 92)
     const pose = { form, t: 1.1, phase: 0, effort: 0, progress: 0.5, act: "", ...overrides }
-    portrait(c, { form, design: pose.design }, pose)
+    portrait(c, { form, design: pose.design, catPreview: pose.catPreview }, pose)
     effects(c, pose)
   }
   // At full extension both feet are airborne. All other sampled phases
@@ -39,10 +39,10 @@ async function sample() {
     { act: "bubbles" },
     { act: "star", progress: 0.25 },
   ]
-  const forms = ["whale", "sailor", "cat", "dog", "whale"]
+  const forms = ["whale", "sailor", "cat", "whale"]
   const cycles = document.createElement("canvas")
   cycles.width = 8 * 138
-  cycles.height = 4 * 122
+  cycles.height = 3 * 122
   const check = cycles.getContext("2d")
   check.fillStyle = "#f4f8ff"
   check.fillRect(0, 0, cycles.width, cycles.height)
@@ -52,13 +52,13 @@ async function sample() {
   animated.height = 348 * 48
   const clips = ["nap", "run", "hello"]
   for (const [i, form] of forms.entries()) {
-    if (i === 4) await setAvatar(s.pet.avatar)
+    if (i === 3) await setAvatar(s.pet.avatar)
     if (i === 0) await setAvatar()
     poses.forEach((pose, j) => {
       render(form, pose)
       ctx.drawImage(sprite, 178 * j - 11, 160 * i - 6)
     })
-    if (i < 4)
+    if (i < 3)
       for (let f = 0; f < 8; f++) {
         render(form, { t: f / 16, phase: (Math.PI * f) / 4, running: true, effort: 1 })
         const base = i * 122 + 109
@@ -202,7 +202,24 @@ async function sample() {
       castCtx.drawImage(sprite, 200 * role, 184 * f)
     }
   }
+  const cats = document.createElement("canvas")
+  cats.width = 600
+  cats.height = 160 * 96
+  const cc = cats.getContext("2d")
+  for (let f = 0; f < 96; f++) {
+    const t = f / 16
+    for (let i = 0; i < 3; i++) {
+      const act = [
+        ["wand", "yarn", "groom"],
+        ["wash", "groom", "wand"],
+        ["yarn", "wand", "wash"],
+      ][Math.floor(f / 32)][i]
+      render("cat", { catPreview: i, act, t, progress: (f % 32) / 32 })
+      cc.drawImage(sprite, i * 200, f * 160 - 12)
+    }
+  }
   return [
+    cats.toDataURL(),
     cast.toDataURL(),
     samples.toDataURL(),
     sheet.toDataURL(),
@@ -212,9 +229,13 @@ async function sample() {
   ]
 }
 exports.capture = async (js, output) => {
-  const [cast, album, contact, strip, cycles, proof] = (await js("(" + sample.toString() + ")()")).map(
+  const [cats, cast, album, contact, strip, cycles, proof] = (await js("(" + sample.toString() + ")()")).map(
     (url) => Buffer.from(url.split(",")[1], "base64"),
   )
+  const kittens = await sharp(cats).ensureAlpha().raw().toBuffer()
+  await sharp(kittens, { raw: { width: 600, height: 160 * 96, channels: 4, pageHeight: 160 } })
+    .gif({ delay: 90, loop: 0, dither: 0 })
+    .toFile(path.join(output, "kitten-actions.gif"))
   fs.writeFileSync(path.join(output, "courier-poses.png"), proof)
   fs.writeFileSync(path.join(output, "poses.png"), contact)
   fs.writeFileSync(path.join(output, "steps.png"), cycles)

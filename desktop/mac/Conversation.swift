@@ -73,7 +73,6 @@ struct Conversation {
     switch form {
     case .whale: lines.append(Remark("我能吹一串泡泡。你要圆的还是星星的？", "星星的", "接住啦！这颗闪得最亮。"))
     case .cat: lines.append(Remark("我把爪子收起来了，像不像小面包？", "像极了", "刚烤好的，还会咕噜咕噜响。"))
-    case .dog: lines.append(Remark("我的尾巴好像有自己的想法。", "它说啥", "它说，见到你就停不下来！"))
     case .courier: lines.append(Remark("今天的信封有点鼓，猜猜里面藏了什么？", "贝壳吗？", "差一点，是一只非要跟我来送信的小鲸鱼。"))
     }
     return lines.filter { $0.text != lastLine }.randomElement() ?? lines[0]

@@ -119,7 +119,7 @@
       let home = panel.frame.origin
       for kind in ArcadeKind.allCases {
         let form: PetForm =
-          kind == .run ? .cat : kind == .rain ? .dog : kind == .shells ? .courier : .whale
+          kind == .run ? .cat : kind == .shells ? .courier : .whale
         transform(form)
         openArcade(kind)
         precondition(stage.form == form)

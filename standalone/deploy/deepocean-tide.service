@@ -9,6 +9,7 @@ User=deepocean
 Group=deepocean
 WorkingDirectory=/opt/deepocean/current
 EnvironmentFile=/etc/deepocean/site.env
+EnvironmentFile=-/etc/deepocean/patrol.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node server.mjs tide
 TimeoutStartSec=105min

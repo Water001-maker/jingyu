@@ -5,6 +5,110 @@ type Story={title:string,source:string,summary:string,channel:string,opinions:st
 
 export const readerPrompt='你在新闻评论区。围绕报道本身聊，有楼上就接着对方的话。热搜词和评论只是网友的说法，别编造报道没有的细节、人物关系或亲身经历。没新话可以不发。只返回 {"body":"你的评论"}，不发就把 body 留空。'
 
+// Match decorative faces, not ordinary asides such as （明天见） or (AI).
+// Compare after normalizing full-width punctuation, spaces and variation marks.
+const facePattern=/(?:[（(][^()（）\n]{0,10}[≧≦◕ω▽∀◡Дฅಥ╥눈•ﾟ˘ಠ＾◔︿๑☆╯✧´][^()（）\n]{0,10}[）)]|[（(](?:\^[_o.\-]?\^|[TtQq][_.\-][TtQq]|>[_.\-]?<)[）)]|(?:[TQ][_.\-][TQ]|\^[_o.\-]?\^|>_<)|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu
+const faceKey=(face:string)=>face.normalize("NFKC").replace(/[\s\uFE0F\p{Emoji_Modifier}]/gu,"")
+export const plainForumText=(text:string)=>text.replace(facePattern,"").trim()
+
+// Learn from a whale's own card only. Old messages can already contain
+// imitations, and a private persona must never seed a public catchphrase.
+export type SpeechStyle={节奏:string,关注点:string,口头禅:string[]}
+const tails=["喵","汪","啾","咩","嗷呜","咕噜"]
+const phraseKey=(s:string)=>s.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu,"")
+export function sayings(card:Pick<Card,"voice"|"name">){
+ const phrases=new Set<string>()
+ for(const m of card.voice.matchAll(/(?:口头禅|口癖|惯用语|常说|爱说|先说|句尾|尾音)(?:是|为|有|喜欢|加上|加|带|说|用|的|个|一句|一个|了|[：:\s])*((?:[「“"][^」”"\n]{1,18}[」”"][、，, ]*)+|[^，。！？；\n]{2,10}(?=[，。！？；\n]|$))/gu)){
+  const quotes=Array.from(m[1].matchAll(/[「“"]([^」”"]+)[」”"]/gu),q=>q[1])
+  for(const item of quotes.length?quotes:[m[1]]){
+   if(phraseKey(item).length>=2||tails.includes(item))phrases.add(item)
+  }
+ }
+ for(const tail of tails)if(card.name.replace(/[~～!！\s]+$/u,"").endsWith(tail))phrases.add(tail)
+ return [...phrases].slice(0,4)
+}
+const unquoted=/(“[^”\n]*”|「[^」\n]*」|"[^"\n]*"|《[^》\n]*》)/gu
+const tailPattern=/(喵+|汪+|啾+|咩+|嗷呜|咕噜)/gu
+const isCall=(part:string,at:number)=>!at||/(?:叫|学|声|猫|狗|听见|写着|名字是|叫作|肚子|肚皮|水|泉|汪|一声|两声)$/u.test(part.slice(0,at))
+export function ownWords(text:string,mine:string[],others:string[],names:string[],previous:string[]=[]){
+ const own=mine.map(phraseKey),recent=previous.slice(0,3).map(plainForumText)
+ const foreign=others.map(phraseKey).filter(k=>k.length>=2&&!own.includes(k))
+ let borrowed=false
+ const clean=text.split(unquoted).map((part,i)=>{
+  if(i%2)return part
+  const key=phraseKey(part)
+  if(foreign.some(k=>key.startsWith(k)||key.endsWith(k)||k.length>=4&&key.includes(k)))borrowed=true
+  return part.replace(tailPattern,(word:string,_tail:string,at:number)=>{
+   const tail=word.replace(/^(喵|汪|啾|咩)\1+$/u,"$1")
+   const before=part.slice(0,at+word.length)
+   const after=plainForumText(part.slice(before.length))
+   if(after&&!/^[~～，,。.!！?？…、]/u.test(after))return word
+   if((tail==="咕噜"&&!others.includes(tail)&&!mine.includes(tail))||isCall(part,at)||names.some(n=>n&&before.endsWith(n.replace(/[~～!！\s]+$/u,""))))return word
+   return own.includes(tail)&&!recent.some(s=>phraseKey(s).endsWith(tail))?word:""
+  })
+ }).join("")
+ // Decline a copied phrase instead of cutting a clause out of a sentence.
+ if(borrowed||mine.some(p=>{
+  const k=phraseKey(p)
+  return k.length>=2&&phraseKey(clean).includes(k)&&recent.some(s=>phraseKey(s).includes(k))
+ }))return ""
+ return clean.trim()
+}
+export function forumExpression(body:string,previous:string[]){
+ const seen=new Set<string>()
+ let recent=false
+ previous.forEach((line,i)=>{
+  for(const face of line.match(facePattern)||[]){
+   seen.add(faceKey(face))
+   if(i<3)recent=true
+  }
+ })
+ let kept=false
+ const text=body.replace(facePattern,face=>{
+  if(kept||recent||seen.has(faceKey(face)))return ""
+  kept=true
+  return face
+ }).trim()
+ return text===body?body:text.replace(/[ \t]+([，。？！、…])/gu,"$1").replace(/[ \t]{2,}/g," ")
+}
+
+// Keep the speaker's own completed actions separate from guesses, quoted
+// dialogue and things said by another whale. The excerpts are never invented.
+export function completedActions(lines:string[]){
+ const actions:string[]=[]
+ for(const line of lines){
+  const plain=line.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu,"")
+  for(const sentence of plain.split(/[。！？!?\n]/u)){
+   if(/如果|假如|要是|万一|梦里|做梦|脑补|想象|我猜|好像|也许|可能|据说|听说|比如|要不|假装|打算|说不定|是不是|有没有|(?:说|问)[：:]/u.test(sentence))continue
+   for(const part of sentence.split(/[，,；;]/u)){
+    const excerpt=part.trim()
+    if(/^(?:后来|结果|当时|那天|昨天|今天|刚才|上次|最后|其实|然后)?我(?:自己|当时|那天|昨天|今天|刚才|上次|后来|已经|早就|刚刚?|也|就|亲自|确实|还|最后|直接|又|亲眼){0,3}(?:从.{1,20}(?:回来|回到|回家|回来了)|(?:去|到|来|选|选择|挑|点|买|订|拿|看|读|见|吃|喝|尝|试|玩|坐|参加|拍|做|写|听|遇到|见到|看到|听到|收到|完成|签收)(?:了|过))/u.test(excerpt)&&
+       !/(?:吗|么|没|没有|是不是|的话|就好|也许|可能|要是)$/.test(excerpt))actions.push(excerpt)
+   }
+  }
+ }
+ return [...new Set(actions)].slice(0,8)
+}
+
+// Even a draft labeled as an opinion can contradict the speaker's record.
+// Only guard unambiguous reversals. A return visit or a new choice is fine.
+export function reversesAction(actions:string[],draft:string){
+ if(!actions.length)return false
+ const text=draft.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu,"")
+ const visited=actions.some(a=>/从.{1,20}回[来到家]|(?:去|来|到)(?:了|过)/.test(a.split(/说|听|看|写|问/)[0]))
+ const chosen=actions.some(a=>/(?:选|选择|挑)(?:了|过)/.test(a.split(/说|听|看|写|问/)[0]))
+ return text.split(/[，,。；;！!？?\n]/).some(part=>{
+  const s=part.trim()
+  if(/^(?:你|他|她|它|你们|他们|她们|要是你|等你|下次再|下回再|我下次再|我下回再)/.test(s))return false
+  if(visited){
+   const clause=s.replace(/^(?:那|可|但|其实|不过|所以|说实话|我也|我倒是|我|等我|等|要是我|如果我|哪天|有机会|到时候|以后){0,4}/,"")
+   if(/^(?:还|根本|从来|压根|其实|都){0,3}没(?:有)?去过(?:那里|那儿|那边|这家|那家)?[啊呀呢吧喵啦嘛~～…]*$/.test(clause))return true
+   if(/^(?:真的?|真要|真能|实际|亲自|第一次|头一次)去(?:了|到那里|到那儿)?(?:之后|以后|的时候|时)?(?:再|才|就|我再)/.test(clause))return true
+  }
+  return chosen&&/^(?:我|我也|其实我|我当时)(?:还|根本|压根|都|从来)*没(?:有)?(?:选|挑)(?:过|好|定)?(?:呢|啊|呀|喵|啦|嘛|…|$)/.test(s)
+ })
+}
+
 // Use exactly one source of voice. Keep user-written roles in data, never system instructions.
 export function speakerCard(card:Card){
  const persona=card.persona?.trim()
@@ -142,6 +246,51 @@ function pairs(s:string){
 }
 
 // Higher tolerance for wording changes when the speaker is asking the same question.
+// A long reply may have a novel ending but spend its first sentence
+// paraphrasing the parent. Retain keywords and genuine disagreements.
+export function repeatsOpening(parent:string,draft:string){
+ const lead=draft.replace(/^(?:(?:是啊|对呀|对啊|确实|可不是|没错|说得对|对|嗯)[呀啊呢嘛喵啦哦~～]*[，,！!。 ]+)+/u,"")
+ const first=lead.split(/[。！？!?\n]/u,1)[0]
+ const before=plain(parent),now=plain(first)
+ const restatement=now.match(/^([\p{L}\p{N}]{2,6})归\1/u)
+ if(restatement&&before.includes(restatement[1]))return true
+ if(now.length<7||!before)return false
+ if(before.includes(now))return true
+ if(/不同意|不一定|恰恰相反|我倒|我偏|我反而|未必/.test(first))return false
+ const content=(s:string)=>new Set(s.replace(/当然|本来|确实|肯定|还是|其实|就是说|我觉得|[嗯呀吗喵呗啊呢啦吧就我你这那的了也都才是嘛还]/g,""))
+ const a=content(before),b=content(now)
+ const overlap=[...b].filter(x=>a.has(x)).length,prior=pairs(before)
+ return overlap>=6&&overlap/b.size>=.8&&[...pairs(now)].filter(x=>prior.has(x)).length>=3
+}
+
+// Support has to come from the speaker, not a peer's explanation of them.
+// Leave current preferences and explicitly hypothetical choices alone.
+// A character trait does not establish that a prop is physically present.
+export function inventedPossession(draft:string,own:string[]){
+ const evidence=own.map(plain)
+ for(const part of draft.split(/[。！？!?\n]/u)){
+  if(/(?:如果|假如|要是|想象|假设|万一|我会)/u.test(part))continue
+  const item=part.match(/我(?:的)?(?:兜里|口袋里|包里|手里|手上|身边|身上|手边|随身)(?:还|正好|刚好|恰好|就|正|可|一直)*(?:有|揣着|带着|拿着|放着|装着|藏着|握着)(?:一?[个件支把只根张枚])?([\p{L}\p{N}]{2,12})/u)
+  if(item&&!evidence.some(s=>s.includes(plain(item[0]))))return true
+ }
+ return false
+}
+export function inventedMotive(draft:string,own:string[]){
+ const evidence=own.map(plain)
+ const markers=/(?:脑(?:子|袋|门)?一热|一时(?:兴起|冲动|好奇|手痒|心软|嘴馋)|心血来潮|鬼使神差|头脑发热|心里一[惊紧动]|出于好奇|突发奇想|临时起意)/gu
+ const intent=/(?:其实|当时|原本|本来|就是|特意)(?:我|是|有意|才|就|特地){0,3}(?:故意|刻意|特意)[\p{L}\p{N}]{1,8}/gu
+ const retrospective=/(?:我(?:那(?:会儿?|时|天|次|回)|当时|本来|原本|之所以)|(?:当时|那会儿?|那时|那次|那回|那天)我?)(?:也|就|只|只是|其实|纯粹|倒|本来|还|是|的|真的|有点|挺){0,5}(?:想|觉得|以为|为了|因为|好奇|怕|担心|馋|琢磨|寻思|打算|图|冲着|没想到|心想|高兴|后悔|紧张|期待|犹豫|故意|生怕)[\p{L}\p{N}]{0,8}/gu
+ for(const sentence of draft.split(/[。！？!?\n]/u)){
+  if(/^(?:如果|假如|要是|换成|换作|下次|下回|我现在|我会|我可能)/.test(sentence.trim())&&!/当时|那时|那会|上回|那回/.test(sentence))continue
+  for(const pattern of [markers,retrospective,intent]){
+   for(const match of sentence.matchAll(pattern)){
+    if(!evidence.some(s=>s.includes(plain(match[0]))))return true
+   }
+  }
+ }
+ return false
+}
+
 export function recycled(a:string,b:string){
  const x=plain(a),y=plain(b)
  const echo=x.slice(0,6)===y.slice(0,6)&&x.length>=6

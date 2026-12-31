@@ -47,6 +47,19 @@ class Scene {
         }
         return null;
     }
+    // Closed set for local school dialogue. Never pass recognized words to the renderer.
+    static string PageCue(string text) {
+        string s=String.Concat(text.ToLowerInvariant().Where(c=>!Char.IsWhiteSpace(c)));
+        if(s.Contains("直播间")||s.Contains("正在直播"))return "live";
+        if(s.Contains("弹幕"))return "danmaku";
+        if(s.Contains("小猫")||s.Contains("猫咪")||s.Contains("kitten"))return "kitten";
+        if(s.Contains("小狗")||s.Contains("狗狗")||s.Contains("puppy"))return "puppy";
+        if(s.Contains("图层")||s.Contains("layers"))return "layers";
+        if(s.Contains("饼图")||s.Contains("piechart"))return "piechart";
+        if(s.Contains("海岸")||s.Contains("沙滩"))return "beach";
+        if(s.Contains("论坛广场")||s.Contains("今日话题"))return "plaza";
+        return null;
+    }
     static string Read(Bitmap image) {
         int w=image.Width,h=image.Height;
         var data=image.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
@@ -85,6 +98,7 @@ class Scene {
                 g.Clear(Color.White);
                 g.DrawString("BUILD FAILED",f,Brushes.Black,10,10);
                 if(!Private("验 证 码")||!Private("Sign In")||Topic("function test() { return x }")!="code") return "failure";
+                if(PageCue("正在直播 弹幕")!="live"||PageCue("小 猫")!="kitten"||PageCue("hello")!=null)return "failure";
                 return Topic(Read(b))=="debug"?"ok":"ocr";
             }
         }
@@ -148,7 +162,19 @@ class Scene {
                         if(Math.Abs(dx)+Math.Abs(dy)<350)tags.Add("near");
                     }
                 }
+                string cue=PageCue(s);
+                if(topic==null && cue!=null) {
+                    switch(cue) {
+                        case "live": case "danmaku": topic="video"; break;
+                        case "kitten": case "puppy": topic="animal"; break;
+                        case "beach": topic="nature"; break;
+                        case "plaza": topic="reading"; break;
+                        case "layers": topic="design"; break;
+                        case "piechart": topic="sheet"; break;
+                    }
+                }
                 if(topic!=null) tags.Add(topic);
+                if(cue!=null) tags.Add("local-"+cue);
                 if(!whole&&tags.Count==0)return "none";
                 if(tags.Count==0)tags.Add("desktop");
                 if(large>=2)tags.Add("split");

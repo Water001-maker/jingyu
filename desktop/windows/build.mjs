@@ -24,6 +24,7 @@ const folder = productName + "-Windows-x64"
 const target = join(out, folder),
   app = join(target, "resources/app")
 mkdirSync(app, { recursive: true })
+rmSync(join(app, "puppy.mjs"), { force: true })
 for (const legacy of ["Courier.png", "Letter.png"]) rmSync(join(app, "assets", legacy), { force: true })
 cpSync(dirname(binary), target, {
   recursive: true,
@@ -38,6 +39,7 @@ for (const f of [
   "preload.cjs",
   "bay.cjs",
   "atelier.mjs",
+  "atlas-library.mjs",
   "atlas.mjs",
   "generation.cjs",
   "painter.cjs",
@@ -50,6 +52,11 @@ for (const f of [
   "games.mjs",
   "art.mjs",
   "sprites.mjs",
+  "kitten.mjs",
+  "art/cat-guide.png",
+  "art/cat-cow.png",
+  "art/cat-rag.png",
+  "art/cat-rex.png",
   "pose-mesh.mjs",
   "stride.mjs",
   "gait-fit.mjs",
@@ -63,7 +70,8 @@ for (const f of [
   "behavior.mjs",
   "panels.mjs",
   "school.mjs",
-  "assets/school.mjs",
+  "school-play.mjs",
+  "trio.mjs",
   "assets/buddy5.svg",
   "assets/buddy6.svg",
   "assets/blue.png",
@@ -73,6 +81,7 @@ for (const f of [
 ]) {
   cpSync(f, join(app, f), { recursive: true })
 }
+for(let i=0;i<=8;i++)cpSync("../../public/buddy"+i+".svg",join(app,"assets/buddy"+i+".svg"))
 writeFileSync(join(app, "package.json"), JSON.stringify({ version, main, productName, name }))
 const exe = NtExecutable.from(readFileSync(binary), { ignoreCert: true })
 const res = NtExecutableResource.from(exe)

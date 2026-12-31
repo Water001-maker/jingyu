@@ -5,7 +5,7 @@ const os = require("node:os")
 const { randomUUID } = require("node:crypto")
 const { spawn, execFile } = require("node:child_process")
 const run = require("node:util").promisify(execFile)
-const { prompt } = require("./generation.cjs")
+const { prompt, catPrompt, dailyPrompt } = require("./generation.cjs")
 const limit = 16 * 1024 * 1024
 
 // Use the official installed binary. Never run a file from the working directory,
@@ -78,7 +78,7 @@ function readOutput(root, events, started) {
       .filter((f) => fs.statSync(f).mtimeMs >= started - 2000)
     if (files.length === 1) return png(files[0])
   }
-  throw Error("没有收到单张透明动作图，请检查 Codex 额度，或选择导入 PNG。")
+  throw Error("没有收到单张图片，请检查 Codex 登录及额度。")
 }
 const args = [
   "exec",
@@ -117,7 +117,7 @@ function referenceImage(src) {
     throw Error("请先选择完整的专属动作图。")
   return data
 }
-async function draw(profile, signal, outfit = "", reference = null) {
+async function draw(profile, signal, outfit = "", reference = null, { cat, day } = {}) {
   const exe = await check()
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "jingyu-art-"))
   const started = Date.now()
@@ -128,9 +128,16 @@ async function draw(profile, signal, outfit = "", reference = null) {
       fs.writeFileSync(file, reference, { flag: "wx" })
       commandArgs.splice(-1, 0, "--image", file)
     }
+    if (cat) commandArgs.splice(-1, 0, "--image", path.join(__dirname, "art", "cat-guide.png"))
     const input =
-      "Use the built-in image_generation tool exactly once to generate a NEW image with transparent_background=true. Only generate the image. No file tools, commands, browsing, or other actions. After generating answer DONE.\n" +
-      prompt(profile, randomUUID(), outfit)
+      "Use the built-in image_generation tool exactly once to generate a NEW image with transparent_background=" +
+      !day +
+      ". Only generate the image. No file tools, commands, browsing, or other actions. After generating answer DONE.\n" +
+      (cat
+        ? catPrompt(profile, cat)
+        : day
+          ? dailyPrompt(profile, day)
+          : prompt(profile, randomUUID(), outfit))
     return await new Promise((resolve, reject) => {
       const child = spawn(exe, commandArgs, {
         cwd,

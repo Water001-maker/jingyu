@@ -1,3 +1,5 @@
+import { flare } from "./trio.mjs"
+import { kitten, loadKittens, previewCat } from "./kitten.mjs"
 import { drawFriend, prepareCourier } from "./sprites.mjs"
 import data from "./assets/art.mjs"
 import { guide, shellPoint, gateGap, strikeZone } from "./games.mjs"
@@ -28,7 +30,7 @@ function pixel(rows) {
 }
 const tiles = Object.fromEntries(Object.entries(data.tiles).map(([k, rows]) => [k, pixel(rows)]))
 // Locate only known eye grids. Free-form uploads must keep their own artwork.
-function rig(img) {
+export function rig(img) {
   const aspect = img.width / img.height
   const blue = Math.abs(aspect - 64 / 48) < 0.01
   const w = blue ? 64 : Math.abs(aspect - 57 / 46) < 0.005 ? 57 : 64,
@@ -89,18 +91,18 @@ export async function setAvatar(base64) {
 }
 export async function prepareArt() {
   original = rig(await load("assets/blue.png"))
-  await Promise.all([setAvatar(), prepareCourier()])
+  await Promise.all([setAvatar(), prepareCourier(), loadKittens()])
 }
 const sin = Math.sin
 const smooth = (x) => {
   x = Math.min(1, Math.max(0, x))
   return x * x * (3 - 2 * x)
 }
-function whaleFrame(state, stroke) {
-  const source = avatar[state] || avatar.open
-  if (!avatar.cache || !stroke) return source
+function whaleFrame(state, stroke, fish = avatar) {
+  const source = fish[state] || fish.open
+  if (!fish.cache || !stroke) return source
   const key = state + stroke
-  if (!avatar.cache.has(key)) {
+  if (!fish.cache.has(key)) {
     const { width: w, height: h } = source
     const c = surface(w, h)
     const joint = Math.round(w * 0.54)
@@ -109,11 +111,11 @@ function whaleFrame(state, stroke) {
       const bend = Math.round(stroke * smooth((x - joint) / (w * 0.26)))
       c.drawImage(source, x, 0, 1, h, x, bend, 1, h)
     }
-    avatar.cache.set(key, c.canvas)
+    fish.cache.set(key, c.canvas)
   }
-  return avatar.cache.get(key)
+  return fish.cache.get(key)
 }
-export function portrait(c, { form, design }, pose = {}) {
+export function portrait(c, { form, design, avatarRig, coat, catAtlas, catPreview }, pose = {}) {
   const {
     t = 0,
     phase = 0,
@@ -150,16 +152,17 @@ export function portrait(c, { form, design }, pose = {}) {
     const stroke = Math.round(
       touch?.kind === "lift" ? 4 * sin(t * 16) : rest > 0.4 ? 3 + beat : beat + effort * swim * 5 - wave * 5,
     )
-    const img = whaleFrame(rest > 0.4 ? "sleep" : closed ? "blink" : "open", stroke)
+    const img = whaleFrame(rest > 0.4 ? "sleep" : closed ? "blink" : "open", stroke, avatarRig)
     const k = Math.min(120 / img.width, 92 / img.height)
-    c.translate(Math.round(dx * flip * 5), Math.round(dy * 4 + beat * 2 + rest * 9 - wave * 7 - dance * 3))
+    c.translate(Math.round(dx * flip * 12), Math.round(dy * 10 + beat * 2 + rest * 9 - wave * 7 - dance * 3))
     c.rotate((angle * flip - dy * 0.1) * (1 - rest) + wave * 0.055 + effort * 0.015 * swim)
     c.drawImage(img, (-img.width * k) / 2, (-img.height * k) / 2, img.width * k, img.height * k)
   } else {
     const walk = !touch && !airborne && (running || effort > 0.025)
     if (airborne) c.rotate(angle * flip * 0.35)
-    drawFriend(c, form, {
+    const friendPose = {
       design,
+      cuddle: pose.cuddle,
       staticPose: pose.staticPose,
       touch,
       act,
@@ -177,7 +180,10 @@ export function portrait(c, { form, design }, pose = {}) {
       dance,
       beat,
       airborne: airborne || touch?.kind === "lift",
-    })
+    }
+    if (form === "cat") kitten(c, catAtlas || previewCat(catPreview ?? coat ?? 0), friendPose)
+    else drawFriend(c, friendPose)
+    flare(c,pose.flare)
   }
   c.restore()
 }

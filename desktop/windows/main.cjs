@@ -4,6 +4,7 @@ const {
   BrowserWindow,
   screen,
   Tray,
+  shell,
   Menu,
   ipcMain,
   nativeImage,
@@ -15,12 +16,33 @@ const fs = require("node:fs")
 const { execFile } = require("node:child_process")
 const { pathToFileURL } = require("node:url")
 const painter = require("./painter.cjs")
-const { character } = require("./generation.cjs")
+const { character, catConcept } = require("./generation.cjs")
 let selected = null,
   painting
 const { Modes, modes } = require("./mode.cjs")
 const smoke = process.argv.includes("--smoke") && !app.isPackaged
 const verify = process.argv.includes("--verify-guest")
+const teamFile=path.join(app.getPath("userData"),"bay-team.json")
+function savedTeam(){
+  if(smoke||verify||process.argv.some(a=>a.startsWith("--local-")))return
+  try{
+    const ids=JSON.parse(fs.readFileSync(teamFile,"utf8"))
+    if(Array.isArray(ids)&&ids.length===3&&ids.every(id=>typeof id==="string"&&/^[\w-]{1,60}$/.test(id)))
+      return "--bay-team="+ids.join(",")
+  }catch{}
+}
+const bayTeam=process.argv.find(a=>a.startsWith("--bay-team="))||savedTeam()
+const visitingFish=bayTeam||process.argv.find(a=>a.startsWith("--local-fish="))
+const twoRounds=process.argv.find(a=>a.startsWith("--local-rounds="))
+const visitingPeople=twoRounds||process.argv.find(a=>a.startsWith("--local-people="))
+const visitFlag=visitingFish||visitingPeople||process.argv.find(a=>a.startsWith("--local-cats="))
+const trio = !verify && (!smoke || (visitingFish && process.env.PET_CHECK_FORMS === "1")) && visitFlag?.split("=")[1]?.split(",")
+function partyStatus(state) {
+  if(!trio)return
+  fs.writeFile(path.join(app.getPath("userData"),visitingFish?"local-fish.json":twoRounds?"local-rounds.json":visitingPeople?"local-people.json":"local-cats.json"),JSON.stringify({
+    pid:process.pid,time:Date.now(),visible:pet?.isVisible(),state
+  }),()=>{})
+}
 const root = __dirname
 const home = pathToFileURL(path.join(root, "index.html")).href
 if (smoke || verify) app.setPath("userData", fs.mkdtempSync(path.join(app.getPath("temp"), "jingyu-test-")))
@@ -136,6 +158,8 @@ function menu(opts = {}) {
       sep,
       item("退出鲸语桌宠", "quit"),
     ])
+  const library = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,"JingyuAtlas","library")
+  const gallery = library && path.join(library,"index.html")
   const entries = [
     ...(hidden ? [item("显示伙伴", "show")] : []),
     modeItem,
@@ -148,6 +172,13 @@ function menu(opts = {}) {
           item("鲸鱼小队", "school"),
           item("化形与游戏", "deck"),
           sub("日常动作", opts.acts || {}),
+          item("CG 回顾", "gallery"),
+          ...(gallery && fs.existsSync(gallery) ? [{
+            label: "本地伙伴图鉴",
+            click: async () => {
+              if (await shell.openPath(gallery)) shell.showItemInFolder(gallery)
+            },
+          }] : []),
           item("归航来信", "letter"),
         ]),
     sub("快速开始", opts.games || {}),
@@ -204,7 +235,7 @@ async function confirm(type, model) {
       : "允许识别前台窗口的可见区域？"
   const detail = ai
     ? "会发送名片、鱼设、时段和最近两句伙伴台词，使用当前模型及额度，没有每日次数上限。启用屏幕搭话后还会发送固定场景标签。"
-    : "定时使用 Windows 本机截图与文字识别。截图、窗口标题和原文不保存、不上传。开启 AI 主动搭话后会向模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
+    : "定时使用 Windows 本机截图与文字识别。截图、窗口标题和原文不保存、不上传。使用 AI 主动搭话或小队看页面时会向对应模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
   const { response } = await dialog.showMessageBox(pet, {
     type: "question",
     message,
@@ -217,7 +248,13 @@ async function confirm(type, model) {
 }
 async function paint(data) {
   const id = data?.id ?? null
-  if (painting || id !== selected) return { error: "请等待当前任务完成，或重新选择伙伴。" }
+  const owner = data?.owner ?? id
+  if (
+    owner !== id &&
+    (!owner || !id || data.import || data.outfit || !["cat", "daily", "auto"].includes(data.kind))
+  )
+    return { error: "请重新选择伙伴。" }
+  if (painting || owner !== selected) return { error: "请等待当前任务完成，或重新选择伙伴。" }
   const job = (painting = new AbortController())
   try {
     if (data.import) {
@@ -230,18 +267,22 @@ async function paint(data) {
       return { src: painter.png(result.filePaths[0]), signature: "import" }
     }
     const { signature, profile } = id
-      ? await bay.brief(id)
+      ? await bay.brief(id, owner)
       : { signature: "guest", profile: character({ name: "访客" }, data.persona, "balanced") }
     const outfit = typeof data.outfit === "string" ? data.outfit.trim().slice(0, 120) : ""
-    const reference = outfit ? painter.referenceImage(data.reference) : null
+    const cat = data.kind === "cat" ? catConcept(profile) : null
+    const day = data.kind === "daily" ? data.day : null
+    if (data.kind === "daily" && (!id || !/^\d{4}-\d{2}-\d{2}$/.test(day)))
+      return { error: "请同步伙伴和日期。" }
+    const reference = outfit || day ? painter.referenceImage(data.reference) : null
     if (!id && !profile.persona && !outfit) return { error: "请写一句人物设定。" }
     if (data.expected && data.expected !== signature) return { error: "鱼设已更新，请重新同步。" }
-    if (job.signal.aborted || selected !== id) return { error: "伙伴已切换。" }
+    if (job.signal.aborted || selected !== owner) return { error: "伙伴已切换。" }
     const src = smoke
-      ? require("./test/smoke.cjs").draw(profile, outfit, reference)
-      : await painter.draw(profile, job.signal, outfit, reference)
-    if (job.signal.aborted || selected !== id) return { error: "已取消绘制。" }
-    return { src, signature }
+      ? require("./test/smoke.cjs").draw(profile, outfit, reference, data.kind)
+      : await painter.draw(profile, job.signal, outfit, reference, { cat, day })
+    if (job.signal.aborted || selected !== owner) return { error: "已取消绘制。" }
+    return { src, signature, cat }
   } catch (e) {
     return {
       error: job.signal.aborted
@@ -259,6 +300,10 @@ ipcMain.handle("ask", async (e, name, data) => {
   switch (name) {
     case "paint":
       return paint(data)
+    case "atlas":
+      return bay.atlas(data)
+    case "schoolTurn":
+      return bay.schoolTurn(data)
     case "school":
       return bay.school(data)
     case "talk":
@@ -270,25 +315,44 @@ ipcMain.handle("ask", async (e, name, data) => {
     case "screen":
       if (data === "" || (data === "front" && screenMode === "whole") || (await confirm(data))) setMode(data)
       return screenMode
+    case "local-cats":
+      if(!trio)return
+      try {
+        const {localCats}=await import("./atlas-library.mjs")
+        return await localCats(path.join(process.env.LOCALAPPDATA,"JingyuAtlas"),trio,visitingFish?"whale":visitingPeople?"human":"cat")
+      } catch { partyStatus("missing");return }
     case "init":
       return {
+        localCats:!!trio,localFish:!!trio&&!!visitingFish,bayTeam:!!trio&&!!bayTeam,localPeople:!!trio&&!!visitingPeople,twoRounds:!!trio&&!!twoRounds,
         screenMode,
         reader: app.accessibilitySupportEnabled,
         smoke,
         area,
         mode: activity.status(),
         courierRun: process.argv.includes("--courier-run") && !verify,
+        keepSchool: process.argv.includes("--keep-school"),
+        catParty: process.argv.includes("--cat-party") && !verify && !smoke,
+        schoolDemo: process.argv.includes("--school-demo") && !verify && !smoke,
       }
   }
 })
 ipcMain.on("command", (e, name, data) => {
   if (!trusted(e)) return
   switch (name) {
+    case "party-status":
+      if(bayTeam&&!smoke&&trio&&data?.linked&&data.stage==="ready")
+        fs.writeFile(teamFile,JSON.stringify(trio),()=>{})
+      partyStatus(data)
+      break
+    case "leave-team":
+      if(bayTeam&&!smoke)fs.unlink(teamFile,()=>{})
+      bay.leaveTeam()
+      break
     case "hit":
       hit(!hidden && data)
       break
     case "drag":
-      dragging = !hidden && !!data
+      dragging = !hidden && (data === "team" ? "team" : !!data)
       break
     case "mode":
       if (!smoke && !verify) activity.change(data)
@@ -304,6 +368,9 @@ ipcMain.on("command", (e, name, data) => {
       break
     case "sync":
       bay.sync(data)
+      break
+    case "forum":
+      bay.open(data || {})
       break
     case "bay":
       bay.open()
@@ -425,6 +492,7 @@ async function start() {
       send(type, value)
     },
     smoke || verify,
+    bayTeam && trio,
   )
   await pet.loadURL(home)
   const layout = () => display(screen.getDisplayMatching(area))
@@ -479,7 +547,7 @@ async function start() {
         send("pointer", last)
         if (x < 0 || x >= area.width || y < 0 || y >= area.height) {
           if (!dragging) hit(false)
-          else {
+          else if (dragging !== "team") {
             const d = screen.getDisplayNearestPoint(p)
             if (d.id !== screen.getDisplayMatching(area).id)
               display(d, { x: p.x - d.workArea.x, y: p.y - d.workArea.y })
@@ -496,7 +564,27 @@ async function start() {
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
+    if(bayTeam&&argv.includes("--school-chat")){
+      if (!manualHide && !locked && !activity?.blocked) send("school-chat")
+      return
+    }
+    if (trio && argv.includes(visitFlag)) {
+      send("replay-trio")
+      return
+    }
+    if (argv.includes("--cat-party")) {
+      send("cat-party")
+      return
+    }
+    if (argv.includes("--school-meet")) {
+      if (!manualHide && !locked && !activity?.blocked) send("school-meet")
+      return
+    }
+    if (argv.includes("--school-demo")) {
+      if (!manualHide && !locked && !activity?.blocked) send("school-demo")
+      return
+    }
     if (pet && activity && !activity.blocked) {
       manualHide = false
       show()

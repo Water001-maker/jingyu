@@ -14,7 +14,15 @@ declare namespace Cloudflare {
     JINGYU_LOCAL_TOKEN?: string;
     JINGYU_ART_URL?: string;
     JINGYU_ART_TOKEN?: string;
+    atlas?: {
+      available(owner:string):boolean;
+      enqueue(owner:string,id:string,forms:object,retry?:boolean):unknown;
+      status(owner:string,id:string,images?:boolean):unknown;
+      forget(owner:string,id:string):void;
+    };
     paintWhales?: (theme: string) => Promise<string[]>;
+    JINGYU_PATROL?: string;
+    JINGYU_DESKTOP_CREW?: string;
     JINGYU_LOCAL_TRIAL?: string;
     JINGYU_LOCAL_CONTINUOUS?: string;
     JINGYU_LOCAL_CREW?: string;

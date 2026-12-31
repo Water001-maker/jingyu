@@ -214,15 +214,18 @@ test("fast descending balls cannot skip over the player between physics ticks", 
   assert(g.ball.y > g.y)
 })
 test("per-resident style inheritance, sleep and action weights", () => {
-  const map = new Map([["form.guest", JSON.stringify({ form: "dog", pixel: true })]])
+  const map = new Map([["form.guest", JSON.stringify({ form: "cat", pixel: true })]])
   const storage = {
     setItem: (k, v) => map.set(k, v),
     getItem: (k) => map.get(k),
     removeItem: (k) => map.delete(k),
   }
-  assert.equal(preference(storage, "a").form, "dog")
+  assert.equal(preference(storage, "a").form, "cat")
   assert.equal(preference(storage, "b").form, "whale")
-  assert.deepEqual(preference(storage, "a"), { form: "dog" })
+  assert.deepEqual(preference(storage, "a"), { form: "cat" })
+  map.set("form.retired", JSON.stringify({ form: "dog" }))
+  assert.equal(preference(storage, "retired").form, "whale")
+  assert.equal(JSON.parse(map.get("form.retired")).form, "whale")
   const pool = actionPool({ temperament: "curious", action: "rain" }, "hum")
   assert(!pool.includes("hum"))
   assert.equal(pool.filter((k) => k === "star").length, 6)

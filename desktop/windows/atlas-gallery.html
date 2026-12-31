@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>鲸语 · 伙伴图鉴</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f6f6f2;color:#192f40;margin:0;font:15px/1.6 "Microsoft YaHei UI",sans-serif}
+main{max-width:1440px;margin:auto;padding:40px}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{border-bottom:1px solid #bed1cf;padding-bottom:20px}
+h1,h2,p{margin:0}
+h1{font-size:36px;letter-spacing:2px}
+h1 small{font-size:13px;font-weight:500;letter-spacing:1px;margin-left:16px}
+b{color:#127673;font-size:12px;letter-spacing:2px}
+#stats{font-variant-numeric:tabular-nums;color:#456573}
+nav{margin:24px 0}
+input,button,a{color:inherit;font:inherit;border:none;border-radius:10px;text-decoration:none;cursor:pointer}
+input{cursor:text;background:white;border:1px solid #d0dada;padding:10px 16px}
+button,a{background:transparent;padding:8px 16px}
+button[aria-pressed=true],a{color:white;background:#17545c}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #ff9350}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+article{border:1px solid #dde5e2;padding:12px;background:white;border-radius:18px}
+article:hover{border-color:#71aeac}
+.pair{display:flex;align-items:flex-end;background:#e6f2f1;border-radius:11px;padding:18px 8px 10px}
+article:nth-child(4n+2) .pair{background:#f5eddf}
+article:nth-child(4n+3) .pair{background:#ebeff9}
+article:nth-child(4n+4) .pair{background:#f6e9e7}
+.pair button{padding:0;width:50%}
+canvas{display:block;width:100%;transition:transform .2s}
+.pair button:hover canvas{transform:translateY(-5px)}
+footer{padding:12px 6px 2px}
+h2{font-size:17px}
+small{font-size:13px;color:#526e77}
+dialog{width:min(94vw,850px);border:none;border-radius:18px;padding:24px;color:inherit}
+dialog::backdrop{background:#142b3ab8}
+dialog img{display:block;max-width:100%;max-height:63vh;margin:14px auto;background:#edf3f4;border-radius:12px}
+dialog button{background:#f1f4f5}
+@media(max-width:600px){main{padding:16px}h1 small{display:block;margin:0}nav button{padding:6px 9px}}
+.overview main{padding:32px 40px}
+.overview nav{display:none}
+.overview #cards{grid-template-columns:repeat(5,1fr);gap:14px;margin-top:20px}
+.overview footer{padding-top:8px}
+.overview article{padding:10px}
+</style>
+<main>
+<header><div><b>鲸 语　 / 　DEEP OCEAN</b><h1>伙伴图鉴<small>小猫与人形</small></h1></div><div id="stats"></div></header>
+<nav><div id="modes"></div><input id="search" type="search" placeholder="搜索名字或猫咪品种" aria-label="搜索名字或猫咪品种"><small>点击角色查看 16 格原图</small></nav>
+<section id="cards"></section>
+<dialog id="detail">
+<header><h2 id="title"></h2><button id="close">关闭　×</button></header>
+<img id="sheet" alt="16 格透明动作图">
+<footer><p id="design"></p><a id="save" download>保存 PNG</a></footer>
+</dialog>
+</main>
+<script>
+const cards=/*ROSTER*/
+const el=id=>document.getElementById(id)
+const overview=new URLSearchParams(location.search).get("omit")
+if(overview)document.body.classList.add("overview")
+const entries=cards.filter(x=>x.version!==overview)
+const modes=["待机","打招呼","走跑","睡觉","被拎起"]
+const labels={cat:"小猫",human:"人形"}
+const views=[]
+let mode=0,timer
+function node(tag,parent,text){
+ const item=document.createElement(tag)
+ if(text)item.textContent=text
+ parent.appendChild(item)
+ return item
+}
+function draw({image,canvas,kind,frames},step=0){
+ if(!image.naturalWidth)return
+ const frame=[0,2,4+step%4,8,kind==="cat"?13:12][mode]
+ const [x,y,w,h]=frames[frame]
+ const ctx=canvas.getContext("2d")
+ const scale=Math.min(250/w,(kind==="cat"?182:244)/h)
+ ctx.clearRect(0,0,264,264)
+ ctx.imageSmoothingQuality="high"
+ ctx.drawImage(image,x,y,w,h,(264-w*scale)/2,250-h*scale,w*scale,h*scale)
+}
+function change(i){
+ mode=i
+ clearInterval(timer)
+ Array.from(el("modes").children).forEach((btn,j)=>btn.setAttribute("aria-pressed",String(i===j)))
+ views.forEach(v=>draw(v))
+ if(mode===2){
+  let step=0
+  timer=setInterval(()=>{
+   if(document.hidden||el("detail").open)return
+   step++
+   for(const view of views)if(view.canvas.getClientRects().length)draw(view,step)
+  },160)
+ }
+}
+function show(data,kind,path){
+ el("title").textContent=data.name+"  ·  "+labels[kind]
+ el("design").textContent=data[kind]
+ el("sheet").src=el("save").href=path
+ el("save").download=data.name+"-"+labels[kind]+".png"
+ el("detail").showModal()
+}
+function filter(){
+ let count=0
+ const query=el("search").value.toLowerCase().trim()
+ Array.from(el("cards").children).forEach((card,i)=>{
+  const data=entries[i]
+  card.hidden=!(data.name+" "+data.cat+" "+data.human).toLowerCase().includes(query)
+  if(!card.hidden)count++
+ })
+ el("stats").textContent=count+" 位伙伴　　 "+count*2+" 张动作图　　 "+count*32+" 格动作"
+}
+el("search").oninput=filter
+el("close").onclick=()=>el("detail").close()
+modes.forEach((label,i)=>node("button",el("modes"),label).onclick=()=>change(i))
+for(const data of entries){
+ const item=node("article",el("cards"))
+ const pair=node("div",item)
+ pair.className="pair"
+ for(const kind of ["cat","human"]){
+  const button=node("button",pair)
+  button.setAttribute("aria-label",data.name+"的"+labels[kind]+"动作图")
+  const canvas=node("canvas",button)
+  canvas.width=canvas.height=264
+  const path=data.version+"/"+kind+".png"
+  const image=new Image()
+  const view={canvas,kind,image,frames:data[kind+"Frames"]}
+  views.push(view)
+  image.onload=()=>draw(view)
+  image.onerror=()=>button.textContent="未找到"+labels[kind]+"原图"
+  image.src=path
+  button.onclick=()=>show(data,kind,path)
+ }
+ const foot=node("footer",item)
+ node("h2",foot,data.name)
+ node("small",foot,data.cat.split("，")[0])
+}
+filter()
+change(0)
+</script>
+</html>

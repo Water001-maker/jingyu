@@ -314,7 +314,7 @@ hr {
 }
 .forms {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
   margin-bottom: 14px;
 }
@@ -450,6 +450,13 @@ footer button {
   background: none;
   border: none;
   overflow: visible;
+}
+.chat-name {
+  display: inline-block;
+  padding: 5px 12px;
+  background: #e2fcf6;
+  border: 1px solid #82cfc4;
+  border-radius: 14px;
 }
 .thread {
   max-height: min(302px, calc(var(--work-height) * 0.6));
@@ -758,13 +765,27 @@ footer button {
 .school-fish:hover {
   background: transparent;
 }
-.school-fish img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+.school-fish canvas {
+  position: absolute;
+  width: 180px;
+  height: 160px;
+  left: -35px;
+  top: -35px;
   pointer-events: none;
-  image-rendering: pixelated;
   filter: drop-shadow(0 4px 3px #15324d33);
+}
+.school-pearl {
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid #249cb4;
+  background: radial-gradient(circle at 32% 26%, white 14%, #abfffa 22%, #45d6f3 60%, #d1bcff 80%);
+  box-shadow:
+    inset 0 0 0 1px #fff9,
+    0 2px 4px #0a777638;
 }
 .school-speech {
   position: absolute;
@@ -784,4 +805,181 @@ footer button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bubble .forms,
+.mate .forms {
+  gap: 5px;
+  margin: 10px 0 15px;
+}
+.topics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin: 10px 0 15px;
+}
+.bubble .form,
+.mate .form {
+  flex-direction: column;
+  min-width: 0;
+  padding: 5px 1px;
+  font-size: 12px;
+}
+.topics button {
+  background: #edf6f8;
+  padding: 7px 1px;
+  font-size: 12px;
+}
+.topics .active {
+  background: var(--mint);
+}
+.post-link {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  margin: 6px 0;
+  padding: 10px;
+  background: #edf6f8;
+  overflow-wrap: anywhere;
+}
+
+#panel.studio {
+  width: min(490px, calc(var(--work-width) - 22px));
+}
+.daily {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: #142e53;
+}
+.studio .daily,
+.studio-preview {
+  margin: 10px 0;
+  border-radius: 12px;
+}
+.studio-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 30px;
+  background: #eaf7fc;
+  padding: 14px;
+}
+.studio-preview canvas {
+  width: 100px !important;
+  height: 100px !important;
+  image-rendering: pixelated;
+}
+.studio .row {
+  justify-content: space-between;
+}
+
+.shared-heart,
+.shared-yarn {
+  pointer-events: none;
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  z-index: 2;
+}
+.shared-yarn {
+  border-radius: 50%;
+  border: 2px solid #622a48;
+  background: repeating-linear-gradient(43deg, #ec5885 0 3px, #ffb6b0 3px 5px);
+  box-shadow:
+    inset -3px -3px #ad285677,
+    0 3px 2px #3e1c3430;
+}
+.shared-heart {
+  background: #ff5378;
+  clip-path: polygon(
+    0 15%,
+    15% 15%,
+    15% 0,
+    40% 0,
+    40% 15%,
+    60% 15%,
+    60% 0,
+    85% 0,
+    85% 15%,
+    100% 15%,
+    100% 50%,
+    50% 100%,
+    0 50%
+  );
+}
+
+#panel.gallery {
+  width: min(670px, calc(var(--work-width) - 24px));
+}
+#panel.illustration {
+  width: min(1160px, calc(var(--work-width) - 24px), calc((var(--work-height) - 150px) * 1.7778 + 30px));
+}
+:is(.gallery, .illustration) h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cg-grid:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+.cg-grid:has(> :nth-child(2):last-child) {
+  grid-template-columns: 1fr 1fr;
+}
+.cg-card,
+.cg-full,
+.cg-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+.cg-link,
+.cg-full {
+  cursor: zoom-in;
+}
+.cg-card {
+  background: #eef6fb;
+  text-align: left;
+}
+.cg-card span {
+  display: block;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.cg-card img,
+.cg-full img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: #142e53;
+  color: white;
+}
+.cg-card:hover {
+  background: #d2f4eb;
+}
+.cg-full.zoomed {
+  cursor: zoom-out;
+  overflow: auto;
+  aspect-ratio: 16/9;
+  background: #142e53;
+}
+.cg-full.zoomed img {
+  width: auto;
+  aspect-ratio: auto;
+  margin: auto;
+}
+.cg-full:active {
+  transform: none;
+}
+.cg-zoom {
+  background: var(--mint);
 }

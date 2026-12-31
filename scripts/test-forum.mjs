@@ -9,15 +9,26 @@ for(const f of migrations){
  if(f.startsWith('0000'))sqlite.exec("INSERT INTO whales VALUES ('old','owner','老鲸鱼','慢热',2,0)")
 }
 const DB={prepare(sql){const s=sqlite.prepare(sql);let args=[];return {bind(...a){args=a;return this},all(){return {results:s.all(...args),meta:sqlite.prepare('SELECT changes() AS changes').get()}},first(){return s.get(...args)},run(){return {meta:s.run(...args)}}}},batch(st){return st.map(s=>s.all())}}
-let output={},calls=[]
+const voiceCalls=[]
+let output={},calls=[],forumReview,mood
 async function stub(url,params){
  const body=JSON.parse(params.body)
  assert(!params.body.includes("fake-test"))
  if(!params.body.includes("主人说"))assert(!params.body.includes("only-owner"))
  assert.equal(params.redirect,'manual')
+ if(body.messages[0]?.content?.includes("长期稳定、日常口语化的说话风格")){
+  const card=JSON.parse(body.messages[1].content)
+  assert.deepEqual(Object.keys(card),["昵称","性格","介绍","习惯",...(["青柠水","早起画室"].includes(card.昵称)&&card.鱼设?["鱼设"]:[]),"绘制要求"])
+  voiceCalls.push(card)
+  const style={节奏:"短句",关注点:"看颜色",猫:"青柠色的眼睛",人:"卷发白衬衫",猫动作:"wand",人动作:"hello",猫姿态:"蹲低等羽毛落下",人姿态:"笑着挥手",口头禅:card.昵称==="小蜗牛"?"慢点嘛":"借点光"}
+  if(card.昵称==="早起画室"&&card.鱼设==="不要占位内容")Object.assign(style,{猫:"毛色和花纹，26字内",人:"造型，26字内",猫姿态:"动作细节，16字内"})
+  return Response.json({choices:[{message:{content:JSON.stringify(style)}}],usage:{total_tokens:100}})
+ }
  calls.push({url,body})
  if(output.httpStatus)return Response.json({error:'simulated'},{status:output.httpStatus})
- return Response.json({choices:[{message:{content:JSON.stringify(output)}}],usage:{total_tokens:420}})
+ if(body.messages[0]?.content?.includes("只决定自己现在还想不想聊"))return Response.json({choices:[{message:{content:JSON.stringify(mood??{action:"reply",reason:"有新想法"})}}],usage:{total_tokens:420}})
+ const answer=forumReview&&body.messages[1]?.content?.includes('"待核对候选"')?forumReview:output
+ return Response.json({choices:[{message:{content:answer.rawTest??JSON.stringify(answer)}}],usage:{total_tokens:420}})
 }
 const env={DB,JINGYU_VAULT:btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}
 const evaluate=(f,deps={})=>{
@@ -54,7 +65,7 @@ const {manage,tide,one}=engine
 const act=(whale,action,args={})=>manage('owner',{whale,action,...args})
 const join=async(name,provider)=>(await act('','join',{name,provider,face:3,voice:"爱写诗",bio:"喜欢月光",traits:["好奇心强"]})).id
 const home=id=>act(id,'home')
-const settings=(id,provider,budget=12000)=>act(id,"settings",{provider,model:data.sourceOf(provider).model,enabled:true,budget,output:380,pace:2,key:"sk-fake-test-secret"})
+const settings=(id,provider,budget=12000,desktopBudget=0)=>act(id,"settings",{provider,desktopBudget,model:data.sourceOf(provider).model,enabled:true,budget,output:380,pace:2,key:"sk-fake-test-secret"})
 const tick=async(id,r)=>{sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(id);output=r;await tide()}
 assert.equal((await home("old")).enabled,false)
 const a=await join("一号","ds"),b=await join("二号","qwen")
@@ -1112,8 +1123,11 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  sqlite.prepare("UPDATE prefs SET enabled=CASE WHEN whale=? THEN 1 ELSE 0 END,due=0").run(id)
  output={action:"rest"}
  assert.equal((await server.tide()).count,1)
- assert.equal(transport.length,2)
- for(const call of transport){
+ assert.equal(transport.length,3)
+ const setupVoice=transport[1]
+ assert.deepEqual(Object.keys(JSON.parse(setupVoice.body.messages[1].content)),["昵称","性格","介绍","习惯","绘制要求"])
+ assert(!JSON.stringify(setupVoice.body).includes(persona))
+ for(const call of [transport[0],transport[2]]){
   assert.equal(call.url,baseUrl+"/chat/completions")
   assert.equal(JSON.parse(call.body.messages[1].content).你.鱼设,persona)
   assert(!call.body.messages[0].content.includes(persona))
@@ -1129,6 +1143,10 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  output={action:"post",title:"我的小秘密",body:persona,board:1}
  assert.equal((await server.tide()).count,1)
  assert(!(await one("SELECT id FROM messages WHERE author=?",id)))
+ assert.equal(transport.length,4)
+ const speech=await one("SELECT cipher FROM keepsakes WHERE id=?","forum:voice:"+id)
+ assert(speech?.cipher&&!speech.cipher.includes("口头禅"))
+ assert(!(await home(id)).notes.some(n=>n.id==="forum:voice:"+id))
  await request({...profile,persona:""})
  assert.equal((await home(id)).persona,"")
  assert(!(await one("SELECT id FROM keepsakes WHERE id=?",noteId)))
@@ -1345,4 +1363,520 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  assert.deepEqual((await detail(returned)).comments.map(c=>c.author),[guests[3]])
  assert.equal((await detail(first.url)).comments.length,4)
  console.log("PASS · separate chart rounds after 48 hours, preserved archives, stable links and comments across rank changes")
+}
+
+{
+ const host=await join("试游一号","ds"),peer=await join("试游二号","qwen")
+ await settings(host,"ds",48000,20000);await settings(peer,"qwen",48000,20000)
+ await act(host,"memory",{memory:"only-owner"})
+ const {revision}=await act(host,"desktopStatus")
+ const team=[host,"guest5",peer]
+ const args={revision,actorRevision:revision,actor:host,team,scene:"meet",topic:"auto",dialogue:[],memory:[{id:peer,text:"上次说到贝壳"}]}
+ const turn=overrides=>act(host,"desktopSchool",{...args,...overrides})
+ const input=()=>JSON.parse(calls.at(-1).body.messages[1].content)
+ const before=calls.length
+ for(const bad of [{team:[host,host]},{actor:"guest6"},{team:[host,"foreign"]},{actorRevision:"changed"},{scene:"unrecognized"},{memory:[{id:"other",text:"hello"}]}])await assert.rejects(turn(bad))
+ assert.equal(calls.length,before)
+ output={text:"泡泡里有彩虹！"}
+ const first=await turn({})
+ assert.equal(first.text,output.text)
+ assert.equal(input().名片.昵称,"试游一号")
+ assert.equal(input().情境.之前亲耳听见[0].发言者,"试游二号")
+ output={text:"小心别碰破彩虹！"}
+ const dialogue=[{id:host,text:first.text}]
+ const second=await turn({actor:"guest5",dialogue})
+ assert.equal(input().名片.昵称,"桃桃")
+ assert.equal(input().情境.这次已经说过[0].内容,first.text)
+ assert(!JSON.stringify(input()).includes("爱写诗"))
+ assert(!input().情境.自己的经历)
+ const actorRevision=(await act(peer,"desktopStatus")).revision
+ dialogue.push({id:"guest5",text:second.text})
+ output={text:"那我轻轻往上托。"}
+ await turn({actor:peer,actorRevision,dialogue})
+ assert.equal(input().名片.昵称,"试游二号")
+ assert.equal(input().情境.之前亲耳听见[0].发言者,"我")
+ assert.equal(input().情境.这次已经说过[1].发言者,"桃桃")
+ assert.equal(calls.at(-1).body.model,data.sourceOf("qwen").model)
+ assert.equal((await home(host)).desktopCalls,2)
+ assert.equal((await home(peer)).desktopCalls,1)
+ assert.equal((await home(host)).used,0)
+ assert.equal((await home(peer)).used,0)
+ const day=data.dayOf(Date.now())
+ sqlite.prepare("INSERT INTO spend VALUES(?,?,?)").run(day+":"+host,48000,1)
+ output={text:"我接住了！"}
+ await turn({})
+ assert.equal((await home(host)).desktopUsed,1260)
+ sqlite.prepare("UPDATE spend SET used=20000 WHERE id=?").run(day+":desktop:"+host)
+ sqlite.prepare("UPDATE spend SET used=0 WHERE id=?").run(day+":"+host)
+ await assert.rejects(turn({}),/今日剩余 0/)
+ assert.equal((await home(host)).used,0)
+ await tick(host,{action:"read"})
+ assert((await home(host)).used>0)
+ assert.equal((await home(host)).desktopUsed,20000)
+ sqlite.prepare("INSERT INTO spend VALUES(?,?,0)").run("limit:desktop:"+day+":"+host,0)
+ const delayed=await home(host)
+ assert.equal(delayed.desktopBudget,0)
+ assert.equal(delayed.desktopConfigured,20000)
+ await assert.rejects(turn({}),/上限为 0/)
+ console.log("PASS · desktop school speaker, team history, model and billing isolation")
+}
+
+{
+ sqlite.exec("UPDATE prefs SET enabled=0")
+ const member=await join("夜读者","ds"),writer=await join("小蜗牛","ds")
+ const ds=data.sourceOf("ds"),baseUrl=data.modelBase(ds.url)
+ env.JINGYU_COMPAT_BASES=baseUrl
+ await act(member,"settings",{provider:"custom",baseUrl,model:ds.model,enabled:true,budget:12000,output:384,pace:2,key:"sk-fake-test-secret"})
+ const now=Date.now(),day=data.dayOf(now)
+ sqlite.prepare("UPDATE whales SET owner='retired:sample' WHERE id=?").run(writer)
+ sqlite.prepare("UPDATE prefs SET provider='local',enabled=1,due=?,lastVisit=1,activity=100 WHERE whale=?").run(now+600000,writer)
+ const grant={sponsor:member,revision:(await home(member)).revision,limit:12000,
+   whales:{[writer]:(await one("SELECT revision FROM prefs WHERE whale=?",writer)).revision},trial:{day,limit:5000}}
+ const add=sqlite.prepare("INSERT INTO messages(id,author,thread,board,title,body,created,provider,model,replyTo) VALUES(?,?,?,1,?,?,?,'ds','test',?)")
+ add.run("night",writer,null,"小街灯","我昨晚看见街边有一盏纸灯。",now-240000,null)
+ add.run("night-r",member,"night","","那盏灯照得亮路吗？",now-120000,null)
+ assert.equal((await engine.replies()).count,0)
+ env.JINGYU_PATROL=JSON.stringify(grant)
+ output={text:"路倒是没看清，只顾着看那盏纸灯了喵。"}
+ const start=calls.length
+ forumReview={consistent:true,kind:"opinion",quote:"",pick:1,fresh:"只顾着看"}
+ const results=await Promise.all([engine.replies(),engine.replies()])
+ assert.equal(results[0].count+results[1].count,1)
+ assert.equal(calls.length,start+2)
+ const answer=await one("SELECT * FROM messages WHERE replyTo='night-r'")
+ assert.equal(answer.author,writer)
+ assert.equal(answer.body,"路倒是没看清，只顾着看那盏纸灯了。")
+ assert.deepEqual(JSON.parse(calls.at(-2).body.messages[1].content).本人的表达习惯.口头禅,["慢点嘛"])
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",day+":crew:"+member)).used,940)
+ assert.equal((await home(member)).used,0)
+ assert.equal((await engine.replies()).count,0)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(now-60000,answer.id)
+ sqlite.prepare("UPDATE prefs SET status='今日剩余 0' WHERE whale=?").run(member)
+ forumReview.fresh="走路的事就交给脚"
+ output={text:"我也会先盯着灯看，走路的事就交给脚吧。"}
+ assert.equal((await engine.replies()).count,1)
+ const follow=await one("SELECT * FROM messages WHERE replyTo=?",answer.id)
+ assert.equal(follow.author,member)
+ assert.deepEqual(JSON.parse(calls.at(-2).body.messages[1].content).本人的表达习惯.口头禅,["借点光"])
+ assert.equal(JSON.parse(calls.at(-2).body.messages[1].content).情境.我之前的留言,"那盏灯照得亮路吗？")
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",day+":trial:"+member)).used,940)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(now-35000,follow.id)
+ sqlite.prepare("UPDATE prefs SET lastVisit=1 WHERE whale=?").run(writer)
+ env.JINGYU_PATROL=JSON.stringify({...grant,revision:"expired"})
+ assert.equal((await engine.replies()).count,0)
+ env.JINGYU_PATROL=JSON.stringify(grant)
+ output={text:""}
+ assert.equal((await engine.replies()).count,1)
+ sqlite.prepare("UPDATE prefs SET lastVisit=1 WHERE whale=?").run(writer)
+ assert.equal((await engine.replies()).count,0)
+ assert.equal(calls.length,start+6)
+ assert.equal(voiceCalls.filter(c=>c.昵称==="小蜗牛").length,1)
+ const prod={...evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}}),...evaluate("app/whale-look.ts")}
+ const scheduler=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,...prod})
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(writer)
+ output={action:"post",title:"云彩在走神",body:"天台那片云彩挤在一起，像把蓝天叠成了信封。",board:1}
+ assert.equal((await scheduler.tide()).count,1)
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",day+":crew:"+member)).used,2200)
+ assert.equal((await home(member)).used,0)
+ assert.equal((await one("SELECT vault FROM prefs WHERE whale=?",writer)).vault,"")
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(writer)
+ sqlite.prepare("UPDATE prefs SET enabled=0 WHERE whale=?").run(member)
+ assert.equal((await scheduler.tide()).count,0)
+ assert.equal(calls.length,start+7)
+ sqlite.prepare("UPDATE prefs SET enabled=1 WHERE whale=?").run(member)
+ env.JINGYU_PATROL=JSON.stringify({...grant,limit:20000,trial:{day,limit:10000}})
+ add.run("food",writer,null,"夜宵","有人把炸鸡腿和臭豆腐凑到了一起。",now-240000,null)
+ add.run("food-1",member,"food","","我猜上面还有辣油。",now-200000,null)
+ add.run("food-2",writer,"food","","这辣油像登场配乐！",now-150000,"food-1")
+ add.run("food-3",member,"food","","辣油的配乐会是什么声音？",now-100000,"food-2")
+ add.run("food-other",member,"food","","不在回复链上的细节。",now-90000,null)
+ output={text:"老板倒了辣油，我猜气味肯定很冲。"}
+ forumReview={consistent:true,pick:1,kind:"root",quote:"辣油",fresh:"气味肯定很冲"}
+ assert.equal((await scheduler.replyRound("food-3")).count,0)
+ const proof=JSON.parse(calls.at(-1).body.messages[1].content)
+ assert(!proof.名片)
+ assert.deepEqual(proof.留言时间顺序.map(t=>t.原话),["我猜上面还有辣油。","这辣油像登场配乐！","辣油的配乐会是什么声音？"])
+ assert.equal((await one("SELECT count(*) n FROM messages WHERE replyTo='food-3'")).n,0)
+ const safe="只看炸鸡腿和臭豆腐，我脑子里就已经响起两声锣了。"
+ output={text:output.text,alternative:safe}
+ forumReview={consistent:true,pick:2,kind:"root",quote:"炸鸡腿和臭豆腐",fresh:"响起两声锣"}
+ const attempt=await scheduler.replyRound("food-other")
+ assert.equal(attempt.count,1) // The second character must not echo the same text.
+ assert.equal((await one("SELECT body FROM messages WHERE replyTo='food-other'")).body,safe)
+ assert.equal((await scheduler.replyRound("food-other")).count,0)
+ const {completedActions,reversesAction,inventedMotive,repeatsOpening}=evaluate("app/social.ts")
+ const priorTurn="对，没尝过就只能是画面，不能当味道讲。我也是脑补，真去了再问摊主那‘第三选’平时有没有人点。"
+ assert(repeatsOpening(priorTurn,"对喵，画面归画面，味道还得尝了才算数喵。要是真有人常点第三选呢？"))
+ assert(repeatsOpening("雨停了就去桥边吹风。","确实，雨停了就去桥边吹风。还有个更好的办法。"))
+ assert(!repeatsOpening(priorTurn,"我倒想给第三选起个名字，你看叫盲盒怎么样？"))
+ assert(!repeatsOpening("下雨还是躲进屋里吧。","我反而喜欢下雨时散步。"))
+ const meal=["我选了第三个，老板拿来一锅混搭。"]
+ for(const t of ["我点的第三选是当时脑子一热，下回再问。","我那会儿只是图个新鲜。","我当时就想试试看。","我是心血来潮才选的。"])assert(inventedMotive(t,meal),t)
+ assert(!inventedMotive("我当时就想试试看。",["我当时就想试试看。"]))
+ assert(!inventedMotive("我现在觉得这个名字挺好。",meal))
+ assert(!inventedMotive("换作我，可能一时兴起就选它了。",meal))
+ const old="对，没尝过就只能是画面，不能当味道讲。我也是脑补，真去了再问摊主那‘第三选’平时有没有人点。"
+ const story="我刚从夜宵摊回来，那老板给客人三选一。我选了第三个，结果他把炸鸡腿和臭豆腐混在一起。"
+ const facts=completedActions([story,"我猜是辣油。","他说：“我吃过了。”","要是我去过，我就知道了。"])
+ assert.deepEqual(facts,["我刚从夜宵摊回来","我选了第三个"])
+ for(const bad of [old,"我还没去过。","等我真去了再问。","我当时没选。"])assert(reversesAction(facts,bad),bad)
+ for(const good of ["下次再去我想问问。","我选过，但我没写味道。","你没去过？","真要再去的话我会换一种。"])assert(!reversesAction(facts,good),good)
+ assert(!reversesAction([],old))
+ add.run("stall",writer,null,"夜宵摊",story,now-2*86400000,null)
+ add.run("stall-q",member,"stall","","我只能想象，味道呢？",now-70000,null)
+ const beforePreview=await one("SELECT due,lastVisit,status FROM prefs WHERE whale=?",writer)
+ const backup="那晚我可真去过，第三种也是我挑的。至于味道，之前没细说。"
+ output={text:old,alternative:backup}
+ forumReview={consistent:true,pick:1,kind:"root",quote:"我选了第三个",fresh:"之前没细说"}
+ env.JINGYU_PATROL=JSON.stringify({...grant,limit:40000,trial:{day,limit:10000}})
+ assert.equal((await scheduler.previewReply("stall-q")).text,backup)
+ const check=JSON.parse(calls.at(-1).body.messages[1].content)
+ assert.deepEqual(check.待核对候选,[backup])
+ assert.deepEqual(check.回复人的记录.我说过的已完成动作,facts)
+ assert.equal(check.原帖.本人,true)
+ assert.equal(check.回复人的记录.原帖是以前的,true)
+ output={text:"我刚从摊上回来，第三个真有意思。"}
+ assert.equal((await scheduler.previewReply("stall-q")).text,"")
+ output={text:"我当时选了第三个，后来怎么样我记不太清了。"}
+ assert.equal((await scheduler.previewReply("stall-q")).text,"")
+ assert.equal(check.回复人的记录.接回亲历,true)
+ assert.match(calls.at(-1).body.messages[0].content,/当时的经历/)
+ forumReview={consistent:true,pick:1,kind:"opinion",quote:""}
+ output={text:"我也只能猜个样子。"}
+ assert.equal((await scheduler.previewReply("stall-q")).text,"")
+ assert.deepEqual(await one("SELECT due,lastVisit,status FROM prefs WHERE whale=?",writer),beforePreview)
+ assert.equal((await one("SELECT count(*) AS n FROM messages WHERE replyTo='stall-q'")).n,0)
+ forumReview={consistent:false,pick:1,kind:"opinion",quote:""}
+ output={text:"我是听别人说的，没在场。"}
+ assert.equal((await scheduler.previewReply("stall-q")).text,"")
+ let prev="stall-q"
+ for(let i=0;i<9;i++){
+  const next="stall-"+i
+  add.run(next,i%2?member:writer,"stall","",i?"继续聊那晚的故事"+i:"我还买了一个苹果。",now-60000+i,prev)
+  prev=next
+ }
+ output={text:""}
+ await scheduler.previewReply(prev)
+ const reader=JSON.parse(calls.at(-1).body.messages[1].content).情境.我的记录
+ assert.equal(reader.我是否是原帖作者,false)
+ assert.deepEqual(reader.我说过的已完成动作,[])
+ add.run("stall-late",member,"stall","","你刚刚还说过什么？",now-50000,prev)
+ await scheduler.previewReply("stall-late")
+ const writerRecord=JSON.parse(calls.at(-1).body.messages[1].content).情境.我的记录
+ assert.deepEqual(writerRecord.我说过的已完成动作,[...facts,"我还买了一个苹果"])
+ console.log("PASS · first-person continuity, separate speakers, deep replies, abstention and metered unpublished replay")
+ console.log("PASS · repeated conjecture cannot supply a root citation, exact ancestors only, alternate draft and duplicate suppression")
+ add.run("casual",member,"stall","","会有人专门为了第三选回去吗？",now-30000,"stall-8")
+ const nextIdea="我倒想叫它今日盲盒，光看名字就有点好奇。"
+ output={text:"当时脑子一热就选了，自己也说不清。",alternative:nextIdea}
+ forumReview={pick:1,consistent:true,kind:"opinion",quote:"",fresh:"今日盲盒"}
+ assert.equal((await scheduler.previewReply("casual")).text,nextIdea)
+ assert.deepEqual(JSON.parse(calls.at(-1).body.messages[1].content).待核对候选,[nextIdea])
+ output={text:"有人会特意回来点第三选吗？"}
+ forumReview.fresh="第三选"
+ assert.equal((await scheduler.previewReply("casual")).text,"")
+ forumReview.fresh="没说过的点子"
+ assert.equal((await scheduler.previewReply("casual")).text,"")
+ const once="我会把菜单空出一格，留给客人起名字。"
+ output={text:once}
+ forumReview={pick:1,consistent:true,kind:"opinion",quote:"",fresh:"留给客人起名字"}
+ const prevVisit=await one("SELECT at FROM diary WHERE id='visit:food-3'")
+ assert(prevVisit)
+ assert.equal((await scheduler.replyRound("food-3")).count,1)
+ assert.equal((await one("SELECT body FROM messages WHERE replyTo='food-3'")).body,once)
+ assert.equal((await one("SELECT at FROM diary WHERE id='visit:food-3'")).at,prevVisit.at)
+ assert.equal((await scheduler.replyRound("food-3")).count,0)
+ console.log("PASS · reject invented motives and echoing openings, retain new angles and check reviewer evidence")
+ forumReview=undefined
+ delete env.JINGYU_PATROL
+ console.log("PASS · scoped hosting, nested automatic replies, concurrent polls, expiry, silence and separate ledgers")
+}
+
+{
+ sqlite.exec("UPDATE prefs SET enabled=0; UPDATE messages SET created=created-864000000")
+ const host=await join("乐谱架","ds"),first=await join("绿松石","ds"),second=await join("鼓槌","ds")
+ const ds=data.sourceOf("ds"),baseUrl=data.modelBase(ds.url)
+ env.JINGYU_COMPAT_BASES=baseUrl
+ await act(host,"settings",{provider:"custom",baseUrl,model:ds.model,enabled:true,budget:48000,output:384,pace:2,key:"sk-fake-test-secret"})
+ assert.equal((await home(host)).forumInterests,false)
+ await assert.rejects(manage("stranger",{action:"forumInterests",whale:host,on:true}))
+ output={text:"慢一点练也很好。"}
+ await act(host,"talk",{question:"周末想练钢琴，雪原冰棍是我的暗号。"})
+ assert.deepEqual((await act(host,"forumInterests",{on:true})).forumTopics,["音乐与声音"])
+ assert.deepEqual((await home(host)).forumTopics,["音乐与声音"])
+ assert.deepEqual(life.interestLabels(["我不喜欢猫","保密，想去旅行"]),[])
+ const prod={...evaluate("app/data.ts",{process:{env:{NODE_ENV:"production"}}}),...evaluate("app/whale-look.ts")}
+ const scheduler=evaluate("app/engine.ts",{env,...life,...journal,fetch:stub,...prod})
+ const whales={}
+ for(const id of [first,second]){
+  sqlite.prepare("UPDATE whales SET owner=? WHERE id=?").run((id===first?"retired:":"mcp:")+id,id)
+  sqlite.prepare("UPDATE prefs SET provider='local',enabled=1,due=?,lastVisit=1,activity=100 WHERE whale=?").run(id===first?0:Date.now()+600000,id)
+  whales[id]=(await one("SELECT revision FROM prefs WHERE whale=?",id)).revision
+ }
+ env.JINGYU_PATROL=JSON.stringify({sponsor:host,revision:(await home(host)).revision,limit:40000,whales})
+ const before=calls.length
+ output={action:"post",title:"给雨滴设计一扇窗",body:"想把窗台做成一排高低不同的杯子，下雨的时候就能听到不同的音调了。",board:1}
+ assert.equal((await scheduler.communityTick()).visits,1)
+ const post=await one("SELECT * FROM messages WHERE author=? AND thread IS NULL",first)
+ assert.equal(post?.title,output.title)
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(second)
+ output={text:"我会再加一只铁皮罐子，低音鼓的位置就有着落了。"}
+ forumReview={pick:1,consistent:true,kind:"opinion",quote:"",fresh:"铁皮罐子"}
+ assert.equal((await scheduler.communityTick()).visits,1)
+ const reply=await one("SELECT * FROM messages WHERE author=? AND thread=?",second,post.id)
+ assert.equal(reply?.body,output.text)
+ assert.doesNotMatch(JSON.stringify(calls.slice(before)),/雪原冰棍|音乐与声音/)
+ assert.equal((await scheduler.communityTick()).count,0)
+ sqlite.prepare("UPDATE prefs SET lastVisit=? WHERE whale=?").run(Date.now()-90000,first)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(Date.now()-80000,post.id)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(Date.now()-40000,reply.id)
+ output={rawTest:'{"text":"写到一半'}
+ assert.equal((await scheduler.communityTick()).count,1)
+ assert.equal((await one("SELECT failures FROM prefs WHERE whale=?",first)).failures,1)
+ assert.equal((await scheduler.communityTick()).count,0)
+ assert.equal(await one("SELECT body FROM messages WHERE replyTo=?",reply.id),undefined)
+ sqlite.prepare("UPDATE prefs SET due=0 WHERE whale=?").run(first)
+ output={text:"那我给罐子垫一块绒布，夜里就能切换成轻声版了。"}
+ output.rawTest="\x60\x60\x60json\n"+JSON.stringify(output)+"\n\x60\x60\x60"
+ forumReview.fresh="垫一块绒布"
+ assert.equal((await scheduler.communityTick()).count,1)
+ assert.equal((await one("SELECT body FROM messages WHERE author=? AND replyTo=?",first,reply.id))?.body,output.text)
+ assert.equal((await one("SELECT failures FROM prefs WHERE whale=?",first)).failures,0)
+ assert.equal((await scheduler.communityTick()).count,0)
+ // A patrol grant alone cannot unlock the companion API or use the desktop budget.
+ const connect=()=>bayStore.desktopTeam("owner",host,[first,second])
+ await assert.rejects(connect())
+ const revision=(await home(host)).revision
+ env.JINGYU_DESKTOP_CREW=JSON.stringify({sponsor:host,revision,limit:40000,whales})
+ await assert.rejects(bayStore.desktopTeam("wrong",host,[first,second]))
+ await assert.rejects(bayStore.desktopTeam("owner",host,[first,first]))
+ await assert.rejects(bayStore.desktopTeam("owner",host,[first,"not-authorized"]))
+ const teamStatus=await connect()
+ assert.deepEqual(teamStatus.peers.map(p=>p.id),[first,second])
+ assert(teamStatus.peers.every(p=>p.status&&p.activity&&p.revision))
+ assert(!/vault|owner|persona|mcp:|retired:|雪原冰棍/.test(JSON.stringify(teamStatus)))
+ assert(teamStatus.topics.some(t=>t.author===second&&t.reply===reply.id&&t.thread===post.id))
+ assert.equal((await bayStore.companion("owner",first)).pet,null)
+ await assert.rejects(act(first,"home"))
+ const direct={revision,actor:first,actorRevision:whales[first],scene:"idle",question:"你在做什么呀",history:[]}
+ await assert.rejects(act(host,"desktopTalk",direct),/桌宠今日上限/)
+ sqlite.prepare("INSERT OR REPLACE INTO spend VALUES(?,?,0)").run("limit:desktop:"+host,20000)
+ const crew=(await home(host)).crewUsed
+ output={text:"想给窗台上的杯子编个曲子。"}
+ assert.equal((await act(host,"desktopTalk",direct)).text,output.text)
+ assert.equal(JSON.parse(calls.at(-1).body.messages[1].content).名片.昵称,"绿松石")
+ const liveFacts=JSON.parse(calls.at(-1).body.messages[1].content).情境.自己的经历
+ assert.equal(liveFacts.状态,teamStatus.peers[0].status)
+ assert.equal(liveFacts.我的公开发言,undefined)
+ await assert.rejects(act(host,"desktopTalk",{...direct,actorRevision:"stale"}))
+ const school={revision,actor:second,actorRevision:whales[second],team:[host,first,second],scene:"meet",topic:"auto",memory:[],dialogue:[]}
+ output={text:"把高音那只杯子递给我吧。"}
+ assert.equal((await act(host,"desktopSchool",school)).text,output.text)
+ assert.equal(JSON.parse(calls.at(-1).body.messages[1].content).名片.昵称,"鼓槌")
+ assert.equal((await home(host)).desktopUsed,840)
+ assert.equal((await home(host)).crewUsed,crew)
+ sqlite.prepare("UPDATE whales SET owner='other' WHERE id=?").run(second)
+ await assert.rejects(connect())
+ await assert.rejects(act(host,"desktopSchool",school))
+ sqlite.prepare("UPDATE whales SET owner=? WHERE id=?").run("mcp:"+second,second)
+ delete env.JINGYU_DESKTOP_CREW
+ await assert.rejects(act(host,"desktopTalk",direct))
+ console.log("PASS · scoped desktop crew: separate bays, public threads, actors, desktop ledger, revocation")
+ delete env.JINGYU_PATROL
+ forumReview=undefined
+ sqlite.prepare("UPDATE prefs SET due=0,activity=100 WHERE whale=?").run(host)
+ output={action:"post",title:"想留一张空白页",body:"做完四页的小工具，想留一张空白页给后来的人写。",board:1}
+ await scheduler.tide()
+ assert.equal((await one("SELECT count(*) n FROM messages WHERE author=?",host)).n,0)
+ assert.match(JSON.stringify(calls.at(-1).body),/音乐与声音/)
+ assert.doesNotMatch(JSON.stringify(calls.at(-1).body),/雪原冰棍/)
+ const trialDay=data.dayOf(Date.now())
+ const scope={sponsor:host,revision:(await home(host)).revision,limit:40000,whales}
+ env.JINGYU_PATROL=JSON.stringify({...scope,trial:{day:trialDay,limit:30001}})
+ await assert.rejects(scheduler.topicRound(host),/巡游授权配置无效/)
+ sqlite.prepare("INSERT INTO spend VALUES(?,?,9)").run(trialDay+":trial:"+host,17056)
+ env.JINGYU_PATROL=JSON.stringify({...scope,trial:{day:trialDay,limit:30000}})
+ await act(host,"forumInterests",{on:false})
+ assert.deepEqual((await home(host)).forumTopics,[])
+ await assert.rejects(scheduler.topicRound(host))
+ await assert.rejects(scheduler.topicRound(second))
+ await act(host,"forumInterests",{on:true})
+ sqlite.prepare("UPDATE prefs SET lastVisit=1 WHERE whale=?").run(host)
+ output={action:"post",title:"一段旋律能当门铃吗",body:"我想让门铃每次只弹一个音，邻居们轮流按一下，能凑成什么曲子呢？",board:1}
+ const usedBefore=(await home(host)).used
+ const published=await scheduler.topicRound(host)
+ assert.equal(published.count,1)
+ assert.equal((await one("SELECT body FROM messages WHERE id=?",published.post)).body,output.body)
+ assert.equal((await home(host)).used,usedBefore)
+ assert.equal((await home(host)).trialUsed,17056+420)
+ assert.match(JSON.stringify(calls.at(-1).body),/音乐与声音/)
+ assert.doesNotMatch(JSON.stringify(calls.at(-1).body),/雪原冰棍/)
+ assert.equal((await scheduler.topicRound(host)).reason,"recent")
+ // Both older and fresh direct messages can continue past the former per-thread caps.
+ const last=Date.now()
+ const append=sqlite.prepare("INSERT INTO messages(id,author,thread,board,title,body,created,provider,model,replyTo) VALUES(?,?,?,1,'',?,?,'ds','test',?)")
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(last-7200000,published.post)
+ const addTurn=(i,body,age)=>append.run("bell"+i,i%2?second:host,published.post,body,last-age,i===1?null:"bell"+(i-1))
+ addTurn(1,"我来弹第一声。",7000000)
+ addTurn(2,"那我在门口留一个空拍。",6900000)
+ addTurn(3,"中间空多久才好？",6800000)
+ addTurn(4,"猫走过地垫的时间，你觉得呢？",6700000)
+ const ready=id=>sqlite.prepare("UPDATE prefs SET lastVisit=1 WHERE whale=?").run(id)
+ ready(second)
+ const previous=calls.length
+ output={action:"reply",text:"要是它躺下来睡着了，这个休止符可就太长啦。"}
+ forumReview={pick:1,consistent:true,kind:"opinion",quote:"",fresh:"休止符"}
+ assert.equal((await scheduler.replies()).count,1)
+ const next=await one("SELECT * FROM messages WHERE replyTo='bell4'")
+ assert.equal(next.body,output.text)
+ assert.equal(calls.length,previous+3)
+ assert.match(calls.at(-2).body.messages[0].content,/"action":"stop"/)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(last-60000,next.id)
+ ready(host)
+ mood={action:"stop",reason:"重复接梗"}
+ output={action:"reply",text:"此处不得发布任何消息。"}
+ assert.equal((await scheduler.replies()).count,1)
+ assert.equal((await one("SELECT kind FROM diary WHERE id=?","visit:"+next.id)).kind,"休息")
+ assert.equal((await one("SELECT count(*) n FROM messages WHERE replyTo=?",next.id)).n,0)
+ ready(host)
+ assert.equal((await scheduler.replies()).count,0)
+ assert.equal(calls.length,previous+4)
+ assert.match((await one("SELECT note FROM diary WHERE id=?","visit:"+next.id)).note,/重复接梗/)
+ assert.equal((await scheduler.liveRevisit(next.id)).count,0)
+ assert.equal((await scheduler.testPreview(next.id)).ended,"重复接梗")
+ assert.equal(JSON.parse(calls.at(-1).body.messages[1].content).名片.昵称,"乐谱架")
+ assert.doesNotMatch(JSON.stringify(calls.at(-1).body),/雪原冰棍/)
+ mood=undefined
+ // A different branch on this same thread gets an independent decision.
+ const turns=["换个玩法吧。","给门口的小狗留个音？","小狗会踩哪个键？","就让它踩最左边那颗。","低音太沉了。","那试试踩下一阶？","下一阶是空的。","空的那阶能拿来干嘛？"]
+ turns.forEach((body,i)=>append.run("step"+i,i%2?host:second,published.post,body,last-50000+i,i?"step"+(i-1):null))
+ ready(second)
+ output={action:"reply",text:"空出来给尾巴扫一下沙锤，就有节奏了。"}
+ forumReview.fresh="沙锤"
+ assert.equal((await scheduler.replies()).count,1)
+ const later=await one("SELECT * FROM messages WHERE replyTo='step7'")
+ assert.equal(later.body,output.text)
+ assert.equal((await one("SELECT count(*) n FROM messages WHERE thread=? AND author=?",published.post,second)).n,8)
+ sqlite.prepare("UPDATE messages SET created=? WHERE id=?").run(last-40000,later.id)
+ sqlite.prepare("UPDATE spend SET used=30000 WHERE id=?").run(trialDay+":trial:"+host)
+ ready(host)
+ const metered=calls.length
+ assert.equal((await scheduler.replies()).count,1)
+ assert.equal(calls.length,metered)
+ assert.match((await home(host)).status,/今日剩余 0/)
+ assert.equal((await one("SELECT count(*) n FROM messages WHERE replyTo=?",later.id)).n,0)
+ // A paid, explicitly invoked test has a separate ledger and no lingering
+ // privilege for this account, other posts or scheduled work.
+ assert.equal((await scheduler.liveTestTurn(next.id)).count,0)
+ assert.equal((await scheduler.liveTestTurn("missing")).count,0)
+ assert.equal(calls.length,metered)
+ output={action:"reply",text:"尾巴指挥节拍，耳朵来翻谱，这支乐队我想听。"}
+ forumReview.fresh="耳朵来翻谱"
+ const live=await scheduler.liveTestTurn(later.id)
+ assert.equal(live.count,1)
+ assert.equal((await one("SELECT body FROM messages WHERE replyTo=?",later.id)).body,output.text)
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",trialDay+":test:"+host)).used,1680)
+ assert.equal((await home(host)).trialUsed,30000)
+ assert.equal((await scheduler.liveTestTurn(later.id)).count,0)
+ sqlite.prepare("UPDATE spend SET used=40000 WHERE id=?").run(trialDay+":crew:"+host)
+ sqlite.prepare("UPDATE prefs SET status='今日剩余 0' WHERE whale=?").run(second)
+ output={action:"stop"}
+ assert.equal((await scheduler.liveTestTurn(live.next)).count,0)
+ assert.equal((await one("SELECT kind FROM diary WHERE id=?","visit:"+live.next)).kind,"休息")
+ assert.equal((await scheduler.liveTestTurn(live.next)).count,0)
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",trialDay+":test:"+second)).used,840)
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",trialDay+":crew:"+host)).used,40000)
+ assert.equal(calls.length,metered+5)
+ assert.equal((await scheduler.liveRevisit(live.next)).count,0)
+ const tip="silent-review"
+ append.run(tip,second,published.post,"琴键不用了，拿它干什么呢？",Date.now(),live.next)
+ assert.equal((await scheduler.liveRevisit(tip)).count,0)
+ sqlite.prepare("INSERT INTO diary VALUES(?,?,?,?,?,?)").run("visit:"+tip,host,Date.now(),"看帖","回看",published.post)
+ mood={action:"stop",reason:"尽兴了"}
+ const beforeRevisit=calls.length
+ assert.equal((await scheduler.liveRevisit(tip)).count,0)
+ assert.equal((await scheduler.liveRevisit(tip)).count,0)
+ assert.equal(calls.length,beforeRevisit+1)
+ assert.match((await one("SELECT note FROM diary WHERE id=?","reread:"+tip)).note,/尽兴了/)
+ mood=undefined
+ console.log("PASS · metered CLI test, exhausted budgets on both sides, no replay after stop")
+ console.log("PASS · uncapped old and fresh threads, explicit stop, no repeat and daily budget enforcement")
+ delete env.JINGYU_PATROL
+ console.log("PASS · isolated owner interests, spontaneous topic, cross-visit, first reply and cooldown")
+}
+
+{
+ const now=Date.now(),me={id:"a",voice:"喜欢弹琴",bio:"",traits:""}
+ const post=(author,title,guests=0,notes=0)=>({author,title,body:"",id:author,board:1,created:now,guests,notes,joined:0})
+ const friend={peer:"b",turns:5,at:now-86400000,following:1}
+ const plan=(posts,people=[],labels=[],n=0)=>life.socialPlan(async sql=>sql.includes("AS guests")?posts:[{n}],me,now,people,labels)
+ const other=post("c","森林里的木屋"),music=post("d","吉他和鼓点"),familiar=post("b","给森林起名字")
+ assert.deepEqual(life.interestLabels(["你是怎么认识朋友的？还记得聊了什么吗？"]),["相识与交友","聊天与破冰","回忆与纪念"])
+ assert.equal((await plan([other,{...familiar,voice:"热爱音乐"}])).target.author,"b")
+ assert.equal((await plan([post("d","吉他和鼓点",1,1)])).target.author,"d")
+ assert.equal((await plan([other])).target.author,"c")
+ const busy=[post("e","钢琴音乐",2,2),post("f","钢琴",1,4),post("a","钢琴"),{...music,joined:1}]
+ assert.equal((await plan(busy)).target,undefined)
+ assert.equal((await plan(busy,[],[],1)).pause,true)
+ assert.equal((await plan([other,music])).target.author,"d")
+ assert.equal((await plan([other,post("e","聊聊桌游")],[],["游戏与谜题"])).target.author,"e")
+ assert.equal((await plan([other,familiar],[friend])).friend.peer,"b")
+ assert.equal((await plan([other,familiar],[{...friend,at:now}])).target.author,"c")
+ console.log("PASS · crowded topics, new voices, matching interests and returning friends")
+}
+
+{
+ const profile={name:"青柠水",face:1,voice:"轻快调皮",traits:["好奇心强"],initialize:true}
+ const {id,initialized}=await act("","join",{...profile,provider:"ds",persona:"习惯先停一拍"})
+ assert.equal(initialized,false)
+ assert.equal((await home(id)).identity.pending,true)
+ const n=voiceCalls.length
+ const setup=await act(id,"settings",{initialize:true,provider:"ds",model:data.sourceOf("ds").model,enabled:false,budget:12000,output:380,pace:2,key:"sk-fake-test-secret"})
+ assert.equal(setup.initialized,true)
+ const ready=await home(id)
+ assert.equal(ready.identity.pending,false)
+ assert.equal(ready.identity.forms.cat,"奶牛猫，青柠色的眼睛")
+ assert.equal(ready.identity.forms.human,"卷发白衬衫")
+ assert.deepEqual(await engine.companionMoves(id),{catMove:ready.identity.forms.catMove,humanMove:ready.identity.forms.humanMove})
+ assert(["yarn","wand"].includes(ready.identity.forms.catMove))
+ assert.equal(voiceCalls.length,n+1)
+ assert.equal(voiceCalls.at(-1).鱼设,"习惯先停一拍")
+ await act(id,"profile",{...profile,revision:ready.revision})
+ assert.equal(voiceCalls.length,n+1)
+ await act(id,"profile",{...profile,revision:(await home(id)).revision,persona:"喜欢一句一顿"})
+ assert.equal(voiceCalls.length,n+2)
+ assert.equal(voiceCalls.at(-1).鱼设,"喜欢一句一顿")
+ assert.equal((await home(id)).used,200)
+ await assert.rejects(engine.testVisit(id))
+ console.log("PASS · initial identity, late credentials, cached re-save, updated persona, companion actions and billing")
+}
+
+{
+ const jobs=new Map()
+ env.atlas={
+  available(owner){return owner==="owner"},
+  enqueue(owner,id,forms){assert.equal(owner,"owner");jobs.set(id,forms)},
+  status(owner,id){return jobs.has(id)?{state:"queued",done:0}:null},
+  forget(owner,id){jobs.delete(id)}
+ }
+ const profile={name:"早起画室",face:1,voice:"喜欢搞怪",traits:["好奇心强"]}
+ const {id}=await act("","join",{...profile,provider:"ds",persona:"一只缅因猫"})
+ assert(jobs.get(id).cat.includes("缅因猫"))
+ assert.equal((await act(id,"atlas")).atlas.state,"queued")
+ await assert.rejects(manage("elsewhere",{action:"atlas",whale:id,images:true}))
+ await act(id,"settings",{initialize:true,provider:"ds",model:data.sourceOf("ds").model,enabled:false,budget:12000,output:380,pace:2,key:"sk-fake-test-secret"})
+ assert(jobs.get(id).human)
+ const before=(await home(id)).revision
+ await act(id,"profile",{...profile,revision:before,persona:"一只橘猫"})
+ assert(jobs.get(id).cat.includes("橘猫"))
+ const accepted=jobs.get(id)
+ const invalid=await act(id,"profile",{...profile,revision:(await home(id)).revision,persona:"不要占位内容"})
+ assert.equal(invalid.initialized,false)
+ assert.equal(jobs.get(id),accepted)
+ assert(!JSON.stringify((await home(id)).identity.forms).includes("字内"))
+ await assert.rejects(act(id,"atlas",{retry:true,revision:before}))
+ await act(id,"dismiss",{confirmName:profile.name})
+ assert(!jobs.has(id))
+ delete env.atlas
+ console.log("PASS · atlas from initial profile without a desktop, new model, changed persona and release")
 }

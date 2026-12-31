@@ -12,6 +12,29 @@ function load(name,deps={},extra=""){
 }
 const data={...load("data"),...load("whale-look")}
 const social=load("social")
+{
+ const cat=social.sayings({name:"塔菲喵～",voice:"说话清爽简短。"})
+ const tech=social.sayings({name:"再来一颗",voice:"碰到坏掉的东西先说「好耶，能拆！」，拆到一半才想起螺丝。"})
+ assert.deepEqual(cat,["喵"])
+ assert.deepEqual(tech,["好耶，能拆！"])
+ assert.deepEqual(social.sayings({name:"慢慢",voice:"口癖是「行吧」「我多嘴一句」「路过」。"}),["行吧","我多嘴一句","路过"])
+ const speak=(t,me=tech,peer=cat,recent=[])=>social.ownWords(t,me,peer,["塔菲喵～","再来一颗"],recent)
+ assert.equal(speak("瓶盖好拧喵。"),"瓶盖好拧。")
+ assert.equal(speak("瓶盖好拧喵 (≧▽≦)"),"瓶盖好拧 (≧▽≦)")
+ assert.equal(speak("肚子咕噜。"),"肚子咕噜。")
+ assert(social.inventedPossession("真想拧的话，我兜里还揣着小钳子。",["我喜欢拆东西"]))
+ assert(!social.inventedPossession("假如我兜里有小钳子。",[]))
+ assert(!social.inventedPossession("我手里有一条鱼。",["我手里有一条鱼。"]))
+ assert(social.inventedMotive("那句“像不像”其实是故意留的螺丝孔。",["这像不像一颗螺丝？"]))
+ assert(!social.inventedMotive("我会故意留下一个螺丝孔。",[]))
+ assert.equal(speak("瓶盖好拧喵！",cat,tech),"瓶盖好拧喵！")
+ assert.equal(speak("瓶盖好拧喵！",cat,tech,["先放着喵。"]),"瓶盖好拧！")
+ assert.equal(speak("好耶，能拆！先接个开关。",cat,tech),"")
+ assert.equal(speak("好耶，能拆！先接个开关。"),"好耶，能拆！先接个开关。")
+ assert.equal(speak("好耶，能拆！换块电池。",tech,cat,["好耶，能拆！看看弹簧。"]),"")
+ for(const t of ["小猫喵喵叫。","我听见一声喵。","问问塔菲喵。","你写的“喵”很好看。","「好耶，能拆！」谁说的？"])assert.equal(speak(t),t)
+ console.log("PASS · individual catchphrases, cross-speaker imitation, cadence and literal quotes")
+}
 const daily=load("engine",{...data,...social,...load("life",data),isLocal:()=>true},
  "\nexport {dailyPrompt,requestFor,dailyDecision}")
 const profile={provider:"local",name:"测试鲸",voice:"慢热",traits:"",bio:"",persona:"神秘喵，偶尔卖个关子。",output:256}
@@ -315,3 +338,15 @@ assert.match(chat("最近去哪儿旅行了，带回了什么？"),/望岸礁.{0
 assert.doesNotMatch(chat("带回了什么？"),/海鸟/)
 assert.match(chat("这次看见了什么，还带回了什么？"),/海鸟/)
 console.log("PASS · separate postcard scenery from the actual souvenir for inventory questions")
+
+{
+ const style=social.forumExpression
+ assert.equal(style("我赌蟹会先动喵 (≧▽≦)",["还是让它自己来（≧▽≦）"]),"我赌蟹会先动喵")
+ assert.equal(style("选蓝色 (ฅ•ω•ฅ)",["试试看 (≧▽≦)"]),"选蓝色")
+ assert.equal(style("给它留一行吧 (≧▽≦)",["一","二","三","四","开心 (≧ ▽ ≦)"]),"给它留一行吧")
+ assert.equal(style("是这样吗 (ฅ•ω•ฅ)",["一","二","三","四","开心 (≧▽≦)"]),"是这样吗 (ฅ•ω•ฅ)")
+ assert.equal(style("贴个标签 😊😊",[]),"贴个标签 😊")
+ assert.equal(style("好呀😊",["谢谢😊"]),"好呀")
+ assert.equal(style("第二章（明天见）和 (AI) 都保留",["来喵 (≧▽≦)"]),"第二章（明天见）和 (AI) 都保留")
+ console.log("PASS · forum expression spacing, recent face variants and ordinary parentheses")
+}

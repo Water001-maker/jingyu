@@ -1,8 +1,39 @@
 import { random } from "./games.mjs"
-export const forms = { whale: "小鱼", cat: "小猫", dog: "小狗", sailor: "小信使" }
+export const forms = { whale: "小鱼", cat: "小猫", sailor: "小信使" }
+export const swims = (form) => form === "whale"
+export const isCat = (form) => form === "cat"
+export const catActs = {
+  yarn: "玩线球",
+  wand: "逗猫棒",
+  wash: "舔爪洗脸",
+  groom: "回身理毛",
+  hiss: "弓背炸毛",
+}
+export const actsFor = (form) => (isCat(form) ? { ...acts, ...catActs } : acts)
+export function catIdle(pet, last) {
+  const picks = pet?.temperament === "lively" ? ["yarn", "yarn", "wash", "groom"] : ["wash", "groom", "yarn"]
+  if (pet?.temperament === "curious") picks.push("wand")
+  if (pet?.temperament === "calm") picks.push("groom")
+  picks.push("wand")
+  if (picks.includes(pet?.catMove)) picks.push(pet.catMove, pet.catMove, pet.catMove)
+  return choose(picks.filter((v) => v !== last))
+}
+export function catReply(text) {
+  if (/才不|不许|不服|哼[！!，,。]|炸毛|别抢|不讲理|气死|生气了|吵架|你才是|胡说/.test(text)) return "hiss"
+  if (/逗猫棒|羽毛/.test(text)) return "wand"
+  if (/毛线|线球/.test(text)) return "yarn"
+  if (/舔爪|洗脸/.test(text)) return "wash"
+  if (/理毛|舔毛/.test(text)) return "groom"
+}
+export function whaleCoat(pet) {
+  if (pet?.id === "guest5") return 1
+  if (pet?.id === "guest6") return 2
+  return [3, 2, 0, 4, 0, 1, 2, 3, 4][pet?.face] ?? 0
+}
 export const acts = { bubbles: "吹泡泡", star: "追星光", nap: "打个盹", hum: "哼小调", hello: "打招呼" }
 export const nature = { balanced: "随性", calm: "安静", lively: "活泼", curious: "好奇" }
 export const choose = (list) => list[Math.floor(Math.random() * list.length)]
+export const savedForm = (form) => (form === "whaleCat" ? "cat" : Object.hasOwn(forms, form) ? form : "whale")
 export function preference(storage, id) {
   const key = "form." + (id || "guest")
   const saved = storage.getItem(key)
@@ -10,7 +41,7 @@ export function preference(storage, id) {
   try {
     form = JSON.parse(saved || storage.getItem("form.guest") || "null")?.form
   } catch {}
-  const value = { form: Object.hasOwn(forms, form) ? form : "whale" }
+  const value = { form: savedForm(form) }
   if (saved || id) storage.setItem(key, JSON.stringify(value))
   if (id && !saved) storage.removeItem("form.guest")
   return value
@@ -34,9 +65,11 @@ export function actionPool(pet, last) {
     .filter((k) => k !== last)
     .flatMap((k) => Array((w ? w[k] || 1 : 2) + (context === k ? 4 : 0)).fill(k))
 }
+export const actionDuration = (act) =>
+  ({ nap: 7200, hello: 3200, yarn: 5600, wand: 4800, wash: 4600, groom: 5300, hiss: 2300 })[act] || 4800
 export function actionTiming(pet, act) {
   const interval = { calm: [44, 70], lively: [17, 31], curious: [22, 40] }[pet?.temperament] || [28, 48]
-  const duration = { nap: 7200, hello: 3200 }[act] || 4800
+  const duration = actionDuration(act)
   return { duration, delay: duration + random(...interval) * 1000 }
 }
 export function available(pet, offline) {
@@ -95,7 +128,6 @@ export function remark(first, form, pet, last) {
     {
       whale: ["我能吹一串泡泡。你要圆的还是星星的？", "星星的", "接住啦！这颗闪得最亮。"],
       cat: ["我把爪子收起来了，像不像小面包？", "像极了", "刚烤好的，还会咕噜咕噜响。"],
-      dog: ["我的尾巴好像有自己的想法。", "它说啥", "它说，见到你就停不下来！"],
       sailor: ["船长，今天想往哪边开？", "追着云", "收到！下一站就叫棉花糖岛。"],
     }[form],
   ]

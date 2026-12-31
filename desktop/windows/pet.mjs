@@ -1,13 +1,27 @@
+import { Trio } from "./trio.mjs"
+import { prepareSet } from "./atlas.mjs"
 import { advanceStride } from "./stride.mjs"
-import { Atelier } from "./atelier.mjs"
+import { Atelier, galleryDays, loadGalleryImage } from "./atelier.mjs"
 import { identity, chooseIdle } from "./identity.mjs"
 import { press, track, swing, response, reply } from "./touch.mjs"
-import { prepareArt, portrait, effects, setAvatar } from "./art.mjs"
+import { prepareArt, portrait, effects, setAvatar, rig } from "./art.mjs"
 import { games, clamp, ease, random, runSpeed } from "./games.mjs"
-import { actionPool, actionTiming, forms, acts, available, choose, preference } from "./behavior.mjs"
+import {
+  swims,
+  whaleCoat,
+  actionPool,
+  actionTiming,
+  forms,
+  actsFor,
+  isCat,
+  catIdle,
+  available,
+  choose,
+  preference,
+} from "./behavior.mjs"
 import { panelHTML, previews } from "./panels.mjs"
 import { Conversation } from "./conversation.mjs"
-import stories from "./assets/school.mjs"
+import { gaze, follow } from "./school-play.mjs"
 import { School } from "./school.mjs"
 import { Stage } from "./stage.mjs"
 import { viewport } from "./viewport.mjs"
@@ -49,7 +63,8 @@ function layoutWindow() {
           height: Math.max(extent.y + extent.height, rect.y + rect.height) - Math.min(extent.y, rect.y),
         }
       : extent || rect
-  const bounds = school.bounds(viewport(area, s, content, s.playing && !extent))
+  const base = viewport(area, s, content, s.playing && !extent)
+  const bounds = base.width === area.width && base.height === area.height ? base : school.bounds(base)
   if (Object.keys(bounds).every((k) => bounds[k] === view[k])) return
   view = bounds
   document.body.style.left = -view.x + "px"
@@ -102,13 +117,16 @@ const s = {
   page: 0,
   until: 0,
   get asleep() {
-    return this.pet?.status === "在家睡觉"
+    return this.pet?.status === "在家睡觉" && !(this.previewAwake && this.school?.localVisit)
   },
   get reduced() {
     return this.reader || motion.matches
   },
   get playing() {
     return !!stage.game
+  },
+  groupCapture(active) {
+    command("drag", active && (school.members.length ? "team" : true))
   },
   get free() {
     return this.unoccupied && !this.asleep
@@ -131,8 +149,42 @@ const s = {
   get near() {
     return Math.hypot(this.pointer.x - this.x, this.pointer.y - this.y) < 84
   },
+  changeForm(form, quick = false) {
+    if (!Object.hasOwn(forms, form)) return
+    this.style.form = form
+    localStorage.setItem("form." + (this.pet?.id || "guest"), JSON.stringify({ form }))
+    refreshIdentity()
+    if (quick) this.close()
+    else this.show("deck")
+  },
+  get panelActor() {
+    if(this.opened==="chat"||this.opened==="clear")return this.chatTarget || this
+    return (this.opened === "mate" || (this.opened === "bubble" && this.message?.kind === "forms"))
+      ? school.selected || this : this
+  },
+  get currentChat() {
+    return this.chatTarget?.chat || this.chat
+  },
+  reportTeam: reportRound,
+  openChat(actor) {
+    this.close()
+    this.chatTarget=actor===this?null:actor
+    this.show("chat")
+  },
+  forum(data) {
+    this.close()
+    chat.interrupt()
+    this.bay = true
+    command("forum", data)
+  },
   nativeMenu() {
-    command("menu", { playing: this.playing, acts, games: names, pin: this.pin, quiet: this.quiet })
+    command("menu", {
+      playing: this.playing,
+      acts: actsFor(this.style.form),
+      games: names,
+      pin: this.pin,
+      quiet: this.quiet,
+    })
   },
   stop() {
     this.recent = null
@@ -156,8 +208,10 @@ const s = {
   },
   close() {
     if (this.opened && this.opened !== "bubble") command("focus", false)
-    if (this.opened === "chat") chat.draft = panel.querySelector("input").value
+    if (this.opened === "chat") this.currentChat.draft = panel.querySelector("input").value
+    this.chatTarget=null
     if (this.opened === "games" && stage.game) stage.game.paused = !!this.wasPaused
+    this.gallery = null
     this.opened = ""
     panel.hidden = true
     panel.replaceChildren()
@@ -167,7 +221,8 @@ const s = {
   },
   show(key, focus = true) {
     school.end()
-    if (this.opened === "chat" && key !== "chat") chat.draft = panel.querySelector("input").value
+    if (this.opened === "chat" && key !== "chat") this.currentChat.draft = panel.querySelector("input").value
+    if(key!=="chat"&&key!=="clear")this.chatTarget=null
     if (key !== "bubble") chat.interrupt()
     if (!this.playing) this.stop()
     if (key === "games" && stage.game && this.opened !== "games") {
@@ -175,6 +230,7 @@ const s = {
       stage.game.paused = true
     }
     if ((key === "deck" || key === "atelier") && this.pet && !this.hints) command("design", this.pet.id)
+    if (key !== "gallery" && key !== "illustration") this.gallery = null
     this.opened = key
     this.until = 0
     panel.className = key
@@ -188,11 +244,16 @@ const s = {
       screenStatus: chat.screenStatus,
     })
     panel.hidden = false
-    previews(panel, this.style)
+    if (this.gallery) {
+      panel.scrollTop = 0
+      for (const image of panel.querySelectorAll("img[data-day]"))
+        loadGalleryImage(image, this.gallery.id, image.dataset.day)
+    }
+    previews(panel, this.panelActor.style)
     if (key === "bubble" || this.playing) command("focus", false)
     else if (focus) command("focus", true)
     if (key === "chat") {
-      chat.render()
+      this.currentChat.render()
       panel.querySelector("input").focus()
     }
     this.position()
@@ -249,9 +310,9 @@ const s = {
     this.bubble({ title, line, buttons, kind: "status" }, ms)
   },
   greet(zone) {
-    if (this.opened === "chat") return this.show("chat")
+    if (this.opened === "chat" && !school.members.length) return this.show("chat")
     if (this.message?.kind === "remark") return action(this.message.reply ? "respond" : "chat")
-    const again = this.message?.kind === "touch"
+    const again = this.message?.kind === "touch" || (this.message?.kind === "forms" && school.selected === this)
     const kind = again ? "again" : zone
     const line = reply(
       kind,
@@ -261,6 +322,11 @@ const s = {
       this.style.design,
     )
     this.lastReply = line
+    if (school.members.length && this.pet) {
+      school.pickForm(this, line)
+      this.recent = { kind, start: now() }
+      return
+    }
     this.bubble(
       {
         title:
@@ -305,7 +371,7 @@ const s = {
   },
   spout() {
     if (
-      this.style.form === "whale" &&
+      swims(this.style.form) &&
       !this.clip &&
       this.free &&
       !this.opened &&
@@ -318,13 +384,14 @@ const s = {
     if (panel.hidden) return
     const w = panel.offsetWidth,
       h = panel.offsetHeight
-    let x = this.x - w / 2,
-      y = this.y - h - (this.style.form === "sailor" ? 74 : 64)
+    const anchor = this.panelActor
+    let x = anchor.x - w / 2,
+      y = anchor.y - h - (anchor.style.form === "sailor" ? 74 : 64)
     if (y < 8) {
-      if (this.y + h + 64 < area.height - 8) y = this.y + 64
+      if (anchor.y + h + 64 < area.height - 8) y = anchor.y + 64
       else {
-        x = this.x < area.width / 2 ? this.x + 75 : this.x - w - 75
-        y = this.y - h / 2
+        x = anchor.x < area.width / 2 ? anchor.x + 75 : anchor.x - w - 75
+        y = anchor.y - h / 2
       }
     }
     panel.style.left = Math.round(clamp(x, 8, area.width - w - 8)) + "px"
@@ -358,18 +425,29 @@ const s = {
 }
 const stage = new Stage(s),
   chat = (s.chat = new Conversation(s))
-const school = (s.school = new School(s, pointerPosition, stories))
+const school = (s.school = new School(s, pointerPosition, { portrait, rig, identity }))
 const atelier = (s.atelier = new Atelier(s, () => {
   refreshIdentity()
-  if (["atelier", "deck", "closet"].includes(s.opened)) s.show(s.opened, false)
-  else previews(panel, s.style)
+  if (["atelier", "deck", "closet", "studio"].includes(s.opened)) s.show(s.opened, false)
+  else previews(panel, s.panelActor.style)
 }))
 function refreshIdentity() {
-  const base = identity(s.pet ? { ...s.pet, design: s.hints } : null, -1)
+  const base = identity(
+    s.pet ? { ...s.pet, design: s.hints } : null,
+    atelier.state.mode === "original" ? -1 : 0,
+  )
+  s.style.coat = whaleCoat(s.pet)
+  const card = (school.localVisit || school.linked) && visitors?.[0]?.id === s.pet?.id ? visitors?.[0] : null
+  s.style.catAtlas = (settings.localFish && atelier.state.cat) || card?.cat || atelier.state.cat
+  if (card?.fish) s.style.avatarRig = card.fish
+  s.style.catPreview = { calm: 0, lively: 1, curious: 2 }[s.pet?.temperament] ?? 0
   s.style.design = atelier.apply(base)
+  if (card?.human && (settings.localPeople || !s.style.design.atlas))
+    s.style.design={...s.style.design,atlas:card.human,name:"专属人形",theme:"专属"}
+  school.refreshLooks()
 }
 
-function snapshot({ pet, ack }) {
+function snapshot({ pet, ack, team, teamError }) {
   const changed = s.pet?.id !== pet?.id,
     first = s.connecting,
     avatar = s.pet?.avatar !== pet?.avatar
@@ -389,13 +467,27 @@ function snapshot({ pet, ack }) {
     s.nextAct = now() + 6000
   }
   s.pet = pet
+  s.team=team
+  if(settings.bayTeam){
+    if(school.linked && (!team||changed))school.disconnect()
+    if(team && !school.linked)scenePending=true
+    if(team && school.linked){
+      school.connect(team,visitors)
+      if(s.opened==="forum"||s.opened==="mate"||s.message?.kind==="forms")s.show(s.opened,false)
+      reportRound("synced")
+    }
+    if(teamError)command("party-status",{stage:"unavailable",error:teamError})
+  }
+  if (!changed) atelier.refreshSheets()
   school.sync()
+  atelier.roster()
   refreshIdentity()
   s.connecting = false
   s.offline = false
   s.saving = false
+  if(teamError && !s.opened && !s.hidden)s.notice(teamError)
   s.synced = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-  if (avatar) setAvatar(pet?.avatar).then(() => previews(panel, s.style))
+  if (avatar) setAvatar(pet?.avatar).then(() => previews(panel, s.panelActor.style))
   if (s.asleep && !s.playing && s.trip?.kind !== "lap") s.stop()
   if (s.message?.kind === "invite" && !available(pet, false)) s.close()
   if (ack && pet?.returned) s.notice("提醒尚未确认，请稍后重试。")
@@ -403,7 +495,8 @@ function snapshot({ pet, ack }) {
   else if (s.message?.kind === "status") s.status(s.until ? 10000 : 0)
   else if (!s.opened && !s.playing && !s.quiet && !pet && (changed || first)) s.status(10000)
   if (!startCourier()) checkReturn()
-  if (pet && (s.style.form === "sailor" || s.opened === "deck")) command("design", pet.id)
+  if (pet && (atelier.state.series || s.style.form === "sailor" || s.opened === "deck"))
+    command("design", pet.id)
 }
 function lap() {
   if (s.playing || s.drag || motion.matches) return
@@ -435,6 +528,69 @@ function checkReturn() {
   if (!s.pet?.returned || s.presented === s.pet.returned.at || s.opened || !s.free || s.offline) return
   s.presented = s.pet.returned.at
   s.status(35000)
+}
+function previewSchool() {
+  if (!settings.schoolDemo || s.connecting || s.hidden || s.mode.blocked) return false
+  if (!s.pet || s.offline || !s.unoccupied || (s.opened && s.message?.kind !== "status")) {
+    settings.schoolDemo = false
+    return false
+  }
+  if (s.message?.kind === "status") s.close()
+  if (!chat.model.revision && !chat.model.error) return false
+  if (!school.preview()) return false
+  if (settings.keepSchool) school.save()
+  settings.schoolDemo = false
+  return true
+}
+async function openGallery(day) {
+  const back = s.opened === "mate" ? "mate" : s.opened === "studio" ? "studio" : "menu"
+  const target = back === "mate" ? school.selected : s
+  if (!target?.pet || target.pet.src) return s.show("gallery")
+  const gallery = (s.gallery = {
+    id: target.pet.id,
+    name: target.pet.name,
+    back,
+    days: [],
+    loading: true,
+    page: 0,
+    index: 0,
+  })
+  s.show("gallery")
+  try {
+    gallery.days = await galleryDays(gallery.id)
+  } catch {
+    gallery.error = true
+  }
+  if (s.gallery !== gallery) return
+  gallery.loading = false
+  const index = gallery.days.indexOf(day)
+  if (index >= 0) gallery.index = index
+  s.show(index >= 0 ? "illustration" : "gallery", false)
+}
+function browseGallery(op) {
+  const g = s.gallery
+  if (!g) return
+  if (op === "back") return s.show(g.back)
+  if (op === "zoom") {
+    const button = panel.querySelector(".cg-full")
+    if (!button) return
+    const zoomed = button.classList.toggle("zoomed")
+    button.setAttribute("aria-pressed", String(zoomed))
+    panel.querySelector(".cg-zoom").textContent = zoomed ? "适应窗口" : "查看原图"
+    button.scrollLeft = (button.scrollWidth - button.clientWidth) / 2
+    button.scrollTop = (button.scrollHeight - button.clientHeight) / 2
+    return
+  }
+  if (op === "list" || op === "older" || op === "newer") {
+    if (op === "list") g.page = Math.floor(g.index / 6)
+    else g.page += op === "older" ? 1 : -1
+    g.page = clamp(g.page, 0, Math.max(0, Math.ceil(g.days.length / 6) - 1))
+    return s.show("gallery", false)
+  }
+  const index = op === "previous" ? g.index + 1 : op === "next" ? g.index - 1 : Number(op)
+  if (!Number.isInteger(index) || !g.days[index]) return
+  g.index = index
+  s.show("illustration", false)
 }
 async function action(id) {
   if (!id || s.busy) return
@@ -492,6 +648,11 @@ async function action(id) {
     command("addGame")
     return
   }
+  if (id === "gallery") return openGallery()
+  if (id === "viewCG") return openGallery(atelier.state.days[atelier.state.index])
+  if (id.startsWith("gallery.")) return browseGallery(id.slice(8))
+  if (id === "studio") return s.show("studio")
+  if (id.startsWith("studio.")) return atelier.studio(id.slice(7))
   if (id === "atelier" || id === "closet") return s.show(id)
   if (id.startsWith("look.")) {
     const input = panel.querySelector("textarea[data-outfit]")
@@ -499,13 +660,7 @@ async function action(id) {
     return
   }
   if (id.startsWith("art.")) return atelier.paint(id.slice(4))
-  if (id.startsWith("form.")) {
-    s.style = { form: id.slice(5) }
-    localStorage.setItem("form." + (s.pet?.id || "guest"), JSON.stringify(s.style))
-    refreshIdentity()
-    s.show("deck")
-    return
-  }
+  if (id.startsWith("form.")) return s.changeForm(id.slice(5))
   if (Object.hasOwn(games, id) || id === "random") {
     chat.interrupt()
     stage.start(id === "random" ? choose(Object.keys(games)) : id)
@@ -521,20 +676,21 @@ async function action(id) {
     return
   }
   if (s.playing) stage.end(true)
-  if (Object.hasOwn(acts, id)) {
+  if (Object.hasOwn(actsFor(s.style.form), id)) {
     s.close()
     if (s.asleep || s.reduced) return s.notice("伙伴睡着或系统减少动态效果时暂停动作。")
+    s.stop()
     s.animate(id)
     return
   }
   if (id === "send") {
-    await chat.send()
+    await s.currentChat.send()
     return
   }
   if (id === "clearLog") {
-    const model = chat.model
-    chat.reset()
-    chat.configure(model)
+    const current=s.currentChat, model=current.model
+    current.reset()
+    current.configure(model)
     s.show("chat")
     return
   }
@@ -620,16 +776,184 @@ async function action(id) {
   if (["menu", "chat", "deck", "talk", "more", "acts", "letter", "clear", "monitors", "mode"].includes(id))
     s.show(id)
 }
+// A requested play session can be queued behind game mode without bringing
+// the pet window above the game or changing the saved display mode.
+let scenePending=settings.localCats, visitors, lastWait=""
+let roundForm="sailor", roundDelay=0
+if(settings.localCats)ask("local-cats").then(async cards=>{
+  if(!cards)return
+  visitors=await Promise.all(cards.map(async ({id,name,cat,human,face})=>{
+    const card={id,name}
+    if(cat)card.cat=await prepareSet(cat,true)
+    if(human)card.human=await prepareSet(human,false)
+    if(settings.twoRounds || settings.localFish){
+      if(!Number.isInteger(face)||face<0||face>8)throw Error("缺少伙伴头像")
+      const image=new Image()
+      image.src=card.fishSrc="assets/buddy"+face+".svg"
+      await image.decode()
+      card.fish=rig(image)
+    }
+    return card
+  }))
+  command("party-status","ready")
+}).catch(()=>command("party-status","invalid"))
+function reportRound(stage){
+  const players=[s,...school.members].map((p,i)=>[p.pet.name,
+    roundForm==="whale"?!!p.style.avatarRig:p.style.design.atlas===visitors[i].human,Math.round(p.x),Math.round(p.y)])
+  if(settings.localFish){
+    command("party-status",{stage,players,linked:!!school.linked,
+      speakers:school.round?.history.dialogue.map(line=>school.pets.find(p=>p.id===line.id)?.name),
+      forms:[s,...school.members].map(p=>({
+      form:p.style.form,cat:!!p.style.catAtlas,human:!!p.style.design.atlas,
+      status:p.pet.status,ai:!!p.chat?.model?.hasKey,forum:!!school.forumRows?.some(row=>row.author===p.pet.id)
+    }))})
+    return
+  }
+  command("party-status",{stage,form:roundForm,players})
+}
+function localPlay(time) {
+  if(!visitors || !scenePending)return false
+  if(settings.bayTeam && (!s.team || s.connecting || s.pet?.id!==visitors[0].id))return false
+  if(s.opened==="bubble" && s.message?.kind==="status")s.close()
+  // Sync the live team even while game mode hides the window. Scripted
+  // demonstrations still wait for an ordinary desktop before playing.
+  const reason=s.connecting?"connecting":s.pet?.id!==visitors[0].id?"owner":
+    settings.bayTeam?(s.playing||s.drag||school.drag||s.opened||!chat.model.revision?"busy":""):
+    s.hidden||s.mode.blocked?"hidden":
+    s.asleep&&settings.localPeople&&!settings.twoRounds?"asleep":s.reduced?"reduced":s.quiet?"quiet":!school.free||s.playing?"busy":""
+  if(reason){
+    s.previewAwake=false
+    if(reason!==lastWait)command("party-status",reason)
+    lastWait=reason
+    if(reason==="owner")visitors=null
+    return false
+  }
+  if(settings.localFish){
+    scenePending=false
+    roundForm="whale"
+    // Keep each actor's saved selection in a free-play session.
+    if(settings.bayTeam){
+      school.connect(s.team,visitors)
+      for(const m of school.members)m.chat.configure(chat.model)
+    }else school.visitCats(visitors.slice(1),null)
+    const group=[s,...school.members]
+    group.forEach((p,i)=>{
+      p.style.avatarRig=visitors[i].fish
+      p.next=p.nextRoam=time+60000
+    })
+    refreshIdentity()
+    reportRound("ready")
+    return true
+  }
+  if(settings.twoRounds){
+    if(time<roundDelay)return true
+    if(!school.localVisit)school.visitCats(visitors.slice(1),"sailor")
+    const group=[s,...school.members]
+    if(group.length!==3||group.some((p,i)=>p.pet.id!==visitors[i].id)){
+      scenePending=s.previewAwake=false
+      return false
+    }
+    s.previewAwake=true
+    if(!school.pair){
+      group.forEach((p,i)=>{
+        p.style.form=roundForm
+        p.style.avatarRig=visitors[i].fish
+      })
+      refreshIdentity()
+      if(!school.gather())return false
+      lastWait=""
+    }
+    const phase=school.pair?.stage||"gather"
+    if(phase!==lastWait){
+      lastWait=phase
+      reportRound(phase)
+    }
+    return true
+  }
+  if(settings.localPeople){
+    scenePending=false
+    school.visitCats(visitors.slice(1),"sailor")
+    s.style.form="sailor"
+    refreshIdentity()
+    school.trio=new Trio(school,value=>command("party-status",value))
+    return true
+  }
+  if(!school.localVisit){
+    school.visitCats(visitors.slice(1))
+    s.style.form="cat"
+    refreshIdentity()
+  }
+  const group=[s,...school.members]
+  if(group.length!==3 || group.some((p,i)=>p.style.form!=="cat"||p.style.catAtlas!==visitors[i].cat)){
+    s.previewAwake=false
+    visitors=null
+    return false
+  }
+  // Only the requested local animation plays while the bay character sleeps.
+  s.previewAwake=true
+  if(!school.pair){
+    if(!school.gather())return false
+    lastWait=""
+  }
+  const stage=school.pair?.stage||"gather"
+  if(stage!==lastWait){
+    lastWait=stage
+    command("party-status",{stage,players:group.map(p=>[p.pet.name,p.style.form,!!p.style.catAtlas,Math.round(p.x)])})
+  }
+  return true
+}
+function catParty() {
+  if (
+    !settings.catParty ||
+    !s.pet ||
+    s.connecting ||
+    s.offline ||
+    atelier.state.loading ||
+    school.members.length !== 2
+  )
+    return false
+  if (settings.catParty === true) {
+    settings.catParty = s.pet.id
+    for (const p of [s, ...school.members]) {
+      p.style.form = "cat"
+      localStorage.setItem(p === s ? "form." + s.pet.id : school.formKey(p), JSON.stringify({ form: "cat" }))
+    }
+    refreshIdentity()
+  }
+  if (settings.catParty !== s.pet.id || [s, ...school.members].some((p) => p.style.form !== "cat")) {
+    settings.catParty = false
+    return false
+  }
+  if (
+    s.hidden ||
+    s.mode.blocked ||
+    s.playing ||
+    s.asleep ||
+    s.reduced ||
+    s.bay ||
+    s.drag ||
+    school.drag ||
+    s.quiet
+  )
+    return false
+  if (s.opened === "bubble" && s.message?.kind === "status") s.close()
+  if (!school.free || !school.gather()) return false
+  settings.catParty = false
+  return true
+}
 function activity() {
   const time = now()
   if (s.until && time > s.until) s.close()
+  if (school.trio || localPlay(time) || catParty() || school.pair) return
   if (s.hidden) return
-  if (startCourier() || s.trip?.kind === "lap") return
+  if (atelier.state.series) atelier.check()
+  if (previewSchool() || startCourier() || s.trip?.kind === "lap") return
   if (school.speaking || school.drag) return
   checkReturn()
   chat.tick(time, s.idle, s.canSpeak())
+  if (school.resting(time)) return
   if (!s.free || s.connecting || s.trip || s.clip || chat.busy || chat.sending) return
-  const following = s.opened === "chat" && !chat.draft && !inside(panel, s.pointer)
+  const following = s.opened === "chat" && !s.chatTarget && !chat.draft && !inside(panel, s.pointer)
   if (s.opened && !following) return
   const home = available(s.pet, s.offline)
   if (
@@ -673,7 +997,7 @@ function activity() {
         cost = delta
       }
     }
-    if (s.style.form !== "whale") {
+    if (!swims(s.style.form)) {
       const direction = s.x < area.width / 2 ? 1 : -1
       target = { x: clamp(s.x + direction * distance, 70, area.width - 70), y: s.y }
     }
@@ -692,9 +1016,11 @@ function activity() {
       s.trip.duration * 1000
   } else if (!following && time >= s.nextAct)
     s.animate(
-      s.style.form === "sailor"
-        ? chooseIdle(s.style.design, s.pet, actionPool, s.lastAct)
-        : choose(actionPool(s.pet, s.lastAct)),
+      isCat(s.style.form) && Math.random() < 0.72
+        ? catIdle(s.pet, s.lastAct)
+        : s.style.form === "sailor"
+          ? chooseIdle(s.style.design, s.pet, actionPool, s.lastAct)
+          : choose(actionPool(s.pet, s.lastAct)),
     )
 }
 function move(dt) {
@@ -720,7 +1046,7 @@ function move(dt) {
   )
   const u = ease(t)
   s.x = start.x + (target.x - start.x) * u
-  const lift = (kind === "roam" || kind === "lap") && s.style.form !== "whale" ? 0 : 22
+  const lift = (kind === "roam" || kind === "lap") && !swims(s.style.form) ? 0 : 22
   s.y = start.y + (target.y - start.y) * u - lift * Math.sin(t * Math.PI)
   if (elapsed >= end) {
     s.trip = null
@@ -732,7 +1058,7 @@ let lastFrame = 0,
   oldY = s.y
 function frame(ms) {
   requestAnimationFrame(frame)
-  const interval = s.trip && s.style.form === "sailor" ? 9 : s.playing || s.drag || s.trip ? 14 : 38
+  const interval = school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
   if (s.hidden || ms - lastFrame < interval) return
   const dt = Math.min(0.1, (ms - lastFrame) / 1000)
   lastFrame = ms
@@ -761,12 +1087,31 @@ function frame(ms) {
     if (!touch) s.recent = null
   }
   stage.update(dt)
-  if (!s.playing) {
+  if (!s.playing && !school.drag) {
     s.size = 1
     move(dt)
   }
   if (s.clip && (time - s.clip.start > s.clip.duration || s.reduced || s.asleep)) s.clip = null
+  school.trio?.tick(dt,time)
   school.frame(time)
+  if (school.drag) {
+    // Keep the primary actor's last painted frame (including its gaze).
+    dots.hidden = true
+    s.hit()
+    return
+  }
+  if(scenePending && school.localVisit && school.pair?.stage==="done" && settings.twoRounds){
+    reportRound("done")
+    if(roundForm==="sailor"){
+      roundForm="whale"
+      roundDelay=time+3200
+      school.holdUntil=roundDelay+600
+    }else scenePending=s.previewAwake=false
+  }else if(scenePending && school.localVisit && school.pair?.stage==="done"){
+    scenePending=false
+    s.previewAwake=false
+    command("party-status",{stage:"done",players:[s,...school.members].map(p=>[p.pet.name,p.style.form,!!p.style.catAtlas,Math.round(p.x)])})
+  }
   const act = s.clip?.act || "",
     progress = s.clip ? (time - s.clip.start) / s.clip.duration : 0
   const vx = s.x - oldX,
@@ -792,35 +1137,22 @@ function frame(ms) {
     const phaseRate = (distance * Math.PI * 2) / (running ? 85 : 65)
     s.phase += walking ? Math.min(phaseRate, dt * Math.PI * 6) : Math.min(0.9, phaseRate)
   }
-  let dx = 0,
-    dy = 0
-  if (!still && !s.drag && !s.playing && !s.quiet && !school.speaking) {
+  const look = !still && gaze(s, s, time)
+  let dx = look?.dx || 0,
+    dy = look?.dy || 0
+  if (!look && !still && !s.drag && !s.playing && !s.quiet && !school.speaking) {
     if (act === "star") {
       dx = -Math.cos(progress * Math.PI)
       dy = -1
     } else if (act === "bubbles") dy = -0.9
-    else if (act === "nap") dy = 0
-    else if (time < s.screenTime) {
+    else if (act !== "nap" && time < s.screenTime) {
       dx = s.screenPeek.x
       dy = s.screenPeek.y
-    } else if (time - s.moved < 2400 && !s.opened) {
-      const x = s.pointer.x - s.x,
-        y = s.pointer.y - s.y,
-        d = Math.hypot(x, y)
-      const k = clamp(1 - d / 460, 0, 1) / Math.max(36, d)
-      dx = x * k
-      dy = y * k
     }
   }
-  s.dx += (dx - s.dx) * 0.28
-  s.dy += (dy - s.dy) * 0.28
   if (runner || ["baseball", "dive", "shells"].includes(stage.game?.kind)) s.right = true
   else if (!s.drag && Math.abs(vx) > (walking ? 0.001 : 0.35)) s.right = vx > 0
-  // A standing person leans toward the pointer. Mirroring here would swap
-  // the hand holding their prop every time the pointer crosses the face.
-  else if (s.style.form !== "sailor" && !s.trip && Math.abs(dx) > 0.22 && !act) s.right = dx > 0
-  const tilt = still || touch ? 0 : clamp(vy * 0.033 + s.dy * 0.26, -0.38, 0.38) * (s.right ? 1 : -1)
-  s.angle += (tilt - s.angle) * 0.22
+  follow(s, dx, dy, vy, s.trip || s.playing || (!look && act), still || touch)
   const pose = {
     touch,
     t: s.reduced ? 0 : stage.game ? stage.age : ms / 1000,
@@ -848,6 +1180,7 @@ function frame(ms) {
   // Keep the small fractional displacement inside the 2x canvas.
   c.translate(walking ? 100 + (s.x - Math.round(s.x)) : 100, walking ? 92 + (s.y - Math.round(s.y)) : 92)
   c.globalAlpha = stage.game?.flash > 0.1 ? 0.55 : 1
+  school.gesture(s, pose, time)
   portrait(c, s.style, pose)
   effects(c, pose)
   const w = 132 * s.size,
@@ -875,7 +1208,7 @@ function pointer(p) {
       s.y = clamp(d.top + p.y - d.y, 56, area.height - 56)
       if (s.opened && s.opened !== "chat" && s.message?.kind !== "reaction") s.close()
     }
-  } else {
+  } else if (!school.drag) {
     if (s.near && !s.hover) s.spout()
     const head = s.style.form === "sailor" && Math.abs(p.x - s.x) < 30 && p.y - s.y > -56 && p.y - s.y < -11
     if (
@@ -905,7 +1238,7 @@ function pointerPosition(e) {
     : { x: e.screenX - area.x, y: e.screenY - area.y }
 }
 buddy.onpointerdown = (e) => {
-  if (e.button !== 0) return
+  if (e.button !== 0 || school.drag) return
   const p = pointerPosition(e)
   buddy.setPointerCapture(e.pointerId)
   if (stage.game?.kind === "fetch" && stage.game.done) {
@@ -914,18 +1247,20 @@ buddy.onpointerdown = (e) => {
     Object.assign(s, { x, y })
   }
   if (s.playing) return stage.pull(p)
+  if (s.message?.kind === "remark" || s.message?.kind === "status") s.close()
+  school.end()
   s.stop()
   chat.interrupt()
   s.spray = 0
   s.drag = press(p, s.x, s.y, now())
-  command("drag", true)
+  s.groupCapture(true)
 }
 function drop(e) {
   stage.drop()
   if (!s.drag) return
   const d = s.drag
   s.drag = null
-  command("drag", false)
+  s.groupCapture(false)
   if (d.moved || d.lifted) {
     if (!d.moved) {
       s.x = d.left
@@ -936,6 +1271,10 @@ function drop(e) {
     if (d.moved) localStorage.point = JSON.stringify({ x: s.x, y: s.y, display: s.display })
     if (s.message?.kind === "reaction") s.close()
     if (e.type === "pointerup") {
+      if (d.moved && school.meet(s)) {
+        s.hit()
+        return
+      }
       s.quip(d.turns >= 2 || d.peak > 800 ? "shake" : d.moved ? "land" : "hold")
       s.recent = { kind: "land", start: now() }
     }
@@ -966,15 +1305,19 @@ document.onclick = (e) => {
 document.oninput = (e) => {
   if (e.target.tagName === "TEXTAREA")
     atelier.state[e.target.hasAttribute("data-outfit") ? "outfit" : "draft"] = e.target.value
-  if (e.target.tagName === "INPUT") chat.draft = e.target.value
+  if (e.target.tagName === "INPUT") s.currentChat.draft = e.target.value
 }
 document.onkeydown = (e) => {
   if (e.isComposing) return
+  if (s.opened === "illustration" && ["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault()
+    return browseGallery({ Escape: "list", ArrowLeft: "previous", ArrowRight: "next" }[e.key])
+  }
   if (e.key === "Escape") {
     if (s.opened) s.close()
     else if (s.playing) stage.end()
   }
-  if (e.key === "Enter" && e.target.tagName === "INPUT") chat.send()
+  if (e.key === "Enter" && e.target.tagName === "INPUT") s.currentChat.send()
 }
 on((type, value) => {
   switch (type) {
@@ -983,6 +1326,27 @@ on((type, value) => {
       break
     case "action":
       action(value)
+      break
+    case "replay-trio":
+      if(settings.localCats && !school.trio && !school.pair){
+        roundForm="sailor"
+        roundDelay=0
+        scenePending=true
+      }
+      break
+    case "cat-party":
+      settings.catParty = true
+      catParty()
+      break
+    case "school-meet":
+      if (school.free && school.members.length) school.gather()
+      break
+    case "school-chat":
+      if(school.linked && school.free)school.start()
+      break
+    case "school-demo":
+      settings.schoolDemo = true
+      previewSchool()
       break
     case "snapshot":
       snapshot(value)
@@ -1008,7 +1372,8 @@ on((type, value) => {
       break
     case "model":
       chat.configure(value)
-      chat.render()
+      if(school.linked)for(const m of school.members)m.chat.configure(value)
+      s.currentChat.render()
       if (s.opened === "talk") s.show("talk", false)
       break
     case "idle":
@@ -1051,7 +1416,7 @@ on((type, value) => {
       school.end()
       school.drag = null
       s.drag = null
-      command("drag", false)
+      s.groupCapture(false)
       s.close()
       s.stop()
       stage.end(true)
@@ -1072,6 +1437,7 @@ on((type, value) => {
       break
     case "hidden":
       s.hidden = value
+      if (value) school.end()
       s.catching = false
       if (!value) {
         startCourier()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check direct replies to opted-in DeepOcean whales
+
+[Timer]
+OnCalendar=*-*-* *:0/2:00
+AccuracySec=5s
+Persistent=false
+Unit=deepocean-replies.service
+
+[Install]
+WantedBy=timers.target
