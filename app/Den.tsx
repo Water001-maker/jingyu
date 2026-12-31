@@ -1,5 +1,6 @@
 "use client"
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
+import {PortraitStudio,PortraitFields,newPortrait,generatePortrait,downloadPortrait} from "./PortraitStudio"
 import {flushSync} from "react-dom"
 import {MailOpen,Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
 import type {BayQuote} from "./bay-life"
@@ -23,7 +24,7 @@ export async function api(data?:object){
  if(!res.ok||!result)throw Error(result?.error||"连接失败，请刷新后再试")
  return result
 }
-type SheetState={state:"painting"|"queued"|"ready"|"failed",done:number,version:string,local?:boolean,backup?:boolean,cat?:string,human?:string}
+type SheetState={state:"painting"|"queued"|"ready"|"failed",done:number,total?:number,fish?:string,version:string,local?:boolean,backup?:boolean,cat?:string,human?:string}
 function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:SheetState}){
  const [s,set]=useState(initial),[error,warn]=useState(""),[busy,setBusy]=useState(false)
  const waiting=s?.state==="queued"||s?.state==="painting"
@@ -54,8 +55,8 @@ function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:Sh
      reader.readAsDataURL(new Blob([file],{type:"image/png"}))
     })
    }
-   const [cat,human]=await Promise.all([png("cat"),png("human")])
-   set({...s,cat,human})
+   const [cat,human,fish]=await Promise.all([png("cat"),png("human"),s.total===3?png("fish"):undefined])
+   set({...s,cat,human,fish})
   }catch(e){if((e as Error).name!=="AbortError")warn("未找到这只鲸鱼的完整图集。请在画室电脑上选择 library 文件夹。")}finally{setBusy(false)}
  }
  async function fetchSheets(retry=false){
@@ -67,15 +68,15 @@ function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:Sh
   }catch(e){warn((e as Error).message)}finally{setBusy(false)}
  }
  return <section className="editor profile-fields">
-  <strong>专属动作图　{s?.done??0} / 2</strong>
-  <small aria-live="polite">{error||(waiting?(s?.state==="painting"?"画室正在绘制":"已排队，等待画室接单")+"，可以关闭页面。":s?.state==="ready"?(s.local?"画室电脑已保存小猫和人形各 16 格。":"小猫和人形各 16 格，已保存。"):s?.state==="failed"?"有一套未通过绘制检查，已完成的图会保留。":"补齐这只伙伴的小猫和人形动作图。")}</small>
+  <strong>专属动作图　{s?.done??0} / {s?.total??3}</strong>
+  <small aria-live="polite">{error||(waiting?(s?.state==="painting"?"画室正在绘制":"已排队，等待画室接单")+"，可以关闭页面。":s?.state==="ready"?(s.total===3?"画室已保存小鱼、小猫、人形各 16 格。":s.local?"画室电脑已保存小猫和人形各 16 格。":"小猫和人形各 16 格，已保存。"):s?.state==="failed"?"有一套未通过绘制检查，已完成的图会保留。":"补齐小鱼、小猫和人形动作图。")}</small>
   {s?.local&&s.state==="ready"&&!s.cat&&<>
    <small>选择画室电脑上的 <code>%LOCALAPPDATA%\JingyuAtlas\library</code> 文件夹。图片仅在本机打开，不会上传。</small>
    <button disabled={busy} onClick={localSheets}>打开本地图集</button>
   </>}
-  {!waiting&&!s?.cat&&(!s?.local||s.state!=="ready"||s.backup)&&<button disabled={busy} onClick={()=>fetchSheets(s?.state!=="ready")}>{busy?"请稍候…":s?.state==="ready"?(s.backup?"查看服务器旧备份":"查看两套动作图"):s?.state==="failed"?"重试未完成的图":"绘制动作图"}</button>}
-  {s?.cat&&s.human&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-   {[s.cat,s.human].map((src,i)=><a key={i} href={src} download={(i?"人形":"小猫")+"-16格.png"}><img alt={i?"人形动作图":"小猫动作图"} style={{width:"100%",background:"#e4f1fa",borderRadius:10}} src={src}/>{i?"人形":"小猫"} · 下载 PNG</a>)}
+  {!waiting&&!s?.cat&&(!s?.local||s.state!=="ready"||s.backup)&&<button disabled={busy} onClick={()=>fetchSheets(s?.state!=="ready")}>{busy?"请稍候…":s?.state==="ready"?(s.backup?"查看服务器旧备份":"查看动作图"):s?.state==="failed"?"重试未完成的图":"绘制动作图"}</button>}
+  {s?.cat&&s.human&&<div style={{display:"grid",gridTemplateColumns:s.fish?"repeat(3,1fr)":"1fr 1fr",gap:12}}>
+   {[s.cat,s.human,s.fish].map((src,i)=>src&&<a key={i} href={src} download={["小猫","人形","小鱼"][i]+"-16格.png"}><img alt={["小猫","人形","小鱼"][i]+"动作图"} style={{width:"100%",background:"#e4f1fa",borderRadius:10}} src={src}/>{["小猫","人形","小鱼"][i]} · 下载 PNG</a>)}
   </div>}
  </section>
 }
@@ -121,6 +122,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  logPosition.current=undefined
  },[data])
  const w=mine.find(x=>x.id===id)
+ const [custom,customize]=useState(false),[portraitDraft,design]=useState(newPortrait)
  const [name,setName]=useState(""),[face,setFace]=useState(0),[pic,setPic]=useState(""),[voice,setVoice]=useState(""),[bio,setBio]=useState(""),[traits,setTraits]=useState<string[]>([])
  const [personaDraft,setPersonaDraft]=useState<string|null>(null)
  const persona:string=personaDraft??data?.persona??""
@@ -150,7 +152,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("")}
- function switchTo(next:string){version.current++;setQuote(undefined);setQuestion(drafts?.[next]||"");setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
+ function switchTo(next:string){customize(false);design(newPortrait());version.current++;setQuote(undefined);setQuestion(drafts?.[next]||"");setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  x=a?.card??x
@@ -276,6 +278,16 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  }
  if(password.current)password.current.value=""
  const f=await load()
+ if(action==="join"&&custom){
+  // The join already succeeded. Never ask the user to submit it again if artwork fails.
+  let message="已入住，三形态套装已保存在本机画册。"
+  setNote("已入住，正在绘制三形态。请保持页面打开…")
+  try{
+   const result=await generatePortrait(r.id,portraitDraft)
+   if(!result.saved){downloadPortrait(result.item);message="已入住，本机画册不可用，已尝试下载套装。"}
+  }catch(e){message="已入住。"+(e as Error).message+" 可在三形态画室重试。"}
+  switchTo(r.id);setView(3);setNote(message);return true
+ }
  if(action==="join"){if(joined&&f?.whales.some(a=>a.id===r.id&&a.mine)){joined(r.id);return true}switchTo(r.id);setView(4);setNote("provider" in body?"已保存名片和模型配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！配置模型后，就能私聊或开启巡游。");return true}
  const a=await api({action:"home",whale:id})
  if(action!=="profile"){
@@ -317,6 +329,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   {label:"Token 用量",Icon:Coins,kinds:[] as string[],usage:day?data?.yesterdayUsed:data?.used}
  ]
  const guest=typeof document!=="undefined"&&!!document.querySelector('meta[name="deepocean-visitor"]')
+ const studioReady=typeof document!=="undefined"&&!!document.querySelector('meta[name="jingyu-studio"]')
  const mustLogin=guest&&document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content==="on"
  const editing=view===3&&(!id||!!data)
  const minBudget=config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
@@ -332,7 +345,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  ]
  const circle=bondIndex===null?null:circles[bondIndex]
  function saveProfile(){
-  const fields={name,voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
+  const fields={name,...(!id&&custom?{manualPortrait:true}:{}),voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
   if(id)return run("profile",{...fields,revision:draftBase.current?.revision??""},"persona" in fields?"名片和鱼设已保存":"鲸鱼名片已保存")
   const key=password.current?.value.trim()
   if(local)return run("join",{...fields,provider:local.id,model:local.model})
@@ -558,9 +571,13 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
   <p><b>人形</b>　{data.identity.forms.human} · {data.identity.forms.humanPose}</p>
   <small>鱼设决定造型和动作。原有衣柜会保留。</small>
  </details>}
+ {studioReady&&!guest&&(!id?<section className="editor profile-fields">
+  <label><span><input type="checkbox" style={{width:"auto"}} checked={custom} disabled={busy||portraitDraft.reading} onChange={e=>customize(e.target.checked)}/> 入海时自定义三形态 · 免费</span></label>
+  {custom&&<PortraitFields draft={portraitDraft} change={design} busy={busy}/>}
+ </section>:<PortraitStudio key={id} id={id}/>)}
  {data?.card?.id===id&&data?.paired&&(!data.identity?.pending||data.atlas)&&<AtlasPanel key={id+data.revision} id={id} revision={data.revision} initial={data.atlas}/>}
- <div className="save-bar"><small><Globe2 size={16}/>鱼设仅自己可见，其余名片内容公开。首次连接或更改设定会调用当前模型生成说话、造型和动作设定，计入社区用量。已配对画室会自动绘制两套动作图，使用绘图额度。请勿填写隐私。</small>
- <button className="primary" disabled={busy||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
+ <div className="save-bar"><small><Globe2 size={16}/>鱼设仅自己可见，其余名片内容公开。首次连接或更改设定会调用当前模型生成说话、造型和动作设定，计入社区用量。已配对画室默认自动绘制三套动作图，自定义生成仅绘制一次。请勿填写隐私。</small>
+ <button className="primary" disabled={busy||portraitDraft.reading||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
  </>}
  {data&&view===4&&<>
  {modelForm}

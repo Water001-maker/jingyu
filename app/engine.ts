@@ -1239,7 +1239,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   ]
   try{const [saved]=await env.DB!.batch(changes);if(!saved.meta.changes)fail(conflict)}
   catch(e){if(String(e).includes("UNIQUE"))fail("昵称已被使用，换一个试试。");throw e}
-  if((x.initialize===true||env.atlas?.available(owner))&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision,!create&&x.persona!==undefined)}
+  if((x.initialize===true||env.atlas?.available(owner))&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision,!create&&x.persona!==undefined,create&&x.manualPortrait===true)}
   return {id}
  }
  if(x.action==="dismiss"){
@@ -1816,13 +1816,18 @@ async function identityFor(w:Visitor,mode:"voice"|"init"|"read"|"basic",refresh=
   sql("INSERT OR IGNORE INTO keepsakes(id,whale,at,cipher,automatic) SELECT ?,whale,?,?,0 FROM prefs WHERE whale=? AND revision=?",key,Date.now(),cipher,w.id,w.revision)
  return (await claim.run()).meta.changes?{style,forms,pending}:identityFor(w,"read")
 }
-async function initializeIdentity(owner:string,id:string,revision:string,refresh=false){
+export async function portraitBrief(owner:string,id:string){
+ const w=await getWhale(id,owner)
+ if(!w?.revision)return null
+ return {forms:(await identityFor(w,"read")).forms,revision:w.revision}
+}
+async function initializeIdentity(owner:string,id:string,revision:string,refresh=false,manual=false){
  const w=await getWhale(id,owner)
  if(!w||w.revision!==revision)return false
  try{
   w.persona=await readPersona(id)
   const result=await identityFor(w,w.vault?"init":"basic",refresh)
-  if((!result.pending||!w.vault)&&(await getWhale(id,owner))?.revision===revision)env.atlas?.enqueue(owner,id,result.forms)
+  if(!manual&&(!result.pending||!w.vault)&&(await getWhale(id,owner))?.revision===revision)env.atlas?.enqueue(owner,id,result.forms)
   return !result.pending
  }catch{
   // Credentials and profile are already committed. Never repeat a join or

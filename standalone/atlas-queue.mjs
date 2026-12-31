@@ -4,7 +4,7 @@ import {join} from "node:path"
 import {createHash,randomUUID,timingSafeEqual} from "node:crypto"
 
 const hash = data => createHash("sha256").update(data).digest("hex")
-const kinds=["cat","human"]
+const kinds=["cat","human","fish"]
 const ttl=15*60*1000
 const toData = data => "data:image/png;base64,"+Buffer.from(data).toString("base64")
 
@@ -29,19 +29,20 @@ export function atlasQueue(root,owner,digest,clock=Date.now){
   // small receipts only. No image chunks pass through the server.
   tx(()=>{
     const columns=db.prepare("PRAGMA table_info(sets)").all()
+    if(!columns.some(c=>c.name==="total"))db.exec("ALTER TABLE sets ADD COLUMN total INTEGER NOT NULL DEFAULT 2")
     for(const k of kinds)if(!columns.some(c=>c.name===k+"Hash"))db.exec("ALTER TABLE sets ADD COLUMN "+k+"Hash TEXT")
     db.exec("UPDATE sets SET forms='{}' WHERE cat IS NOT NULL AND human IS NOT NULL AND forms<>'{}'")
   })
   // A partial legacy backup cannot supply a complete pair on this computer.
   const backup="(cat IS NOT NULL AND human IS NOT NULL)"
-  const complete="(catHash IS NOT NULL OR "+backup+") AS c,(humanHash IS NOT NULL OR "+backup+") AS h"
-  const missing="error IS NULL AND (catHash IS NULL OR humanHash IS NULL) AND NOT "+backup+" AND (lease IS NULL OR untilAt<=?)"
+  const complete="total,(fishHash IS NOT NULL) AS f,(catHash IS NOT NULL OR "+backup+") AS c,(humanHash IS NOT NULL OR "+backup+") AS h"
+  const missing="error IS NULL AND (catHash IS NULL OR humanHash IS NULL OR (total=3 AND fishHash IS NULL)) AND NOT "+backup+" AND (lease IS NULL OR untilAt<=?)"
   function status(user,id,images=false){
     if(!owner||user!==owner)return null
     const row=db.prepare("SELECT version,task,error,(cat IS NOT NULL AND human IS NOT NULL) AS backup,"+complete+" FROM sets WHERE whale=?").get(id)
     if(!row)return null
-    const ready=!!(row.c&&row.h)
-    const out={version:row.version,backup:!!row.backup,local:true,done:row.c+row.h,state:ready?"ready":row.error?"failed":row.task?"painting":"queued"}
+    const ready=!!(row.c&&row.h&&(row.total===2||row.f))
+    const out={version:row.version,backup:!!row.backup,local:true,total:row.total,done:row.c+row.h+row.f,state:ready?"ready":row.error?"failed":row.task?"painting":"queued"}
     if(images&&ready&&row.backup){
       const pair=db.prepare("SELECT cat,human FROM sets WHERE whale=? AND version=?").get(id,row.version)
       if(!pair)return null
@@ -52,7 +53,7 @@ export function atlasQueue(root,owner,digest,clock=Date.now){
   }
   function enqueue(user,id,forms,retry=false){
     if(!owner||user!==owner)return null
-    const data=JSON.stringify({cat:forms.cat,human:forms.human,catPose:forms.catPose,humanPose:forms.humanPose})
+    const data=JSON.stringify({cat:forms.cat,human:forms.human,catPose:forms.catPose,humanPose:forms.humanPose,gender:forms.gender})
     const version=hash(JSON.stringify([id,data]))
     tx(()=>{
       const prior=db.prepare("SELECT version,lease FROM sets WHERE whale=?").get(id)
@@ -60,7 +61,7 @@ export function atlasQueue(root,owner,digest,clock=Date.now){
         if(retry)db.prepare("UPDATE sets SET error=NULL WHERE whale=? AND error IS NOT NULL").run(id)
         return
       }
-      db.prepare("INSERT OR REPLACE INTO sets(whale,version,forms,created) VALUES(?,?,?,?)").run(id,version,data,clock())
+      db.prepare("INSERT OR REPLACE INTO sets(whale,version,forms,created,total) VALUES(?,?,?,?,3)").run(id,version,data,clock())
     })
     return status(user,id)
   }
@@ -77,12 +78,12 @@ export function atlasQueue(root,owner,digest,clock=Date.now){
   function work(req){
     if(req?.op==="claim"){
       const now=clock()
-      if(req.protocol!==2)return {upgrade:true}
+      if(req.protocol!==3)return {upgrade:true}
       if(!db.prepare("SELECT 1 FROM sets WHERE "+missing+" LIMIT 1").get(now))return {}
       return tx(()=>{
         const row=db.prepare("SELECT whale,version,forms,"+complete+" FROM sets WHERE "+missing+" ORDER BY created LIMIT 1").get(now)
         if(!row)return {}
-        const kind=row.c?"human":"cat",lease=randomUUID()
+        const kind=!row.c?"cat":!row.h?"human":"fish",lease=randomUUID()
         db.prepare("UPDATE sets SET lease=?,task=?,untilAt=? WHERE whale=?").run(lease,kind,now+ttl,row.whale)
         return {lease,kind,version:row.version,forms:JSON.parse(row.forms)}
       })
@@ -95,7 +96,7 @@ export function atlasQueue(root,owner,digest,clock=Date.now){
       if(req.op==="saved"){
         if(typeof req.sha!=="string"||!/^[a-f0-9]{64}$/.test(req.sha))throw Error("invalid receipt")
         db.prepare("UPDATE sets SET "+row.task+"Hash=? WHERE lease=?").run(req.sha,lease)
-        db.prepare("UPDATE sets SET forms='{}' WHERE lease=? AND catHash IS NOT NULL AND humanHash IS NOT NULL").run(lease)
+        db.prepare("UPDATE sets SET forms='{}' WHERE lease=? AND catHash IS NOT NULL AND humanHash IS NOT NULL AND (total=2 OR fishHash IS NOT NULL)").run(lease)
       }else if(req.op!=="fail")throw Error("invalid operation")
       db.prepare("UPDATE sets SET error=?,task=NULL,lease=NULL,untilAt=NULL WHERE lease=?").run(req.op==="fail"?"drawing":null,lease)
       return {ok:true}

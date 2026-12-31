@@ -233,6 +233,12 @@ Windows 上登录主伙伴账号，首次使用 `鲸语桌宠.exe --bay-team=主
 
 Windows 安装程序为 desktop/windows/install-atlas-worker.ps1，依赖 Node 24、已登录的 Codex 和桌宠项目的 npm 依赖。安装后画室随该 Windows 用户登录而启动。移除启动目录的 Jingyu Atlas Worker.lnk 并停止对应的 atlas-worker.mjs 进程即可停用。机器休眠或离线期间任务保存在服务器，恢复后继续。画室的本地 cache 可跨回执重试复用，worker.log 不记录鱼设或登录信息。
 
-每套由两个 16 格任务组成。只下发视觉描述和动作细节，使用 15 分钟租约。画室协议 v2 先把 PNG 和校验文件写入当前 Windows 用户的 %LOCALAPPDATA%\JingyuAtlas\library\<版本>，再回传版本、租约和 SHA-256 校验值。接口不再接受分块上传。两套完成后队列表清除临时视觉描述，服务器保留任务索引与完成回执。鱼设改变后旧租约失效。放生时清除相应服务器记录，本机文件由用户自行管理。旧版已经完整保存的图集仍可作备份。
+每套由小猫、人形和小鱼三个 16 格任务组成。只下发性别、视觉描述和动作细节，使用 15 分钟租约。画室协议 v3 先把 PNG 和校验文件写入当前 Windows 用户的 %LOCALAPPDATA%\JingyuAtlas\library\<版本>，再回传版本、租约和 SHA-256 校验值。接口不再接受分块上传。三套完成后队列表清除临时视觉描述，服务器保留任务索引与完成回执。鱼设改变后旧租约失效。放生时清除相应服务器记录，本机文件由用户自行管理。旧版已经完整保存的图集仍可作备份。
 
 升级时先停旧画室，部署站点并运行 desktop/windows/install-atlas-worker.ps1 更新已配对的本机画室。新旧协议不混用。跨设备迁移仅复制 library 文件夹，不复制 worker.key 或登录数据。运行 node --test standalone/test-atlas.mjs 检查并发、版本、权限、本地校验和断点重试。
+
+### 三形态测试画室
+
+会员服务可通过独立的 systemd EnvironmentFile 设置 JINGYU_ZHIENT_API_KEY（只允许 root 读取）。默认只有已经配对独立画室的账号可以使用该测试渠道。若为全部登录用户准备了专用额度，可另设 JINGYU_PORTRAITS_MEMBERS=1。访客和外部 MCP 不可提交，每个账号同时仅绘制一套。不要将密钥放进网页、安装包、Git 或请求参数。
+
+网页和桌宠通过同源 POST /api/portraits 提交所属伙伴、生成时选定的性别、外貌提示词和可选的压缩参考图。服务仅在内存中转交，保持 256 KiB 的请求上限，长任务通过响应心跳保持连接。该接口不写入本地画室队列。网页保存至当前浏览器的 IndexedDB，导出的 .jingyu 可在 Windows 和 Mac 端导入。用户重新绘制前会看到发送内容说明。切换、导入和回看不会请求生图服务。

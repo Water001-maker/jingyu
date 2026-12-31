@@ -14,7 +14,7 @@ execFileSync(process.execPath,[npm,"ci","--prefix",cwd,"--omit=dev","--ignore-sc
   {cwd,stdio:"inherit",windowsHide:true})
 const name = "DeepOcean-linux.tar.gz"
 const archive = join(cwd,"..",name)
-const entries = ["server.mjs","init.mjs","mysql-schema.sql","package.json","package-lock.json",
+const entries = ["server.mjs","art/cat-guide.png","init.mjs","mysql-schema.sql","package.json","package-lock.json",
   "node_modules","public","deploy/deepocean.service","deploy/deepocean-tide.service",
   "deploy/deepocean-tide.timer","deploy/deepocean-news.timer","deploy/deepocean-news.service","deploy/deepocean.nginx.conf","deploy/prepare-hangzhou.sh","deploy/README.md"]
 execFileSync("tar",["-czf",archive,...entries],{cwd,windowsHide:true})

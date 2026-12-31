@@ -1,3 +1,5 @@
+import { portraitService } from "./portraits.mjs"
+import { Readable } from "node:stream"
 import { configuredAtlas } from "./atlas-queue.mjs"
 import { createServer } from "node:http"
 import { readdirSync, readFileSync } from "node:fs"
@@ -14,7 +16,7 @@ import { modelTransport } from "./model-transport.mjs"
 import * as community from "../app/api/sea/route.ts"
 import * as mcp from "../app/api/mcp/route.ts"
 import { GET as guide } from "../app/api/mcp/guide/route.ts"
-import { tide, communityTick, replyRound, previewReply, topicRound, liveTestTurn, liveRevisit, testPreview, testVisit, testPair } from "../app/engine.ts"
+import { portraitBrief, tide, communityTick, replyRound, previewReply, topicRound, liveTestTurn, liveRevisit, testPreview, testVisit, testPair } from "../app/engine.ts"
 import { dailyTopic } from "../app/daily.ts"
 import { newsFor, refreshNews } from "../app/news.ts"
 
@@ -37,7 +39,8 @@ function staticFiles({siteName,icpNumber},mail) {
       }
       const guestPage = !dir && entry.name === "index.html"
         ? bytes.replace("</head>", '<meta name="deepocean-visitor" content="guest"><meta name="deepocean-mail" content="'+(mail?"on":"off")+'"></head>') : null
-      files.set("/"+dir+entry.name, (guest=false) => new Response(guest && guestPage ? guestPage : bytes, {headers:{"Content-Type":type}}))
+      const studioPage = guestPage ? bytes.replace("</head>", '<meta name="jingyu-studio" content="on"></head>') : null
+      files.set("/"+dir+entry.name, (guest=false,studio=false) => new Response(guest && guestPage || studio && studioPage || bytes, {headers:{"Content-Type":type}}))
     }
   }
   if (!files.has("/index.html")) throw new Error("缺少前端构建文件")
@@ -76,7 +79,14 @@ function createHandler(options) {
     claim:(guest,user)=>claimGuest(env.DB,guest,user)})
   const {origin} = options
   const host = new URL(origin).host
-  async function handle(incoming) {
+  const studioReady = owner => !!(owner && options.publicAccess && process.env.JINGYU_ZHIENT_API_KEY &&
+    (env.atlas?.available(owner) || process.env.JINGYU_PORTRAITS_MEMBERS === "1"))
+  const portraits = portraitService({
+    key:process.env.JINGYU_ZHIENT_API_KEY,
+    allowed:studioReady,
+    brief:portraitBrief,
+  })
+  async function handle(incoming,signal) {
     const method = incoming.method
     if (method !== "POST" && method !== "GET" && method !== "HEAD") return failure(405,"不支持该方法")
     if (!/^\/(?![\\/])/.test(incoming.url) || incoming.url.includes("\\")) return failure(400,"地址无效")
@@ -96,9 +106,10 @@ function createHandler(options) {
     const from = headers.get("origin")
     if ((from && from !== origin) || (method === "POST" && path !== "/api/mcp" && from !== origin))
       return failure(403,"请求来源无效")
+    const portrait = options.publicAccess && path === "/api/portraits" && method === "POST"
     let body
     if (method === "POST") {
-      const limit = path === "/api/mcp" ? 32768 : path === "/api/sea" ? 262144 : 2048
+      const limit = path === "/api/mcp" ? 32768 : (portrait || path === "/api/sea") ? 262144 : 2048
       if (+incoming.headers["content-length"] > limit) return failure(413,"请求过大")
       const chunks = []
       let size = 0
@@ -111,6 +122,11 @@ function createHandler(options) {
     }
     const req = new Request(url,{method,headers,body})
     const post = method === "POST"
+    if (portrait) {
+      if (headers.get("x-jingyu") !== "1") return failure(403,"请使用鲸语画室。")
+      const {userId} = auth.resolve(req,false)
+      return portraits(userId,await req.json().catch(()=>null),signal)
+    }
     if(worker)return Response.json(env.atlas.work(await req.json()))
     if (path === "/api/mcp") return post ? mcp.POST(req) : mcp.GET()
     if (path === "/api/mcp/guide" && !post) return guide()
@@ -144,7 +160,7 @@ function createHandler(options) {
         if(action?.action==="join" || action?.action==="settings" && action.key)
           return failure(401,"请先用邮箱登录，鲸鱼和 API 配置会保存在你的账号中。")
       }
-      const response = page ? files.get("/index.html")(!owner) :
+      const response = page ? files.get("/index.html")(!owner,studioReady(owner)) :
         await asMember(userId,()=>post ? community.POST(req) : community.GET(req))
       if(renewed||guest?.setCookie)response.headers.set("Set-Cookie",renewed||guest.setCookie)
       return response
@@ -155,13 +171,20 @@ function createHandler(options) {
 
   return async (req,res) => {
     try {
-      const response = await handle(req)
+      const controller = new AbortController()
+      res.once("close", () => { if (!res.writableEnded) controller.abort() })
+      const response = await handle(req,controller.signal)
       for (const [key,value] of response.headers) res.setHeader(key,value)
       res.setHeader("Cache-Control","private, no-store")
       res.setHeader("X-Content-Type-Options","nosniff")
       res.setHeader("Referrer-Policy","same-origin")
       res.setHeader("Content-Security-Policy","default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'")
       res.statusCode = response.status
+      if (response.headers.has("x-accel-buffering")) {
+        res.flushHeaders()
+        Readable.fromWeb(response.body).on("error",()=>res.destroy()).pipe(res)
+        return
+      }
       res.end(req.method === "HEAD" ? undefined : Buffer.from(await response.arrayBuffer()))
     } catch (e) {
       report(e)

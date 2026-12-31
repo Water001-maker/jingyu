@@ -39,5 +39,6 @@ await writeFile(join(target,"package.json"),JSON.stringify(manifest,null,2)+"\n"
 for (const name of ["package-lock.json","mysql-schema.sql","init.mjs"]) {
   await copyFile(join(base,name),join(target,name))
 }
+await cp(join(base,"../desktop/windows/art/cat-guide.png"),join(target,"art/cat-guide.png"))
 await cp(join(base,"deploy"),join(target,"deploy"),{recursive:true})
 console.info("DeepOcean →",target)
