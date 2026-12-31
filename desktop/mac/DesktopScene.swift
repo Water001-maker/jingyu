@@ -1,5 +1,6 @@
 import AppKit
-import ScreenCaptureKit
+// macOS 15 SDK lacks concurrency annotations for SCShareableContent.
+@preconcurrency import ScreenCaptureKit
 import Vision
 
 // Quantized hints are the only desktop data the chat protocol can carry.

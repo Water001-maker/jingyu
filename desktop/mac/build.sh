@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode="${1:-}"
+deckOnly=0
+if [[ "$mode" == "--test-deck" ]]; then mode=--test; deckOnly=1; fi
 case "$mode" in
   --dmg)
     if command -v dmgbuild >/dev/null; then
@@ -13,7 +15,7 @@ case "$mode" in
       exit 1
     fi ;;
   --test|"") ;;
-  *) echo "Usage: bash desktop/mac/build.sh [--test|--dmg]" >&2; exit 2 ;;
+  *) echo "Usage: bash desktop/mac/build.sh [--test|--test-deck|--dmg]" >&2; exit 2 ;;
 esac
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
@@ -54,7 +56,7 @@ if [[ "$mode" == "--test" ]]; then identity=-; fi
 codesign -s "$identity" --force "$app"
 codesign --verify --all-architectures --strict --deep "$app"
 if [[ "$mode" == "--test" ]]; then
-    node desktop/mac/test.mjs "$binary"
+    if [[ "$deckOnly" == 1 ]]; then "$binary" --test-deck; else node desktop/mac/test.mjs "$binary"; fi
 elif [[ "$mode" == "--dmg" ]]; then
     version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
     image="鲸语桌宠-$version-macOS-universal.dmg"

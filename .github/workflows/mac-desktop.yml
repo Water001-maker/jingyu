@@ -31,3 +31,14 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+      - name: Render the native form menu with a clean profile
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/icons" sharp@0.35.4
+          ln -s "$RUNNER_TEMP/icons/node_modules" node_modules
+          bash desktop/mac/build.sh --test-deck
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-menu
+          path: outputs/deck-*.png
+          if-no-files-found: error
+          retention-days: 7

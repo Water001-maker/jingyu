@@ -489,6 +489,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
 
 let application = NSApplication.shared
 let delegate = App()
+#if SMOKE
+  if CommandLine.arguments.contains("--test-deck") {
+    delegate.testDeck()
+    exit(0)
+  }
+#endif
 application.delegate = delegate
 application.setActivationPolicy(.accessory)
 application.run()

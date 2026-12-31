@@ -2,6 +2,53 @@
   import AppKit
   import SwiftUI
 
+  extension App {
+    // Exercise the actual macOS menu without a web session or screen capture permission.
+    func testDeck() {
+      testSavedForms()
+      precondition(PetForm.allCases == [.whale, .cat, .dog, .courier])
+      precondition(state.portrait(.whale) === state.image)
+      precondition(Bundle.main.image(forResource: "Courier") != nil)
+      prepareDeck()
+      for form in [PetForm.whale, .courier] {
+        state.form = form
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        let view = deck.contentView!
+        view.layoutSubtreeIfNeeded()
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let data = rep.representation(using: .png, properties: [:])!
+        precondition(data.count > 8000)
+        try! data.write(to: URL(fileURLWithPath: "outputs/deck-" + form.rawValue + ".png"))
+      }
+      print("PASS · Mac deck, original avatar, four forms and courier")
+    }
+
+    func testSavedForms() {
+      let suite = UUID().uuidString
+      let defaults = UserDefaults(suiteName: suite)!
+      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
+      defaults.set("sailor", forKey: "desktopForm")
+      defaults.set(false, forKey: "usePixelPet")
+      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
+      precondition(defaults.object(forKey: "usePixelPet") == nil)
+      precondition(PetStyle.load("second", defaults: defaults).form == .whale)
+      for (name, expected) in [("cat", PetForm.cat), ("dog", .dog), ("whale", .whale),
+                               ("courier", .courier), ("sailor", .courier), ("unknown", .whale)] {
+        for oldMode in [true, false] {
+          defaults.set(["form": name, "illustrated": oldMode] as [String: Any], forKey: "petStyle.second")
+          precondition(PetStyle.load("second", defaults: defaults).form == expected)
+          precondition(defaults.dictionary(forKey: "petStyle.second")?["illustrated"] == nil)
+          precondition(PetStyle.load("second", defaults: defaults).form == expected)
+        }
+      }
+      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
+      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
+      print("PASS · original whale avatar and per-resident legacy form migration")
+      defaults.removePersistentDomain(forName: suite)
+    }
+  }
+
   func testBeach() {
     for _ in 0..<50 {
       var run = CrabRun()
@@ -218,27 +265,7 @@
       panel.alphaValue = 0
       panel.ignoresMouseEvents = true
       panel.orderFrontRegardless()
-      let suite = UUID().uuidString
-      let defaults = UserDefaults(suiteName: suite)!
-      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
-      defaults.set("sailor", forKey: "desktopForm")
-      defaults.set(false, forKey: "usePixelPet")
-      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
-      precondition(defaults.object(forKey: "usePixelPet") == nil)
-      precondition(PetStyle.load("second", defaults: defaults).form == .whale)
-      for (name, expected) in [("cat", PetForm.cat), ("dog", .dog), ("whale", .whale),
-                               ("courier", .courier), ("sailor", .courier), ("unknown", .whale)] {
-        for oldMode in [true, false] {
-          defaults.set(["form": name, "illustrated": oldMode] as [String: Any], forKey: "petStyle.second")
-          precondition(PetStyle.load("second", defaults: defaults).form == expected)
-          precondition(defaults.dictionary(forKey: "petStyle.second")?["illustrated"] == nil)
-          precondition(PetStyle.load("second", defaults: defaults).form == expected)
-        }
-      }
-      precondition(PetStyle.load("first", defaults: defaults).form == .courier)
-      precondition(PetStyle.load(nil, defaults: defaults).form == .whale)
-      print("PASS · original whale avatar and per-resident legacy form migration")
-      defaults.removePersistentDomain(forName: suite)
+      testSavedForms()
       var resident = state.resident!
       for (mood, favorite) in [(Temperament.calm, Pastime.nap), (.curious, .star), (.lively, .hum)]
       {

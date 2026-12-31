@@ -1,7 +1,8 @@
 import AppKit
 import CoreML
 import OSLog
-import ScreenCaptureKit
+// macOS 15 SDK lacks concurrency annotations for SCShareableContent.
+@preconcurrency import ScreenCaptureKit
 import Vision
 
 // The capture worker returns only a topic. No recognized string reaches a bubble,
