@@ -88,6 +88,7 @@ const s = {
     return view
   },
   panel,
+  smoke: settings.smoke,
   mode: settings.mode,
   style: { ...preference(localStorage), design: identity(null) },
   pin: localStorage.pin === "1",
@@ -118,7 +119,7 @@ const s = {
   page: 0,
   until: 0,
   get asleep() {
-    return !this.tour && this.pet?.status === "在家睡觉" && !(this.previewAwake && this.school?.localVisit)
+    return !this.school?.playingTogether(this) && !this.clip?.manual && !this.tour && this.pet?.status === "在家睡觉" && !(this.previewAwake && this.school?.localVisit)
   },
   get reduced() {
     return (this.reader && !this.tour) || motion.matches
@@ -215,7 +216,6 @@ const s = {
     if (this.opened === "games" && stage.game) stage.game.paused = !!this.wasPaused
     this.gallery = null
     this.opened = ""
-    this.generation = null
     panel.hidden = true
     panel.replaceChildren()
     this.until = 0
@@ -232,9 +232,8 @@ const s = {
       this.wasPaused = stage.game.paused
       stage.game.paused = true
     }
-    if ((key === "deck" || key === "atelier") && this.pet && !this.hints) command("design", this.pet.id)
+    if (key === "deck" && this.pet && !this.hints) command("design", this.pet.id)
     if (key !== "gallery" && key !== "illustration") this.gallery = null
-    if (key !== "creation") this.generation = null
     this.opened = key
     this.until = 0
     panel.className = key
@@ -436,7 +435,7 @@ const stage = new Stage(s),
 const school = (s.school = new School(s, pointerPosition, { portrait, rig, identity }))
 const atelier = (s.atelier = new Atelier(s, () => {
   refreshIdentity()
-  if (["atelier", "deck", "closet", "studio", "looks"].includes(s.opened)) s.show(s.opened, false)
+  if (["deck", "closet", "studio", "looks"].includes(s.opened)) s.show(s.opened, false)
   else previews(panel, s.panelActor.style)
 }))
 function refreshIdentity() {
@@ -489,7 +488,7 @@ function snapshot({ pet, ack, team, teamError }) {
   }
   if (!changed) atelier.refreshSheets()
   school.sync()
-  atelier.roster()
+  if(settings.smoke) atelier.roster()
   refreshIdentity()
   s.connecting = false
   s.offline = false
@@ -564,7 +563,7 @@ function startCourier() {
   return true
 }
 function checkReturn() {
-  if (!s.pet?.returned || s.presented === s.pet.returned.at || s.opened || !s.free || s.offline) return
+  if (s.clip?.manual || school.members.some(m=>m.clip?.manual) || !s.pet?.returned || s.presented === s.pet.returned.at || s.opened || !s.free || s.offline) return
   s.presented = s.pet.returned.at
   s.status(35000)
 }
@@ -690,46 +689,10 @@ async function action(id) {
   if (id === "gallery") return openGallery()
   if (id === "viewCG") return openGallery(atelier.state.days[atelier.state.index])
   if (id.startsWith("gallery.")) return browseGallery(id.slice(8))
-  if (["studio.set", "studio.cat", "studio.fish", "art.draw"].includes(id)) {
-    const a = atelier.state
-    if (a.busy || a.loading) return
-    const kind = id.split(".")[1]
-    s.generation = { actor:a, kind, back:s.opened || "studio", gender:"未指定",
-      first:kind === "draw" ? "human" : kind === "set" ? "cat" : kind, appearance:"" }
-    return s.show("creation")
-  }
-  if (id.startsWith("generate.")) {
-    const draft = s.generation
-    if (s.opened !== "creation" || !draft || draft.actor !== atelier.state) return
-    const [,op,value] = id.split(".")
-    if (op === "start") {
-      s.show(draft.back)
-      return atelier.paint(draft.kind, draft)
-    }
-    if (op === "gender" && ["女","男","中性","未指定"].includes(value)) draft.gender = value
-    if (op === "first" && ["fish","cat","human"].includes(value)) draft.first = value
-    if (op === "reference") {
-      const picked = await window.desktop.ask("chooseReference", {id:draft.actor.id})
-      if (!picked || draft !== s.generation) return
-      draft.error = picked.error
-      if (!picked.error) draft.reference = picked
-    }
-    if (op === "clear") {
-      draft.reference = draft.error = null
-      await window.desktop.ask("clearReference")
-    }
-    if (s.generation === draft) s.show("creation",false)
-    return
-  }
-  if (id === "studio" || id === "looks") return s.show(id)
-  if (id.startsWith("studio.")) return atelier.studio(id.slice(7))
-  if (id === "atelier" || id === "closet") return s.show(id)
-  if (id.startsWith("look.")) {
-    const input = panel.querySelector("textarea[data-outfit]")
-    if (input) input.value = atelier.state.outfit = id.slice(5)
-    return
-  }
-  if (id.startsWith("art.")) return atelier.paint(id.slice(4))
+  if (id === "studio" || id === "looks" || id === "closet") return s.show(id)
+  if (/^studio\.(?:importSet|next|prev|restoreCat|wear(?:Cat|Fish)\.[\w-]+)$/.test(id)) return atelier.studio(id.slice(7))
+  if (/^art\.(?:original|mist|drum|own|import|wear\.[\w-]+)$/.test(id)) return atelier.paint(id.slice(4))
+  if (id.startsWith("art.") || id.startsWith("studio.") || id.startsWith("generate.") || id==="atelier") return
   if (id.startsWith("form.")) return s.changeForm(id.slice(5))
   if (Object.hasOwn(games, id) || id === "random") {
     chat.interrupt()
@@ -747,13 +710,7 @@ async function action(id) {
     return
   }
   if (s.playing) stage.end(true)
-  if (Object.hasOwn(actsFor(s.style.form), id)) {
-    s.close()
-    if (s.asleep || s.reduced) return s.notice("伙伴睡着或系统减少动态效果时暂停动作。")
-    s.stop()
-    s.animate(id)
-    return
-  }
+  if (Object.hasOwn(actsFor(s.style.form), id)) return school.perform(s,id)
   if (id === "send") {
     await s.currentChat.send()
     return
@@ -1148,7 +1105,7 @@ let lastFrame = 0,
   oldY = s.y
 function frame(ms) {
   requestAnimationFrame(frame)
-  const interval = s.recent || school.members.some(m => m.recent) || school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
+  const interval = s.clip?.manual || school.members.some(m=>m.clip?.manual) || s.recent || school.members.some(m => m.recent) || school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
   if (s.hidden || ms - lastFrame < interval) return
   const dt = Math.min(0.1, (ms - lastFrame) / 1000)
   lastFrame = ms
@@ -1400,10 +1357,6 @@ document.onclick = (e) => {
   if (id) action(id)
 }
 document.oninput = (e) => {
-  if (e.target.hasAttribute("data-appearance") && s.generation) { s.generation.appearance = e.target.value; return }
-  if (e.target.hasAttribute("data-personality")) { atelier.state.personality = e.target.value; return }
-  if (e.target.tagName === "TEXTAREA")
-    atelier.state[e.target.hasAttribute("data-outfit") ? "outfit" : "draft"] = e.target.value
   if (e.target.tagName === "INPUT") s.currentChat.draft = e.target.value
 }
 document.onkeydown = (e) => {
@@ -1522,7 +1475,7 @@ on((type, value) => {
     case "blur":
       if (stage.direct) stage.control("pause")
       school.end()
-      if (!s.busy && !s.native && !["looks","creation"].includes(s.opened)) {
+      if (!s.busy && !s.native && s.opened !== "looks") {
         s.close()
         chat.interrupt()
       }

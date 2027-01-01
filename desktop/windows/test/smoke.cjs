@@ -139,7 +139,7 @@ exports.fixture = async () => {
           pairs: ["not for the renderer"],
         })
       }
-      if (query.action === "desktopStatus") return send({ model: "mock", hasKey: true, revision })
+      if (query.action === "desktopStatus") return send(query.whale==="friend"?{model:"second",hasKey:true,revision:"second-key"}:{ model: "mock", hasKey: true, revision })
       if(query.action==="desktopTeam"){
         assert.equal(query.whale,id)
         const peers=query.members.map((peer,i)=>({
@@ -150,13 +150,18 @@ exports.fixture = async () => {
       }
       if (query.action === "desktopSchool") {
         assert.equal(query.whale, id)
-        assert.equal(query.actorRevision,process.env.PET_CHECK_FORMS && query.actor!==id ? "peer-"+query.actor : revision)
+        assert.equal(query.actorRevision,process.env.PET_CHECK_FORMS && query.actor!==id ? "peer-"+query.actor : query.actor==="friend"?"second-key":revision)
         assert(query.team.includes(query.actor))
         assert(query.dialogue.every((line, i) => line.text.endsWith("turn" + i)))
         assert(!body.includes("not for the renderer"))
         return send({
           text: [query.actor, query.topic, query.scene, "turn" + query.dialogue.length].join(" "),
         })
+      }
+      if (query.action === "desktopTalk" && query.whale==="friend"){
+        assert.equal(query.revision,"second-key")
+        assert.deepEqual(query.history,[])
+        return send({text:"星砂的独立回复"})
       }
       if (query.action === "desktopTalk") {
         assert.equal(query.whale, id)
@@ -322,21 +327,21 @@ exports.run = async (pet, bay, activity) => {
       await act("studio")
       await act("looks")
       assert.equal(await read("s.opened"), "looks")
+      assert(await read("!s.panel.querySelector('textarea,[data-id=\"studio.set\"]') && !/性别|生成|绘制/.test(s.panel.innerText)"))
       await act("studio.set")
-      assert.equal(await read("s.opened"), "creation")
-      await act("generate.gender.女")
-      await act("generate.first.cat")
-      await read("(()=>{const e=s.panel.querySelector('[data-appearance]');e.value='海蓝领巾';e.dispatchEvent(new Event('input',{bubbles:true}))})()")
+      assert.equal(await read("s.opened"),"looks")
       const {dialog} = require("electron")
       const pickFile = async (file, op) => {
         const original = dialog.showOpenDialog
         dialog.showOpenDialog = async () => ({canceled:false,filePaths:[file]})
         try { await act(op) } finally { dialog.showOpenDialog = original }
       }
-      await pickFile(path.resolve(__dirname, "../art/cat-guide.png"), "generate.reference")
-      assert(await read("!!s.generation.reference?.preview"))
-      await panelShot("three-settings")
-      await act("generate.start")
+      // Exercise legacy artwork fixtures directly. The pet has no generation controls.
+      const originalDialog=dialog.showOpenDialog
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path.resolve(__dirname,"../art/cat-guide.png")]})
+      try {
+        await read("(async()=>{const reference=await window.desktop.ask('chooseReference',{id:s.pet.id});await s.atelier.paint('set',{gender:'女',first:'cat',appearance:'海蓝领巾',reference})})()")
+      } finally {dialog.showOpenDialog=originalDialog}
       await act("studio")
       assert.equal(setCalls, 3, await read("s.atelier.state.note"))
       assert.equal(await read("s.atelier.state.cats.length"), 3, await read("s.atelier.state.note"))
@@ -354,11 +359,7 @@ exports.run = async (pet, bay, activity) => {
       await act("studio.wearFish." + activeFish)
       assert(await read("!!s.style.fishAtlas"))
       await panelShot("three-studio")
-      await act("studio.set")
-      assert.equal(await read("s.generation.gender"),"未指定")
-      assert(!await read("s.generation.reference || s.generation.appearance"))
-      await act("generate.gender.女")
-      await act("generate.start")
+      await read("s.atelier.paint('set',{gender:'女',first:'cat'})")
       assert.equal(setCalls, 6)
       assert.equal(await read("s.atelier.state.catId"), third)
       assert.equal(await read("s.atelier.state.items.length"), 3)
@@ -419,6 +420,12 @@ exports.run = async (pet, bay, activity) => {
     await act("school")
     await act("school.add.1")
     await until(() => read("s.school.members.length===2"))
+    await act("school.mate.1")
+    await act("school.direct")
+    assert(await read("s.opened==='chat' && s.currentChat.model.model==='second'"))
+    await read("s.currentChat.draft='在吗',s.currentChat.send()")
+    assert(await read("s.currentChat.log.at(-1).text==='星砂的独立回复' && chat.log.length===0"))
+    await read("s.close()")
     assert(await read("!s.school.automatic"))
     await act("school.auto")
     await read("s.close(),s.reader=false,s.school.next=0,s.school.frame(Date.now())")
@@ -649,8 +656,13 @@ exports.run = async (pet, bay, activity) => {
     await panelShot("pixel")
     await act("form.sailor")
     await panelShot("courier-deck")
-    await act("atelier")
-    await panelShot("atelier")
+    for(const tab of ["deck","closet","studio","looks"]){
+      await act(tab)
+      assert(await read("!s.panel.querySelector('textarea,[data-appearance],[data-personality]') && !/性别|生成|绘制|鱼设|Codex/.test(s.panel.innerText)"),tab)
+    }
+    for(const op of ["art.enable","art.draw","studio.toggle","studio.set","generate.start"])await act(op)
+    assert.equal(draws+studioJobs.length,0)
+    await act("closet")
     assert.equal(profiles, 1)
     async function checkStride() {
       assert(
@@ -671,7 +683,7 @@ exports.run = async (pet, bay, activity) => {
         "registered art should animate within a single stride slot",
       )
     }
-    await act("art.enable")
+    await read("s.atelier.paint('enable')")
     await checkStride()
     assert(await read("!!s.style.design.atlas"), await read("s.atelier.state.note"))
     let saved = await read("s.atelier.state.saved")
@@ -712,8 +724,7 @@ exports.run = async (pet, bay, activity) => {
     saved = await read("s.atelier.state.saved")
     assert(await read("s.style.design.nature==='lively'"))
     rejectArt = true
-    await act("art.draw")
-    await act("generate.start")
+    await read("s.atelier.paint('draw')")
     rejectArt = false
     assert(await read("s.atelier.state.note.includes('透明') && !!s.style.design.atlas"))
     assert.equal(await read("s.atelier.state.saved"), saved)
@@ -734,9 +745,9 @@ exports.run = async (pet, bay, activity) => {
     assert.equal(await read("s.atelier.state.active"), older)
     assert.equal(draws, 3)
     await act("art.wear." + ownId)
-    await act("look.海盐水手服")
+    await read("s.atelier.state.outfit='海盐水手服'")
     await panelShot("closet")
-    await act("art.dress")
+    await read("s.atelier.paint('dress')")
     await checkStride()
     assert.equal(draws, 4)
     assert(
@@ -753,10 +764,10 @@ exports.run = async (pet, bay, activity) => {
       await read("window.desktop.ask('paint',{owner:s.pet.id,id:'other',kind:'cat'}).then(r=>!!r.error)"),
     )
     await panelShot("studio")
-    await act("studio.toggle")
+    await read("s.atelier.studio('toggle')")
     await until(() => read("!!s.atelier.state.picture&&!s.atelier.state.busy"))
     assert(await read("!!s.style.catAtlas && s.atelier.state.days.length===1"))
-    await act("studio.daily")
+    await read("s.atelier.studio('daily')")
     assert.equal(await read("s.atelier.state.days.length"), 1)
     await until(async () => studioJobs.length >= 7 && (await read("!s.atelier.state.busy")))
     assert.deepEqual(studioJobs, [
@@ -768,7 +779,7 @@ exports.run = async (pet, bay, activity) => {
       ["星砂", "fish"],
       ["星砂", "daily"],
     ])
-    await act("studio.toggle")
+    await read("s.atelier.studio('toggle')")
     await read("s.atelier.select(s.pet.id)")
     await until(() => read("!s.atelier.state.loading && !!s.style.catAtlas && !!s.atelier.state.latest"))
     // Add earlier days only in the isolated smoke profile. No image prompts on review.
@@ -990,10 +1001,10 @@ exports.run = async (pet, bay, activity) => {
     await bay.sync()
     await until(() => read("!s.pet&&!chat.model.hasKey && !s.atelier.state.loading"))
     await act("form.sailor")
-    await act("atelier")
+    await act("studio")
     await panelShot("guest-art")
-    assert(await read('s.panel.querySelector("[data-id=bay]")?.textContent.includes("邮箱登录")'))
-    assert(await read("!!s.panel.querySelector('textarea') && !s.atelier.state.own"))
+    assert(await read('s.panel.querySelector("[data-id=bay]")?.textContent.includes("登录")'))
+    assert(await read("!s.panel.querySelector('textarea') && !s.atelier.state.own"))
     await act("close")
     console.log(
       "PASS per-fish drawing, profile update, invalid sheet rollback, independent saved sets and guest mode",

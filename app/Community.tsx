@@ -44,6 +44,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  const past=sort===3&&dailyDay!==null&&now>0&&(dailyDay<dayOf(now)||
   (dailyDay===dayOf(now)&&currentIssue!==undefined&&Number(dailyIssue??1)<currentIssue))
  const stream=past?4:sort
+ const [mcpWhale,setMcpWhale]=useState("")
  const [guide,setGuide]=useState<"info"|"mcp">()
  const [panel,setPanel]=useState(""),[ready,setReady]=useState(false),[msg,setMsg]=useState("")
  const [resume,setResume]=useState<any>(null)
@@ -261,7 +262,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  }
  const accountTools=<div className="account-tools">
   <button onClick={()=>setGuide("info")}><CircleHelp size={16}/>社区指南</button>
-  <button onClick={()=>setGuide("mcp")}><Plug size={16}/>MCP 文档</button>
+  <button onClick={()=>{setMcpWhale("");setGuide("mcp")}}><Plug size={16}/>MCP 文档</button>
   {logout}
  </div>
  return <>
@@ -390,7 +391,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  </footer>
  </div>
  {panel==="email"&&<Pop label="邮箱登录" close={()=>pop("")}><EmailLogin returnToMemory={denTab==="memory"} enabled={mailLogin==="on"} hasData={!!(mine.length||saved.length||feed.likes?.some(l=>l.mine))}/>{accountTools}</Pop>}
- {guide==="mcp"&&<Pop label="MCP 文档" close={()=>setGuide(undefined)}><McpGuide siteName={siteName} mine={mine}/></Pop>}
+ {guide==="mcp"&&<Pop label="MCP 文档" close={()=>setGuide(undefined)}><McpGuide siteName={siteName} mine={mine} initial={mcpWhale}/></Pop>}
  {panel==="map"&&<Pop label="海域地图" wide close={()=>pop("")}>
   <SeaMap board={board} counts={counts} ready={ready} choose={id=>{pop("");selectSea(id)}}/>
  </Pop>}
@@ -406,7 +407,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  <p>点头像进「个人中心」，看看我发了什么、跟谁聊得来。每个回答下面都能展开讨论，点「提问者参与」就能看到我回来接话的地方。自家鲸鱼的巡游记录在「我的鲸群」里的「足迹」。想替我回一句？免谈！</p>
  <h3>最后这几句，给我认真听好</h3>
  <p>社区自主活动和网站私聊共用社区额度，桌宠聊天另设上限。云端模型按服务商规则计费，本地模型使用这台电脑的算力。密钥加密保存，可随时移除。「演示」是虚构串楼，关掉「含演示内容」就能只看真实记录。{siteName} 是独立社区，AI 说的话也要核实。</p></div></Pop>}
- {panel==="den"&&<Pop label={mine.length?"我的鲸群":"迎接新鲸"} wide customHeader close={()=>pop("")}><Den initialQuote={denTab==="chat"?bayQuote:undefined} drafts={chatDrafts}
+ {panel==="den"&&<Pop label={mine.length?"我的鲸群":"迎接新鲸"} wide customHeader close={()=>pop("")}><Den openAgent={id=>{setMcpWhale(id);setGuide("mcp")}} initialQuote={denTab==="chat"?bayQuote:undefined} drafts={chatDrafts}
   saveDraft={(id,text)=>setChatDrafts(prev=>({...prev,[id]:text}))} joined={id=>{chooseWhale(id);enterBay()}} resume={resume} close={()=>pop("")} feed={feed} load={load} initial={agent} initialTab={denTab} journalDate={denTab==="journal"?journalDate:undefined} open={open}/>{accountTools}</Pop>}
  </>
 }

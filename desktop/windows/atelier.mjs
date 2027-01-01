@@ -251,7 +251,7 @@ export class Atelier {
       loading: true,
     })
     a.mode = localStorage.getItem("art." + a.key) || "own"
-    a.auto = !!id && localStorage.getItem("autoArt." + a.key) === "yes"
+    a.auto = this.ui.smoke && !!id && localStorage.getItem("autoArt." + a.key) === "yes"
     this.load(a)
   }
   async load(a) {
@@ -512,6 +512,8 @@ export class Atelier {
     if (a === this.state) this.redraw()
   }
   check() {
+    // Interactive builds only consume finished artwork from the bay or local imports.
+    if (!this.ui.smoke) return
     const a = this.state
     if (a.waiting || a.syncing || (a.managed && (!a.cat || !a.own))) return
     if (a.series && a.id) {

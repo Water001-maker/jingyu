@@ -93,6 +93,32 @@ exports.check = async (pet, read, until, shot) => {
         const drift = delta(await frame(i))
         assert(drift < 0.025, "silhouette change "+drift+" "+ "actor "+i+" did not resume its sleeping pose")
       }
+      for(const i of [0,1,2]){
+        await click(i ? "[data-test-member='"+(i-1)+"']" : "#buddy")
+        await until(()=>read("s.opened==='bubble' && s.panelActor==="+team+"["+i+"]"))
+        await click(i?'[data-id="school.details"]':'[data-id="deck"]')
+        await until(()=>read("s.opened==="+JSON.stringify(i?"mate":"deck")))
+        if(!i){
+          await click('[data-id="acts"]')
+          await until(()=>read("s.opened==='acts'"))
+        }
+        await click(i===0?'[data-id="yarn"]':i===1?'[data-id="school.play"]':'[data-id="school.act.wand"]')
+        await until(()=>read("!s.opened && !!"+team+"["+i+"].clip?.manual"))
+        await wait(680)
+        assert(await read(team+"["+i+"].clip?.act==="+JSON.stringify(i===2?"wand":"yarn")))
+        assert.deepEqual(await read(team+".map(p=>!!p.clip?.manual)"),[0,1,2].map(k=>k===i),await read("JSON.stringify([s.opened,s.message?.kind,s.reduced,s.clip,s.asleep])"))
+        assert(await read(team+".every(p=>p.pet.status==='在家睡觉')"))
+        await shot("sleep-play-"+i)
+        await until(()=>read("!"+team+"["+i+"].clip"))
+      }
+      await read("action('school')")
+      await until(()=>read("!!s.panel.querySelector('[data-id=\"school.gather\"]')"))
+      await click('[data-id="school.gather"]')
+      await until(()=>read("s.school.pair?.invited && !s.school.toy.hidden"))
+      assert(await read(team+".every(p=>s.school.playingTogether(p)&&p.pet.status==='在家睡觉')"))
+      await shot("invited-asleep")
+      await read("s.school.end()")
+      console.log("PASS 3 individual manual actions from a sleeping state via real buttons")
       await read(team+".forEach((p,i)=>p.pet.status="+JSON.stringify(statuses)+"[i])")
       console.log("PASS 3 independent wake, touch, settle and sleep cycles")
     }

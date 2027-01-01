@@ -95,6 +95,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       const r=await fetch('/api/sea',{method:'POST',redirect:'error',
         headers:{'content-type':'application/json','x-jingyu':'1'},
         body:${JSON.stringify(JSON.stringify(body))},signal:AbortSignal.timeout(42000)})
+      if(r.status>=500||r.status===429)throw Error('unavailable')
       return r.status===401||r.status===403?{expired:true}:await r.json()
     })()`)
     return response
@@ -169,7 +170,10 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         if (!same(channel.webContents.getURL())) throw Error()
         const json = await channel.webContents.executeJavaScript(`(async()=>{
         for(let i=0;i<50&&typeof window.jingyuCompanion!=='function';i++)await new Promise(r=>setTimeout(r,100))
-        return window.jingyuCompanion(...${JSON.stringify(ack ? [ack.id, ack.at] : [""])})
+        const args=${JSON.stringify(ack ? [ack.id, ack.at] : [teamIds?.[0]||""])}
+        const result=await window.jingyuCompanion(...args)
+        if(args.length===1&&args[0]&&!JSON.parse(result).pet)return window.jingyuCompanion("")
+        return result
       })()`)
         if (version !== serial) return
         const { pet = null } = JSON.parse(json)
@@ -179,13 +183,11 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         if(version!==serial||logout||stopping)return
         if(team?.expired)return reset()
         linked = teamIds && team?.peers?.length===2 && team.peers.every((p,i)=>p.id===teamIds[i+1] && p.revision && p.status) ? team : null
-        activeRevision = undefined
+        if(active?.id!==pet?.id)activeRevision = undefined
         active = pet
         send("snapshot", { pet, ack: !!ack, team:linked, teamError:team&&!linked ? team.error||"小队同步失败" : "" })
         if (!pet) return
-        const status = await api({ action: "desktopStatus", whale: pet.id }).catch(() => ({
-          error: "无法确认模型配置",
-        }))
+        const status = await api({ action: "desktopStatus", whale: pet.id })
         if (version !== serial) return
         if (status.expired) return reset()
         const { model, revision, hasKey, error } = status
@@ -204,8 +206,11 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     const version = serial
     if (logout || !active || whale !== active.id) return { error: "请重新选择伙伴。" }
     try {
-      if(actor && !linked?.peers.some(p=>p.id===actor&&p.revision===actorRevision))return {error:"请重新同步小队。"}
-      const data = await api({ action: "desktopTalk", whale, revision, question, scene, cues, history,actor,actorRevision })
+      if(actor && linked && !linked.peers.some(p=>p.id===actor&&p.revision===actorRevision))return {error:"请重新同步小队。"}
+      // Ordinary roster members authenticate as their own whale. Only a delegated
+      // crew uses the host as an authorization bridge.
+      const target=actor&&!linked ? {whale:actor,revision:actorRevision} : {whale,revision,actor,actorRevision}
+      const data = await api({ action:"desktopTalk",...target,question,scene,cues,history })
       if (version !== serial || active?.id !== whale) return {}
       if (data.expired) {
         reset()
@@ -391,6 +396,11 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         return { list: result.list.filter((w) => w.id !== owner), topics: result.topics }
       }
       if (result.missing) return result
+      const status=await api({action:"desktopStatus",whale:id})
+      if(version!==serial || active?.id!==owner || logout || stopping)return
+      if(status.expired){reset();return}
+      const {model,revision,hasKey,error}=status
+      result.connection={model,revision,hasKey,error}
       if (
         result.pet.id === id &&
         typeof result.pet.name === "string" &&

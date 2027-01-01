@@ -90,14 +90,14 @@ async function crop(file:File){
  return canvas.toDataURL("image/jpeg",.83)
 }
 type LogState={id:string,day:number,limit:number,top:number}
-type Props={initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
+type Props={openAgent?:(id:string)=>void,initialQuote?:BayQuote,drafts?:Record<string,string>,saveDraft?:(id:string,text:string)=>void,close:()=>void,feed:Feed,load:()=>Promise<Feed|null>,open:(id:string,log:LogState)=>void,resume:LogState|null,initial:string,journalDate?:string,initialTab?:"api"|"memory"|"chat"|"journal",joined?:(id:string)=>void}
 function quoteQuestion(quote?:BayQuote){
  return !quote?"":"friendId" in quote?"你和"+quote.peer+"是怎么认识的？当时聊了什么？":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
 }
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
 const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
-export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,joined,initialQuote,drafts,saveDraft}:Props){
+export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,journalDate,joined,initialQuote,drafts,saveDraft}:Props){
  const root=useRef<HTMLDivElement>(null)
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
@@ -587,6 +587,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  <button className="primary" disabled={busy||portraitDraft.reading||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
  </>}
  {data&&view===4&&<>
+ {openAgent&&!guest&&<button type="button" className="agent-link" disabled={busy} onClick={()=>openAgent(id)}>为{data.card.name}接入智能体 · Codex / Claude Code ›</button>}
  {modelForm}
  <LifeStatus state={data}/>
  <section className="allowance">

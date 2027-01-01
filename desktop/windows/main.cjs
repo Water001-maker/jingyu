@@ -327,6 +327,7 @@ async function paint(data) {
       if (result.canceled || job.signal.aborted) return { error: "已取消导入。" }
       return { src: painter.png(result.filePaths[0]), signature: "import" }
     }
+    if (!smoke) return { error: "请在海湾管理造型。" }
     const { signature, profile, gender } = id
       ? await bay.brief(id, owner)
       : { signature: "guest", profile: character({ name: "访客" }, data.persona, "balanced") }
@@ -391,7 +392,7 @@ async function paint(data) {
 ipcMain.handle("ask", async (e, name, data) => {
   if (!trusted(e)) return
   switch (name) {
-    case "chooseReference": return chooseReference(data?.id)
+    case "chooseReference": return smoke ? chooseReference(data?.id) : undefined
     case "clearReference": pickedReference = undefined; return
     case "paint":
       return paint(data)

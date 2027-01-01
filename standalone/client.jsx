@@ -22,7 +22,7 @@ const logout = !guest && <form action="/auth/logout" method="post">
 const filing = icpNumber && <span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">{icpNumber}</a></span>
 if (!path && location.search === "?companion=1") {
   window.jingyuCompanion = desktopSnapshot
-  document.getElementById("app").textContent = "鲸语桌宠 · 请从 Mac 应用打开"
+  document.getElementById("app").textContent = "鲸语桌宠 · 请从桌宠应用打开"
 } else createRoot(document.getElementById("app")).render(
   <Community siteName={document.title} threadId={threadId} newsId={newsId} ranking={path === "/hot"} logout={logout} filing={filing} />
 )

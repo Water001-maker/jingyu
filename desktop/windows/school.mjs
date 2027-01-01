@@ -189,6 +189,7 @@ export class School {
           this.drag = null
           this.ui.groupCapture(false)
         }
+        if (this.ui.chatTarget===m)this.ui.close()
         if (this.selected === m) {
           this.selected = null
           if (this.ui.opened === "mate" || this.ui.message?.kind === "forms") this.ui.close()
@@ -245,7 +246,7 @@ export class School {
       if(next.revision!==m.pet.revision){this.end();m.chat.reset()}
       m.pet=next
       m.el.title=next.name+" · "+next.status
-      if(!awake(next))m.route=m.slide=m.clip=null
+      if(!awake(next) && !m.clip?.manual && !this.playingTogether(m))m.route=m.slide=m.clip=null
     }
     this.forumRows=team.topics.map(row=>({
       ...row,name:this.pets.find(p=>p.id===row.author)?.name,
@@ -272,7 +273,15 @@ export class School {
     const id = key.slice(4)
     const data = await window.desktop.ask("school", { owner: this.owner, id }).catch(() => null)
     if (version !== this.revision || !this.keys.includes(key)) return
-    if (data?.pet?.id === id) this.attach(key, data.pet)
+    if (data?.pet?.id === id) {
+      this.attach(key,{...data.pet,revision:data.connection?.revision})
+      const member=this.members.find(m=>m.key===key)
+      if(member){
+        member.chat??=new Conversation(this.ui,member)
+        member.chat.configure(data.connection||{})
+        if(this.ui.opened==="chat" && this.ui.chatTarget===member)member.chat.render()
+      }
+    }
     else if (data?.missing) {
       this.keys = this.keys.filter((k) => k !== key)
       this.save()
@@ -312,7 +321,7 @@ export class School {
     }).catch(() => {})
     if (m) {
       if (m.pet.avatar !== pet.avatar) m.img.src = src
-      if (!awake(pet)) this.end()
+      if (!awake(pet) && !this.playingTogether(m)) this.end()
       if (m.pet.name !== pet.name || m.pet.temperament !== pet.temperament) {
         const fresh = this.art.identity(pet)
         m.base = m.base.atlas ? { ...fresh, atlas: m.base.atlas } : m.base.choice === -1 ? m.base : fresh
@@ -437,7 +446,7 @@ export class School {
       title: m.pet.name,
       kind: "forms",
       line: greeting,
-      buttons: this.linked ? [["school.direct","聊一聊"],["school.forum","论坛动态"],[m===this.ui?"deck":"school.details",m===this.ui?"一起玩":"更多互动"]]
+      buttons: this.linked || (m!==this.ui && m.chat) ? [["school.direct","聊一聊"],["school.forum","论坛动态"],[m===this.ui?"deck":"school.details",m===this.ui?"一起玩":"更多互动"]]
         : m === this.ui ? [["chat", "聊一聊"], ["deck", "一起玩"]] : [["school.details", "更多互动"]],
     }, 10000)
   }
@@ -463,16 +472,20 @@ export class School {
       .filter((p) => p !== source && awake(p.pet))
       .sort((a, b) => distance(a, source) - distance(b, source))
   }
-  gather() {
-    const s = this.ui
-    if (!this.free || !this.members.length || !s.pet || s.asleep) return false
-    const group = [s, ...this.members.filter((m) => awake(m.pet))]
-    return this.meet(s, true, group)
+  playingTogether(p) {
+    const pair=this.pair
+    return !!pair?.invited && (pair.left===p || pair.middle===p || pair.right===p)
   }
-  meet(source, manual = true, all = null) {
+  gather(invited=false) {
+    const s = this.ui
+    if (!this.members.length || !s.pet || s.reduced || (!invited && (!this.free || s.asleep))) return false
+    const group = [s, ...this.members.filter(m=>invited||awake(m.pet))]
+    return this.meet(s,true,group,invited)
+  }
+  meet(source, manual = true, all = null, invited = false) {
     const s = this.ui,
       now = Date.now()
-    if (!this.free || (source===s ? s.asleep : !awake(source.pet))) return false
+    if (invited ? !s.unoccupied : !this.free || (source===s ? s.asleep : !awake(source.pet))) return false
     const others = this.around(source)
     if (!all && (!others.length || distance(source, others[0]) > 195)) return false
     const group = all || [
@@ -529,8 +542,11 @@ export class School {
         ms: clamp(distance(p, points[i]) * 3, 420, 1800),
       }
     }
-    if ((!friend && manual) || (this.automatic && !s.chat.snoozed))
+    if (!invited && ((!friend && manual) || (this.automatic && !s.chat.snoozed)))
       this.begin(group, "meet", manual && !friend)
+    if (invited && !friend) {
+      for (const p of group) this.perform(p,isCat(p.style.form)?"yarn":"hello")
+    }
     if (friend) {
       const players = (trio ? [...group] : [source, friend]).sort(
         (a, b) => points[order.indexOf(a)].x - points[order.indexOf(b)].x,
@@ -541,7 +557,7 @@ export class School {
       this.pair = {
         left,
         right,
-        middle: trio ? players[1] : undefined,
+        invited, middle: trio ? players[1] : undefined,
         // The first active frame may arrive before the approach slide is committed.
         origin:players.map(p=>p.slide?.to || {x:p.x,y:p.y}),
         start: now + Math.max(...players.map((p) => p.slide?.ms || 0)),
@@ -592,10 +608,7 @@ export class School {
     if (this.round !== round) return
     if (!this.free || revision !== this.ui.chat.model.revision) return this.end()
     if (!data?.text) {
-      if (!round.manual) {
-        this.autoKey = null
-        this.save()
-      }
+      if (!round.manual) this.next=Date.now()+180000
       this.error = data?.error || "没有收到小队回复，稍后再试。"
       // Keep the preceding bubble visible for its normal duration.
       if (this.at) {
@@ -609,6 +622,7 @@ export class School {
     line[1] = data.text
   }
   gesture(p, pose, time) {
+    if(p.clip?.manual)return
     const step=this.trio?.poses.get(p) || this.pair?.poses?.get(p)
     if(step){Object.assign(pose,step);return}
     if (!this.at || !this.speaking || this.ui.reduced || !awake(p.pet)) return
@@ -635,6 +649,22 @@ export class School {
       pose.phase = time / 135
       pose.angle += 0.085 * Math.sin(age / 180) * (speaker ? 1 : -1)
     }
+  }
+  perform(m, act) {
+    const s=this.ui
+    s.close()
+    if (m!==s && !this.members.includes(m)) return s.notice("伙伴已离开，重新选择一位吧。")
+    if (s.reduced) return s.notice("系统已开启减少动态效果，暂时无法播放动作。")
+    // A deliberate click overrides a local nap, touch response or idle animation.
+    // Keep the bay state untouched and let other members finish their own actions.
+    if (this.pair || this.speaking) this.end()
+    m.recent=null
+    if (m===s) {
+      s.stop()
+      s.animate(act)
+    } else this.animate(m,act,Date.now())
+    m.clip.manual=true
+    this.encounterAfter=Math.max(this.encounterAfter||0,m.clip.start+m.clip.duration)
   }
   async action(id) {
     const s = this.ui
@@ -665,7 +695,7 @@ export class School {
       s.show("school", false)
       return
     }
-    if (!this.owner) return
+    if (!this.owner && !this.localVisit) return
     const [op, n] = id.slice(7).split(".")
     if (op === "forum") {
       if(this.linked){
@@ -699,21 +729,17 @@ export class School {
     }
     if (op === "gather") {
       s.close()
-      if (!this.gather()) this.start()
+      if (!this.gather(true)) s.notice(s.reduced?"请先关闭系统的减少动态效果。":s.quiet?"请先关闭免打扰。":"请等待小队伙伴就绪。")
       return
     }
     const m = this.selected
-    if (op==="direct" && this.linked && (m===s || this.members.includes(m)))return s.openChat(m)
+    if (op==="direct" && m?.chat && (m===s || this.members.includes(m)))return s.openChat(m)
     if (op === "details" && this.members.includes(m)) return this.select(m)
-    if (op === "act" && m && isCat(m.style.form) && Object.hasOwn(catActs, n) && awake(m.pet)) {
-      s.close()
-      if (!this.free || s.reduced) return
-      if (m === s) {
-        s.stop()
-        s.animate(n)
-      } else if (this.members.includes(m)) this.animate(m, n, Date.now())
-      return
+    if (op === "play" && m) {
+      const choices=isCat(m.style.form)?["yarn","wand"]:["hello","star"]
+      return this.perform(m,choices.find(k=>k!==m.lastAct)||choices[0])
     }
+    if (op === "act" && m && isCat(m.style.form) && Object.hasOwn(catActs,n)) return this.perform(m,n)
     if (op === "form" || op === "topic" || op === "speak" || op === "profile") {
       if (!m || (m !== s && !this.members.includes(m))) return
       if (op === "form" && Object.hasOwn(forms, n)) {
@@ -726,6 +752,7 @@ export class School {
       }
       if (op === "topic" && Object.hasOwn(interests, n)) {
         localStorage.setItem(this.topicKey(m), n)
+        if(n==="play")return this.perform(m,isCat(m.style.form)?"yarn":"hello")
       }
       if (op === "speak") {
         s.close()
@@ -798,7 +825,7 @@ export class School {
     const s = this.ui,
       { width, height } = s.area
     if (
-      !this.free ||
+      (!this.free && !(this.pair?.invited && s.unoccupied)) ||
       (this.round &&
         (this.round.revision !== s.chat.model.revision ||
           (!this.round.manual && (!this.automatic || s.chat.snoozed)))) ||
@@ -813,7 +840,7 @@ export class School {
         this.pair.stage==="done" ||
         [left, middle, right]
           .filter(Boolean)
-          .some((p) => p.style.form !== form || (p===s ? s.asleep : !awake(p.pet)) || !(p === s || this.members.includes(p)))
+          .some((p) => p.style.form !== form || (!this.pair.invited && (p===s ? s.asleep : !awake(p.pet))) || !(p === s || this.members.includes(p)))
       )
         this.pair = null
     }
@@ -917,13 +944,14 @@ export class School {
         continue
       }
       const drag = this.drag?.m === m ? this.drag : null
-      const reaction = contact(m, drag, time, dt, !awake(m.pet), s.reduced)
-      const animate = !s.reduced && awake(m.pet) && !s.quiet && !reaction.touch
+      const manual = this.playingTogether(m) || (m.clip?.manual && time < m.clip.start + m.clip.duration)
+      const reaction = contact(m, drag, time, dt, !manual && !awake(m.pet), s.reduced)
+      const animate = !s.reduced && (manual || (awake(m.pet) && !s.quiet)) && !reaction.touch
       if (
         !animate ||
-        speaker ||
+        (!manual && speaker) ||
         this.drag?.m === m ||
-        (!isCat(m.style.form) && m.style.form !== "sailor") ||
+        (!manual && !isCat(m.style.form) && m.style.form !== "sailor") ||
         time >= m.clip?.start + m.clip?.duration
       )
         m.clip = null

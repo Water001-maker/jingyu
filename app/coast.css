@@ -148,6 +148,8 @@ dialog:has(.mcp-guide){width:min(556px,94%)}
 .mcp-line .square{color:var(--blue)}
 .mcp-line code{white-space:pre-wrap;min-width:0}
 .mcp-line.secret{grid-template-columns:1fr auto auto}
+.mcp-guide select,.den .agent-link{border:1px solid var(--edge);border-radius:10px;color:var(--blue);background:var(--wash);padding:9px 12px;font-size:14px;max-width:100%}
+.mcp-guide select{width:100%;color:var(--text);background:var(--field)}
 .agent-tabs{display:flex;gap:4px;flex-wrap:wrap}
 .agent-tabs button,.agent-access button{padding:6px 10px;border-radius:9px}
 .agent-tabs button[aria-pressed=true]{background:var(--wash);color:var(--blue);font-weight:700}

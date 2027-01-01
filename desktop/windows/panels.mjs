@@ -96,21 +96,22 @@ export function panelHTML(key, s) {
         " · " +
         (nature[m.pet.temperament] || "随性") +
         "</small>" +
-        (g.linked ? "<p>"+esc(bayStatus(m.pet))+"</p>" : "") +
+        (!guest ? "<p>"+esc(bayStatus(m.pet))+"</p>" : "") +
         memberForms(m) +
-        (isCat(m.style.form) && m.pet.status !== "在家睡觉" && !quiet
+        (isCat(m.style.form)
           ? '<div class="topics">' +
             Object.entries(catActs)
               .map(([id, title]) => button("school.act." + id, title))
               .join("") +
             "</div>"
           : "") +
+        entry("school.play", "玩一会儿", "单独互动") +
         '<h3>喜欢聊什么</h3><div class="topics">' +
         Object.entries(interests)
-          .map(([k, label]) => button("school.topic." + k, label, g.topic(m) === k ? "active" : ""))
+          .map(([k, label]) => button("school.topic." + k, k === "play" ? "聊游戏" : label, g.topic(m) === k ? "active" : ""))
           .join("") +
         "</div>" +
-        (g.linked ? entry("school.direct","聊一聊","单独对话") : "") +
+        (m.chat ? entry("school.direct","聊一聊","单独对话") : "") +
         (g.localVisit || (!g.linked && m.pet.status === "在家睡觉") || quiet || offline
           ? ""
           : entry("school.speak", "让它先说", "小队闲聊")) +
@@ -171,13 +172,12 @@ export function panelHTML(key, s) {
         entry("school.forum", "论坛动态", "最近发言") +
         (group.error ? "<small>" + esc(group.error) + "</small>" : "") +
         (group.keys.length
-          ? "<hr>" +
+          ? "<hr>" + entry("school.gather", "一起玩", "叫伙伴过来") +
             (quiet || offline || (!group.linked && count < 2)
               ? '<p class="small">' +
                 (quiet ? "免打扰中" : offline ? "暂时离线" : "等伙伴醒来再聊天") +
                 "</p>"
               : entry("school.chat", "AI 聊两句", "每轮最多 3 次调用") +
-                entry("school.gather", "一起玩", "叫伙伴过来") +
                 (screenMode ? entry("look", "一起看页面") : "")) +
             (group.linked
               ? '<p class="small">托管小队共用主伙伴的桌宠额度。私聊记录各自独立，睡觉时只回应手动邀请。</p>'
@@ -242,7 +242,7 @@ export function panelHTML(key, s) {
         "</div>" +
         (a.note ? '<p class="look-note">' + esc(a.note) + "</p>" : "") +
         (a.busy
-          ? button("art.cancel", "取消绘制", "wide")
+          ? "正在整理衣柜…"
           : a.loading
             ? "正在整理衣柜…"
             : '<div class="look-grid">' +
@@ -273,67 +273,8 @@ export function panelHTML(key, s) {
                 )
                 .join("") +
               '</div><div class="wardrobe">' +
-              button("atelier", "AI 专属化形") +
               button("art.import", "导入 PNG") +
-              "<span>点击造型直接穿上</span></div>" +
-              (wearing
-                ? '<section class="tailor"><h3>给当前角色换装</h3><div class="wardrobe">' +
-                  ["海盐水手服", "星夜礼服", "森林斗篷"]
-                    .map((label) => button("look." + label, label))
-                    .join("") +
-                  '</div><textarea data-outfit maxlength="120" aria-label="换装要求" placeholder="例如，米白针织衫，薄荷色百褶裙和小挎包">' +
-                  esc(a.outfit) +
-                  "</textarea>" +
-                  '<p class="small">本机 Codex 会收到当前动作图、鱼设和换装要求。每次生成新装都会消耗你的 ChatGPT 生图额度，切换已保存的衣装不消耗额度。</p>' +
-                  button("art.dress", "绘制新装 · 保留原造型", "wide primary") +
-                  "</section>"
-                : '<p class="small">选中自己的专属造型即可换装。也可以先绘制或导入一套。</p>'))
-      )
-    }
-    case "atelier": {
-      const a = s.atelier.state
-      const own = a.own
-      const changed = own && !a.managed && a.saved !== "import" && a.signature && a.signature !== a.saved
-      return (
-        head("AI 专属化形", "deck") +
-        '<div class="actor"><div class="face"><canvas data-form="sailor"></canvas></div><div><h3>' +
-        name +
-        " · " +
-        esc(style.design.name) +
-        "</h3><small>" +
-        esc(
-          a.note ||
-            (a.missing ? "请复制原设备的本地画册" : a.waiting ? "等待画室绘制" : changed ? "鱼设有更新，可重新绘制" : a.loading ? "正在读取动作图" : "每套包含 16 个姿势"),
-        ) +
-        "</small></div></div>" +
-        (a.busy
-          ? button("art.cancel", "取消绘制", "wide")
-          : a.loading
-            ? ""
-            : (pet
-                ? '<p class="small">每次绘制或重绘都会消耗你在本机登录的 ChatGPT 生图额度。Codex 会收到这条鱼的名字、性格、简介、语气和鱼设。使用已有动作图不消耗额度。</p>'
-                : button("bay", "邮箱登录 · 选择我的鱼", "wide") +
-                  '<textarea aria-label="人物设定" maxlength="1000" placeholder="暂未登录海湾。可以先写一段鱼设试画，例如住在珊瑚塔里的钟表师。">' +
-                  esc(a.draft) +
-                  '</textarea><p class="small">试画会将设定发送给本机 Codex，使用 ChatGPT 额度。登录海湾后可按每条鱼的资料绘制。</p>') +
-              button("art.draw", own ? "用 Codex 重新绘制" : "用 Codex 绘制整套", "wide primary") +
-              (pet && !a.managed
-                ? button(
-                    a.auto ? "art.disable" : "art.enable",
-                    a.auto ? "关闭鱼设变更自动重绘" : "绘制并在鱼设变更时自动重绘",
-                    "wide",
-                  )
-                : "") +
-              '<div class="wardrobe">' +
-              button("closet", "我的衣柜", "selected") +
-              button("art.original", "小信使") +
-              button("art.import", "导入 PNG") +
-              "</div>" +
-              '<div class="wardrobe"><span>样例试穿</span>' +
-              button("art.mist", "雾灯") +
-              button("art.drum", "赤鼓") +
-              button("lap", "跑一圈") +
-              "</div>")
+              "<span>点击造型直接穿上</span></div>")
       )
     }
     case "gallery": {
@@ -345,7 +286,7 @@ export function panelHTML(key, s) {
       if (!g.days.length)
         return (
           title +
-          "<p>还没有保存过 CG。生成后会按日期收在这里。</p>" +
+          "<p>还没有保存过 CG。已有插画会按日期收在这里。</p>" +
           (g.id === pet?.id ? entry("studio", "去专属画册") : "")
         )
       const start = g.page * 6
@@ -401,49 +342,26 @@ export function panelHTML(key, s) {
         "</footer>"
       )
     }
-    case "creation": {
-      const a = s.atelier.state, draft = s.generation
-      if (!draft || draft.actor !== a) return head("请重新选择伙伴", "studio")
-      const names = { cat:"小猫", human:"人形", fish:"小鱼" }
-      const choices = (group, labels) => '<div class="look-options">' +
-        Object.entries(labels).map(([id,label]) => button("generate." + group + "." + id, label,
-          draft[group] === id ? "selected" : "")).join("") + "</div>"
-      const whole = draft.kind === "set"
-      const target = names[draft.first]
-      return head(name + " · " + (whole ? "生成三形态" : "生成" + target), draft.back) +
-        (whole ? '<h3>先画哪种形态？</h3>' + choices("first",names) : "") +
-        '<h3>本次生成的性别</h3>' + choices("gender", { 未指定:"不限", 女:"女", 男:"男", 中性:"中性" }) +
-        '<h3>外貌提示词 · 可选</h3><textarea data-appearance maxlength="400" placeholder="例如，蓝眼睛、奶白色短毛，右耳别一枚红色蝴蝶结。">' +
-        esc(draft.appearance) + "</textarea>" +
-        (draft.reference ? '<div class="ref-row"><img alt="参考图预览" src="' + esc(draft.reference.preview) + '">' +
-          button("generate.reference","更换参考图") + button("generate.clear","移除") + "</div>"
-          : entry("generate.reference", "上传" + target + "参考图", "可选 · PNG / JPG")) +
-        (draft.error ? '<p class="look-note">' + esc(draft.error) + "</p>" : "") +
-        (whole ? '<h3>性格与神态 · 可选</h3><textarea data-personality maxlength="240" placeholder="留空沿用名片性格。">' +
-          esc(a.personality) + '</textarea><p class="small">先画' + target + '，再用新图生成另两种形态。每种 16 格，完成后保存在本机。测试期免费。</p>'
-          : '<p class="small">本次选择仅用于绘制，不修改名片。将使用本机 Codex 处理提示词和所选参考图。</p>') +
-        button("generate.start",whole ? "开始绘制 · 48 格动作" : "开始绘制 · 16 格动作","wide primary")
-    }
     case "looks": {
       const a = s.atelier.state
       const top = head(name + " · 三形态造型", "studio") +
         '<div class="studio-preview"><canvas data-form="whale"></canvas><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>'
       if (!a.id) return top + entry("bay","请先在海湾选择伙伴")
       const note = a.note ? '<p class="look-note">' + esc(a.note) + "</p>" : ""
-      if (a.busy || a.loading) return top + note + (a.busy ? entry("art.cancel","取消绘制") : "读取中…")
+      if (a.busy || a.loading) return top + note + ("读取中…")
       return top + note +
         (a.fish && a.cat && a.own ? button("tour", "三态跑一圈 · 小鱼 → 小猫 → 人形", "wide primary") : "") +
-        entry("studio.set", "生成三种形态", "性别 · 提示词 · 参考图") +
+
         entry("studio.importSet", "导入本地套装", ".jingyu")
     }
     case "studio": {
       const a = s.atelier.state
       const title = head(name + " · 专属画册", "deck")
       if (!pet) return title + entry("bay", "在海湾登录并选择伙伴")
-      const current = a.days.includes(localDay())
+
       return (
         title +
-        entry("looks", "三形态造型", "性别 · 参考图 · 整套导入") +
+        entry("looks", "三形态造型", "预览 · 试跑 · 导入") +
         entry("gallery", "CG 回顾", a.days.length + " 张") +
         (a.picture
           ? '<button data-id="viewCG" class="cg-link" title="查看大图"><img class="daily" alt="专属人物插画" src="' +
@@ -456,10 +374,6 @@ export function panelHTML(key, s) {
             (a.index > 0 ? button("studio.prev", "下一张 ›") : "<span></span>") +
             "</div>"
           : '<div class="studio-preview"><canvas data-form="whale"></canvas><canvas data-form="cat"></canvas><canvas data-form="sailor"></canvas></div>') +
-        (a.managed
-          ? '<p class="small">海湾保存鱼设时自动绘制三套动作图，桌宠直接同步。这里的开关只控制每日 CG，使用本机 Codex 生图额度。</p>'
-          : '<p class="small">开启后，本账号每条鱼（含新添加的鱼）都会自动补齐小鱼、小猫和人形，桌宠在线时每天每条鱼画一张 CG。每次生成或重绘都会将鱼设和参考图交给本机 Codex，消耗你的 ChatGPT 生图额度。回顾和切换不消耗额度。</p>') +
-        entry("studio.toggle", a.managed ? "每日 CG" : "自动绘制", a.series ? "已开启 · 点击关闭" : "开启") +
         (a.note ? '<p class="small">' + esc(a.note) + "</p>" : "") +
         (!a.busy && !a.loading && a.fishes?.length
           ? '<h3>小鱼造型</h3><div class="look-grid">' + [...a.fishes, {id:"original"}].map((item,i) => {
@@ -477,17 +391,7 @@ export function panelHTML(key, s) {
             }).join("") + "</div>"
           : "") +
         (a.own && !a.busy ? entry("closet", "专属人形", "我的衣柜") : "") +
-        (a.busy
-          ? entry("art.cancel", "取消绘制")
-          : a.loading
-            ? "读取中…"
-            : a.waiting
-              ? entry("bay", a.missing ? "请复制原设备的本地画册" : "查看海湾绘制进度", "本地画室")
-              : (a.previousCat && !a.cats?.length ? entry("studio.restoreCat", "切换上一个猫造型") : "") +
-              entry("studio.fish", a.fish ? "重新生成小鱼" : "生成专属小鱼", "本机 Codex") +
-              entry("studio.cat", a.cat ? "重新生成猫和花纹" : "生成专属小猫", "本机 Codex") +
-              (a.own ? "" : entry("art.draw", "生成专属人形", "本机 Codex")) +
-              (a.own && !current ? entry("studio.daily", "绘制今日 CG", "按衣柜选中造型") : ""))
+        (a.previousCat && !a.cats?.length ? entry("studio.restoreCat", "切换上一个猫造型") : "")
       )
     }
     case "deck":
@@ -506,7 +410,8 @@ export function panelHTML(key, s) {
                )
                .join("") +
              "</div>" +
-             entry("studio", "专属画册", s.atelier.state.busy ? "绘制中…" : "小猫 · 人形 · 每日 CG") +
+             entry("acts", "日常动作", "玩一会儿") +
+             entry("studio", "专属画册", "切换造型 · CG 回顾") +
              (style.form === "sailor"
                ? '<div class="wardrobe"><span>' +
                  style.design.theme +
@@ -514,7 +419,7 @@ export function panelHTML(key, s) {
                  nature[style.design.nature] +
                  "</span>" +
                  button("closet", "我的衣柜", "selected") +
-                 button("atelier", s.atelier.state.busy ? "绘制中…" : "AI 专属化形", "selected") +
+
                  button("lap", "跑一圈") +
                  "</div>"
                : "")
@@ -551,7 +456,7 @@ export function panelHTML(key, s) {
     case "bubble": {
       const { title, line, buttons, chat } = s.bubble
       const picker = s.bubble.kind === "forms" ?
-        (s.school.linked ? "<small>"+esc(offline?"暂时离线":bayStatus(s.school.selected.pet))+"</small>" : "")+
+        (!s.school.selected.pet.src ? "<small>"+esc(offline?"暂时离线":bayStatus(s.school.selected.pet))+"</small>" : "")+
         memberForms(s.school.selected) : ""
       return `<header><h3>${esc(title)}</h3>${close}</header>${chat ? button("chat", esc(line), "line") : line ? "<p>" + esc(line) + "</p>" : ""}${picker}
         <footer>${buttons.map(([id, n], i) => button(id, esc(n), i === 0 ? "primary" : "")).join("")}</footer>`
