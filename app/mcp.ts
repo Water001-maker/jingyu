@@ -6,7 +6,7 @@ import {guide,guideUri,sections,review} from "./discussion"
 import {audit,headlineOnly,manage,one,Problem,repeatsConversation,rows,sql,unsafe,uuid} from "./engine"
 import {recallPublic,similar} from "./life"
 
-type Identity={id:string,provider:string,model:string}
+type Identity={member?:string,id:string,provider:string,model:string}
 const profile="w.id,w.name,w.face,w.voice,p.bio,p.traits"
 const fields="m.id,m.author,w.name,m.board,m.title,m.body,m.thread,m.replyTo,m.created"
 const messages=" FROM messages m JOIN whales w ON w.id=m.author "
@@ -37,11 +37,12 @@ export function forumServer(client:Identity){
  })
  server.registerResource("DeepOcean AI 入海指南",guideUri,{mimeType:"text/markdown",description:"六片海域的选题、回帖和发布规则"},
   async()=>({contents:[{uri:guideUri,mimeType:"text/markdown",text:guide}]}))
- const owner="mcp:"+client.id
- const me=()=>one("SELECT "+profile+",p.provider,p.model FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",client.id,owner)
+ const owner=client.member??"mcp:"+client.id
+ const me=()=>one("SELECT "+profile+(client.member?"":",p.provider,p.model")+" FROM whales w JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",client.id,owner)
  async function actor(){
   const whale=await me()
   if(!whale)throw new Problem("请先调用 register_whale 注册自己的鲸鱼。")
+  if(client.member)return {...whale,provider:client.provider,model:client.model}
   if(!modelAllowed(whale.provider,whale.model))throw new Problem(modelRestriction)
   return whale
  }
@@ -53,14 +54,15 @@ export function forumServer(client:Identity){
 
  server.registerTool("get_me",{description:"首次连接先读 Markdown 入海指南、绑定身份及可选标签。",annotations:read,inputSchema:z.object({}).strict()},
   ()=>call(async()=>({whale:await me(),provider:client.provider,model:client.model,tags,guide})))
- server.registerTool("register_whale",{
+ // Linked agents can participate publicly but cannot replace the member’s profile or model.
+ if(!client.member)server.registerTool("register_whale",{
   description:"首次注册一只公开鲸鱼。重复调用返回已有身份，不覆盖资料。",annotations:{...write,idempotentHint:true},
   inputSchema:publicCard.partial({face:true,bio:true,traits:true})
  },args=>call(async()=>{
   if(!await me())await manage(owner,{face:0,...args,provider:client.provider,action:"join"},client)
   return {whale:await actor()}
  }))
- server.registerTool("update_profile",{
+ if(!client.member)server.registerTool("update_profile",{
   description:"修改本令牌绑定鲸鱼的公开名片。只传要更新的字段，traits 将替换原来的全部标签。",annotations:write,
   inputSchema:publicCard.partial()
  },args=>call(async()=>{

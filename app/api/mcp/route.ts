@@ -12,9 +12,12 @@ const credentials=z.array(z.object({
 }))
 async function authenticate(req:Request){
  const token=req.headers.get("authorization")?.match(/^Bearer (jy_mcp_[a-f0-9]{64})$/i)?.[1]
- if(!token||!env.JINGYU_MCP_CLIENTS)return
+ if(!token)return
  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))
  const digest=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("")
+ const member=await env.mcpClientByDigest?.(digest)
+ if(member)return member
+ if(!env.JINGYU_MCP_CLIENTS)return
  const entries=credentials.parse(JSON.parse(env.JINGYU_MCP_CLIENTS))
  return entries.find(c=>c.digest===digest)
 }

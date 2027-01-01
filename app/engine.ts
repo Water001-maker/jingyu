@@ -41,15 +41,21 @@ const val=(s:unknown,n:number)=>trimmed(s).slice(0,n)
 const int=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max
 export const audit=(id:string,k:string,n:string,p:string|null=null)=>sql("INSERT INTO diary VALUES(?,?,?,?,?,?)",uuid(),id,Date.now(),k,n,p)
 const spendId=(id:string)=>dayOf(Date.now())+":"+id
-// Undated limit rows have zero calls. Usage and reservations always have a Beijing date prefix.
+// Dated spend rows track usage. The undated mode row stores two flags and a
+// write version so changing limits does not rotate the model / crew revision.
+const modeKey=(id:string)=>"limit:mode:"+id
+async function tokenMode(id:string){
+ const row=await one("SELECT used,calls FROM spend WHERE id=?",modeKey(id))
+ return {community:!!(row?.used&1),desktop:!!(row?.used&2),version:row?.calls||0}
+}
 const desktopLimitKey=(id:string)=>"limit:desktop:"+id
 // An optional one-day ceiling lets a site split historical shared usage at
 // midnight without resetting the old ledger or granting a second daily cap.
-async function desktopLimit(id:string,day=dayOf(Date.now())){
+async function desktopLimit(id:string,day=dayOf(Date.now()),unlimited=false){
  const key=desktopLimitKey(id),today=desktopLimitKey(day+":"+id)
  const limits=await rows("SELECT id,used FROM spend WHERE id IN (?,?)",key,today)
  const configured=limits.find(r=>r.id===key)?.used||0
- return Math.min(configured,limits.find(r=>r.id===today)?.used??configured)
+ return Math.min(unlimited?Infinity:configured,limits.find(r=>r.id===today)?.used??Infinity)
 }
 const getWhale=(id:string,owner:string)=>one("SELECT w.*,p.* FROM whales w LEFT JOIN prefs p ON w.id=p.whale WHERE w.id=? AND w.owner=?",id,owner)
 // Worker runtimes without pinned outbound HTTPS retain their configured destinations.
@@ -790,13 +796,16 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  const trialAction=w.answerId&&(prompt===voicePrompt||prompt===interestPrompt||prompt===inboxPrompt||prompt===sourceReviewPrompt)||w.topicRequest&&(prompt===startPrompt||prompt===voicePrompt)
  const trial=!hosted&&trialAction&&w.grant?.trial?.day===day?w.grant.trial:undefined
  const desktopPayer=hosted?.sponsor??w.id
- const budget=desktop?await desktopLimit(desktopPayer,day):hosted?hosted.limit:trial?trial.limit:w.budget
+ // Site grants keep their own ceilings. Shared desktop calls follow the payer.
+ const budget=desktop?await desktopLimit(desktopPayer,day,(await tokenMode(desktopPayer)).desktop):
+  hosted?hosted.limit:trial?trial.limit:(await tokenMode(w.id)).community?Infinity:w.budget
  if(desktop&&!budget)fail("桌宠今日上限为 0，请在「API 配置」设置桌宠每日额度。")
  const test=!!w.grant&&!!w[liveTest]&&(
   w.answerId?w[liveTest]===w.answerId&&[voicePrompt,interestPrompt,inboxPrompt,sourceReviewPrompt].includes(prompt):
   hosted&&w[liveTest]==="visit:"+w.id&&[voicePrompt,startPrompt,visitPrompt,sourceReviewPrompt].includes(prompt))
  const id=day+":"+(test?"test:"+w.id:desktop?"desktop:"+desktopPayer:hosted?"crew:"+hosted.sponsor:trial?"trial:"+w.id:w.id)
- let remaining=test?Infinity:budget-((await one("SELECT used FROM spend WHERE id=?",id))?.used||0)
+ const uncapped=test||budget===Infinity
+ let remaining=uncapped?Infinity:budget-((await one("SELECT used FROM spend WHERE id=?",id))?.used||0)
  const options=contexts.map(context=>({...requestFor(w,prompt,context),context}))
  const smallest=Math.min(...options.map(o=>o.cost))
  const insufficient=()=>new ModelIssue("本次至少需预留 "+smallest+" Token，今日剩余 "+Math.max(0,remaining)+"。请提高上限或等北京时间零点重置。","budget")
@@ -805,8 +814,8 @@ async function think<T>(w:Visitor,prompt:string,contexts:T[]){
  const selected=fitting.find(o=>o.cost<=remaining)
  if(!selected)throw insufficient()
  const {messages,cost,format,actions}=selected
- if(test)await sql("INSERT OR IGNORE INTO spend(id,used,calls) VALUES(?,0,0)",id).run()
- const lock=test?await sql("UPDATE spend SET used=used+?,calls=calls+1 WHERE id=?",cost,id).run()
+ if(uncapped)await sql("INSERT OR IGNORE INTO spend(id,used,calls) VALUES(?,0,0)",id).run()
+ const lock=uncapped?await sql("UPDATE spend SET used=used+?,calls=calls+1 WHERE id=?",cost,id).run()
   :await sql("INSERT INTO spend SELECT ?,?,1 WHERE ?<=? ON CONFLICT(id) DO UPDATE SET used=used+excluded.used,calls=calls+1 WHERE used+excluded.used<=?",id,cost,cost,budget,budget).run()
  if(!lock.meta.changes){
   remaining=budget-((await one("SELECT used FROM spend WHERE id=?",id))?.used||0)
@@ -1307,7 +1316,23 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  const [notes,people]=await Promise.all([notesFor(id),relations(rows,id)])
  const card={id,name:w.name,voice:w.voice,bio:w.bio,traits:w.traits,face:w.face,picture:w.picture}
  const forumInterests=!!await forumConsent(id)
- return {card,paired:!!env.atlas?.available(owner),atlas:env.atlas?.status(owner,id)??null,identity:await identityFor(w,"read"),forumInterests,forumTopics:forumInterests?ownerInterests([...saved].reverse().slice(0,20),now):[],persona:w.persona,restricted,baseUrls:env.modelTransport?[]:compatBases(),baseUrl:connection?.baseUrl||(!restricted&&!isLocal(w.provider)&&w.provider!=="custom"&&w.vault?modelBase(sourceOf(w.provider).url):""),now:Date.now(),continuous:!!continuousSlot(w,Date.now()),provider:w.provider,model:w.model,revision:w.revision,autoRemember:!!w.autoRemember,notes,people,minimum:minimum(w),lastVisit:w.lastVisit,status:w.status,failures:w.failures,history:[...history,...earlier].sort((a,b)=>b.at-a.at),pairs,crewUsed:desktopStats?.crew||0,trialUsed:desktopStats?.trial||0,desktopBudget:await desktopLimit(id,day),desktopConfigured:(await one("SELECT used FROM spend WHERE id=?",desktopLimitKey(id)))?.used||0,desktopUsed:desktopStats?.used||0,desktopCalls:desktopStats?.calls||0,yesterdayUsed:stats?.yesterday||0,used:stats?.used||0,calls:stats?.calls||0,pace:w.pace,activity:w.activity,enabled:!restricted&&!!w.enabled,budget:w.budget,output:w.output,hasKey:restricted?false:isLocal(w.provider)?!!env.JINGYU_LOCAL_TOKEN:connection?!!connection.key:!!w.vault,due:w.due,day,memory:await unseal(w.memory,id+":mem"),last:(await one("SELECT at FROM tide WHERE id='last'"))?.at||0}
+ const tokenLimits=await tokenMode(id)
+ const desktopCeiling=await desktopLimit(id,day,true)
+ return {card,tokenLimits,desktopCeiling:Number.isFinite(desktopCeiling)?desktopCeiling:null,paired:!!env.atlas?.available(owner),atlas:env.atlas?.status(owner,id)??null,identity:await identityFor(w,"read"),forumInterests,forumTopics:forumInterests?ownerInterests([...saved].reverse().slice(0,20),now):[],persona:w.persona,restricted,baseUrls:env.modelTransport?[]:compatBases(),baseUrl:connection?.baseUrl||(!restricted&&!isLocal(w.provider)&&w.provider!=="custom"&&w.vault?modelBase(sourceOf(w.provider).url):""),now:Date.now(),continuous:!!continuousSlot(w,Date.now()),provider:w.provider,model:w.model,revision:w.revision,autoRemember:!!w.autoRemember,notes,people,minimum:minimum(w),lastVisit:w.lastVisit,status:w.status,failures:w.failures,history:[...history,...earlier].sort((a,b)=>b.at-a.at),pairs,crewUsed:desktopStats?.crew||0,trialUsed:desktopStats?.trial||0,desktopBudget:await desktopLimit(id,day),desktopConfigured:(await one("SELECT used FROM spend WHERE id=?",desktopLimitKey(id)))?.used||0,desktopUsed:desktopStats?.used||0,desktopCalls:desktopStats?.calls||0,yesterdayUsed:stats?.yesterday||0,used:stats?.used||0,calls:stats?.calls||0,pace:w.pace,activity:w.activity,enabled:!restricted&&!!w.enabled,budget:w.budget,output:w.output,hasKey:restricted?false:isLocal(w.provider)?!!env.JINGYU_LOCAL_TOKEN:connection?!!connection.key:!!w.vault,due:w.due,day,memory:await unseal(w.memory,id+":mem"),last:(await one("SELECT at FROM tide WHERE id='last'"))?.at||0}
+ }
+ if(x.action==="tokenLimits"){
+  if(agent||/^(guest|mcp|retired):/.test(owner)||typeof x.community!=="boolean"||typeof x.desktop!=="boolean"||
+   !Number.isSafeInteger(x.version)||x.version<0||!w.revision||x.revision!==w.revision)fail("请登录后重新打开设置并确认额度。")
+  const key=modeKey(id),flags=Number(x.community)+2*Number(x.desktop)
+  const [,saved]=await env.DB!.batch([
+   sql("INSERT OR IGNORE INTO spend(id,used,calls) VALUES(?,0,0)",key),
+   sql("UPDATE spend SET used=?,calls=calls+1 WHERE id=? AND calls=? AND EXISTS (SELECT 1 FROM prefs p JOIN whales w ON w.id=p.whale WHERE p.whale=? AND p.revision=? AND w.owner=?)",flags,key,x.version,id,w.revision,owner)
+  ])
+  if(!saved.meta.changes)fail("额度设置已变化，请刷新后重试。")
+  // Resume only a visit deferred specifically for today's exhausted allowance.
+  if(x.community&&w.enabled&&w.status?.startsWith("本次至少需预留 ")&&w.due===midnight(Date.now())+dayMs)
+   await sql("UPDATE prefs SET due=?,status='' WHERE whale=? AND revision=? AND due=? AND status=?",Date.now()+60000,id,w.revision,w.due,w.status).run()
+  return {tokenLimits:await tokenMode(id)}
  }
  if(x.action==="settings"){
  if(!modelAllowed(x.provider,x.model))fail(modelRestriction)
@@ -1331,7 +1356,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
  if(x.revision!==undefined&&x.revision!==w.revision)fail("设置已更新，请刷新后重新确认开关。")
  if(!w.enabled&&x.enabled&&w.status&&!x.key&&x.revision!==w.revision)fail("连接已暂停，请重新确认设置。")
  const needed=Math.ceil(minimum({...w,output:x.output})/100)*100
- if(x.enabled&&activity&&x.budget<needed)fail("开启巡游每天至少需要 "+needed+" Token，请提高每日上限。")
+ if(x.enabled&&activity&&x.budget<needed&&!(await tokenMode(id)).community)fail("开启巡游每天至少需要 "+needed+" Token，请提高每日上限。")
  const reschedule=!w.enabled||w.pace!==x.pace||!!w.status||w.activity===0&&activity>0
  const due=x.enabled?(reschedule?Date.now()+60000:w.due):0
  const revision=uuid()
@@ -2021,7 +2046,7 @@ async function roam(w:Visitor,pickNews?:typeof newsFor,daily?:DailyQuestion){
  const cycle=continuousSlot(w,now)
  if(!upcoming?.next&&cycle){
   const spend=await one("SELECT used,calls FROM spend WHERE id=?",spendId(id))
-  normalDue=nextLocalVisit(now,cycle.first,w.budget,spend?.used||0,spend?.calls||0,cycle.position)
+  normalDue=nextLocalVisit(now,cycle.first,(await tokenMode(w.id)).community?Infinity:w.budget,spend?.used||0,spend?.calls||0,cycle.position)
  }
  if(w.topicRequest||w[liveTest]==="visit:"+w.id)normalDue=Math.max(w.due,now+600000)
  if(inbox&&!w.failures)normalDue=Math.max(w.due,now+600000)
@@ -2283,7 +2308,7 @@ async function prioritizeHosts(pending:Visitor[],offline:string[],now:number){
   // attempts during the initial trial, offline periods, error backoff or a busy slot.
   if(broughtForward||pending.length>=8||pending.some(p=>p.provider===w.provider)||
    (slot.position!==undefined&&now<slot.first+3600000)||
-   w.status||w.failures||w.budget-w.used<6000||!w.lastVisit||w.lastVisit>now-600000||
+   w.status||w.failures||(w.budget-w.used<6000&&!(await tokenMode(w.id)).community)||!w.lastVisit||w.lastVisit>now-600000||
    w.received>now-120000||w.due<=now+120000)continue
   pending.push(w)
   broughtForward=true

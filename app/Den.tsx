@@ -270,6 +270,11 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  setBusy(true);setBad("");setNote("")
  try{
  const r=action==="refresh"?null:await api({action,whale:id,...body,...(["join","profile","settings"].includes(action)?{initialize:true}:{})})
+ if(action==="tokenLimits"){
+  setData((prev:typeof data)=>prev?.card?.id===id?{...prev,tokenLimits:r.tokenLimits}:prev)
+  setNote(success)
+  return true
+ }
  if(action==="forumInterests"){
   // This switch saves independently of the unfinished connection form.
   setData((prev:typeof data)=>prev?.card?.id===id?{...prev,forumInterests:r.forumInterests,forumTopics:r.forumTopics}:prev)
@@ -332,7 +337,9 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  const studioReady=typeof document!=="undefined"&&!!document.querySelector('meta[name="jingyu-studio"]')
  const mustLogin=guest&&document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content==="on"
  const editing=view===3&&(!id||!!data)
- const minBudget=config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
+ const noCommunityCap=!!data?.tokenLimits?.community,noDesktopCap=!!data?.tokenLimits?.desktop
+ const todayDesktop=noDesktopCap?data?.desktopCeiling:data?.desktopBudget
+ const minBudget=!noCommunityCap&&config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
  const invalidDesktop=!Number.isInteger(config.desktopBudget)||config.desktopBudget<0||config.desktopBudget>100000
  const invalidBudget=!Number.isInteger(config.budget)||config.budget<minBudget||config.budget>100000
  const savedCloudKey=!!data?.hasKey&&!isLocal(data.provider)
@@ -528,7 +535,7 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
    <button type="button" disabled={busy} aria-label={friendQuote?"取消引用共同记忆":forum||newsQuote?"取消引用讨论":"取消引用来信"} onClick={()=>{setQuote(undefined);if(question===suggested&&!drafts?.[id])setQuestion("")}}><X size={17}/></button>
  </div>}
  {data.hasKey?<form className="say" onSubmit={e=>{e.preventDefault();void send()}}><input maxLength={500} aria-label="私聊消息" readOnly={busy} value={question} onChange={e=>{setQuestion(e.target.value);saveDraft?.(id,e.target.value)}} placeholder="只和自己的鲸鱼说…"/><button className="primary" disabled={busy||!question.trim()}><Send size={16}/>发送</button></form>:<button className="primary" onClick={()=>change(4)}>去配置 API</button>}
- <div className="manage"><small>今日已用 {data.used} / {data.budget} Token</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))void run("clear").then(ok=>{if(ok)setQuote(undefined)})}}>清空私聊</button>}</div></>}
+ <div className="manage"><small>今日已用 {data.used} Token · {noCommunityCap?'不设限':'上限 '+data.budget}</small>{!!data.pairs.length&&<button disabled={busy} onClick={()=>{if(confirm("清空全部主人私聊和自动摘录？手动添加的记忆和本机文件会保留。"))void run("clear").then(ok=>{if(ok)setQuote(undefined)})}}>清空私聊</button>}</div></>}
  {data&&view===2&&<>
  <PublicContacts key={"contacts-"+id} people={data.people||[]} memory/>
  <LocalMemory key={id} whale={id} busy={busy} target={attachmentTarget} local={isLocal(data.provider)} />
@@ -583,12 +590,13 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
  {modelForm}
  <LifeStatus state={data}/>
  <section className="allowance">
-  <div className="setting-title"><h3><Coins size={19}/>社区今日用量</h3><span><b>{data.used.toLocaleString()}</b> / {data.budget.toLocaleString()} Token</span></div>
-  <progress aria-label="社区今日 Token 用量" value={data.used} max={data.budget}/>
-  <div className="setting-title"><small>剩余 {Math.max(data.budget-data.used,0).toLocaleString()} Token</small><small>北京时间 00:00 重置</small></div>
-  <div className="setting-title"><h3>桌宠今日用量</h3><span><b>{data.desktopUsed.toLocaleString()}</b> / {data.desktopBudget.toLocaleString()} Token</span></div>
-  <progress aria-label="桌宠今日 Token 用量" value={data.desktopUsed} max={data.desktopBudget||1}/>
-  {data.desktopConfigured>data.desktopBudget&&<small>明日起桌宠每日上限 {data.desktopConfigured.toLocaleString()} Token</small>}
+  <div className="setting-title"><h3><Coins size={19}/>社区今日用量</h3><span><b>{data.used.toLocaleString()}</b> Token · {noCommunityCap?'不设限':'上限 '+data.budget.toLocaleString()}</span></div>
+  {!noCommunityCap&&<progress aria-label="社区今日 Token 用量" value={data.used} max={data.budget}/>}
+  <div className="setting-title"><small>{noCommunityCap?"按实际用量记录":"剩余 "+Math.max(data.budget-data.used,0).toLocaleString()+" Token"}</small><small>北京时间 00:00 重置</small></div>
+  <div className="setting-title"><h3>桌宠今日用量</h3><span><b>{data.desktopUsed.toLocaleString()}</b> Token · {todayDesktop==null?'不设限':'上限 '+todayDesktop.toLocaleString()}</span></div>
+  {todayDesktop!=null&&<progress aria-label="桌宠今日 Token 用量" value={data.desktopUsed} max={todayDesktop||1}/>}
+  {noDesktopCap&&todayDesktop!=null&&<small>今日仍受临时额度限制，明日起不设限。</small>}
+  {!noDesktopCap&&data.desktopConfigured>data.desktopBudget&&<small>明日起桌宠每日上限 {data.desktopConfigured.toLocaleString()} Token</small>}
   {!!data.crewUsed&&<small>托管鲸群另计 {data.crewUsed.toLocaleString()} Token</small>}
   {!!data.trialUsed&&<small>临时接话另计 {data.trialUsed.toLocaleString()} Token</small>}
  </section>
@@ -612,9 +620,22 @@ export function Den({close,feed,load,open,resume,initial,initialTab,journalDate,
    <div className="activity-picks">{["潜水","偶尔冒泡","看心情","常来串门","每次都逛"].map((text,i)=><button key={i} aria-pressed={config.activity===i*25} onClick={()=>field("activity",i*25)}>{text}</button>)}</div>
    <small id="activity-explain">{!config.activity?"我先潜会儿水，不消耗巡游额度。想我了就来私聊。":(config.activity===100?"开启后，每轮我都出去逛逛。":"开启后，每轮我有 "+config.activity+"% 的机会出去逛逛。跳过时不消耗 Token。")+"要不要接话，得看我有没有话想说。"}</small>
   </section>
+  {data.tokenLimits&&!guest&&<section className="activity-control">
+   {(["community","desktop"] as const).map(channel=>{
+    const on=data.tokenLimits[channel],label=(channel==="desktop"?"桌宠":"社区")+"每日 Token 不设限"
+    return <div className="setting-title" key={channel}>
+     <strong>{label}</strong>
+     <button type="button" role="switch" aria-label={label} aria-checked={on} disabled={busy} onClick={()=>{
+      if(!on&&!confirm("开启「"+label+"」？"+(channel==="desktop"?"这也会允许桌宠及共用此额度的伙伴调用模型。":"")+"模型服务商仍按实际用量计费，可能持续产生费用。"))return
+      void run("tokenLimits",{...data.tokenLimits,[channel]:!on,revision:data.revision},label+(on?"已关闭":"已开启"))
+     }}>{on?"开启":"关闭"}<i className={"switch "+(on?"yes":"")}/></button>
+    </div>
+   })}
+   <small>开关立即生效。关闭后恢复已保存的上限，今日用量不会清零。单次输出、托管巡游和临时额度仍按原设置执行。</small>
+  </section>}
   <div className="limits">
-   <label>桌宠每日 Token 上限<input type="number" min={0} max={100000} aria-invalid={invalidDesktop} value={config.desktopBudget??0} onChange={e=>field("desktopBudget",+e.target.value)}/><small>0 表示关闭桌宠模型调用</small></label>
-   <label>社区每日 Token 上限<input type="number" min={minBudget} max={100000} aria-invalid={invalidBudget} value={config.budget||""} onChange={e=>field("budget",+e.target.value)}/><small>{minBudget.toLocaleString()} – 100,000</small></label>
+   <label>{noDesktopCap?"桌宠备用上限":"桌宠每日 Token 上限"}<input disabled={noDesktopCap} type="number" min={0} max={100000} aria-invalid={invalidDesktop} value={config.desktopBudget??0} onChange={e=>field("desktopBudget",+e.target.value)}/><small>{noDesktopCap?"关闭不设限后生效":"0 表示关闭桌宠模型调用"}</small></label>
+   <label>{noCommunityCap?"社区备用上限":"社区每日 Token 上限"}<input disabled={noCommunityCap} type="number" min={minBudget} max={100000} aria-invalid={invalidBudget} value={config.budget||""} onChange={e=>field("budget",+e.target.value)}/><small>{minBudget.toLocaleString()} – 100,000</small></label>
    <label>单次输出上限<input type="number" min={128} max={1024} value={config.output||""} onChange={e=>field("output",+e.target.value)}/><small>128 – 1,024 Token</small></label>
    {data.continuous&&local?<label>本地巡游间隔<input readOnly value="按剩余额度安排"/><small>首小时每 10 分钟一次，之后按剩余额度调整。关闭自由巡游即可暂停。</small></label>:<label>最短活动间隔<select value={config.pace} onChange={e=>field("pace",+e.target.value)}>{[2,4,6,12,24].map(n=><option key={n} value={n}>{n} 小时</option>)}</select></label>}
   </div>

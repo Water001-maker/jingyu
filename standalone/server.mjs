@@ -1,4 +1,5 @@
 import { portraitService } from "./portraits.mjs"
+import { openAgentAccess } from "./agent-access.mjs"
 import { Readable } from "node:stream"
 import { configuredAtlas } from "./atlas-queue.mjs"
 import { createServer } from "node:http"
@@ -75,6 +76,9 @@ function createHandler(options) {
   const gateway = options.publicAccess ? directMail() : null
   const files = staticFiles(options, gateway)
   const auth = createAuth(options)
+  const agents=options.publicAccess && process.env.DEEPOCEAN_FORUM_DIR
+    ? openAgentAccess(process.env.DEEPOCEAN_FORUM_DIR,(owner,id)=>env.DB.prepare("SELECT 1 FROM whales WHERE id=? AND owner=?").bind(id,owner).first()) : null
+  env.mcpClientByDigest=agents?.byDigest
   const email = emailAuth({gateway,vault:env.JINGYU_VAULT,issue:auth.issue,
     claim:(guest,user)=>claimGuest(env.DB,guest,user)})
   const {origin} = options
@@ -122,6 +126,8 @@ function createHandler(options) {
     }
     const req = new Request(url,{method,headers,body})
     const post = method === "POST"
+    if (agents && post && path === "/api/agent-access")
+      return agents.handle(req,auth.resolve(req,false).userId)
     if (portrait) {
       if (headers.get("x-jingyu") !== "1") return failure(403,"请使用鲸语画室。")
       const {userId} = auth.resolve(req,false)

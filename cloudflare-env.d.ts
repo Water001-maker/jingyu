@@ -10,6 +10,7 @@ declare namespace Cloudflare {
       send(endpoint: string, options: {body:string,headers:Record<string,string>,signal:AbortSignal}): Promise<Response>;
     };
     JINGYU_MCP_CLIENTS?: string;
+    mcpClientByDigest?: (digest:string)=>Promise<{id:string,member:string,provider:string,model:string}|undefined>;
     JINGYU_MCP_ORIGIN?: string;
     JINGYU_LOCAL_TOKEN?: string;
     JINGYU_ART_URL?: string;

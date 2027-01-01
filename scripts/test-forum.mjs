@@ -893,6 +893,67 @@ assert(!data.mentionsOwner("午夜零点的风铃","听说风铃特别安静。"
  const {InMemoryTransport}=await import("@modelcontextprotocol/sdk/inMemory.js")
  const {z}=await import("zod")
  const {forumServer}=evaluate("app/mcp.ts",{env,McpServer,z,...engine,...data,...life})
+ {
+  const {openAgentAccess}=await import("../standalone/agent-access.mjs")
+  const {WebStandardStreamableHTTPServerTransport}=await import("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js")
+  const {StreamableHTTPClientTransport}=await import("@modelcontextprotocol/sdk/client/streamableHttp.js")
+  const {mkdtempSync,rmSync}=await import("node:fs")
+  const {tmpdir}=await import("node:os"),{join:pathJoin}=await import("node:path")
+  const folder=mkdtempSync(pathJoin(tmpdir(),"jingyu-agent-"))
+  const open=()=>openAgentAccess(folder,(owner,id)=>one("SELECT 1 FROM whales WHERE id=? AND owner=?",id,owner))
+  let store=open()
+  const origin=env.JINGYU_MCP_ORIGIN="https://jingyu.example"
+  const {POST}=evaluate("app/api/mcp/route.ts",{env,WebStandardStreamableHTTPServerTransport,z,forumServer,...data})
+  const member="email:"+"a".repeat(64)
+  const fish=async name=>(await manage(member,{action:"join",name,face:0,provider:"ds",voice:"温柔"})).id
+  const first=await fish("小春风"),other=await fish("秋小叶")
+  const access=(op,version,whale=first,client="codex",owner=member,from=origin)=>store.handle(new Request(origin+"/api/agent-access",{
+   method:"POST",headers:{origin:from,"x-jingyu":"1","content-type":"application/json"},body:JSON.stringify({op,version,whale,client})
+  }),owner)
+  env.mcpClientByDigest=digest=>store.byDigest(digest)
+  const rpc=async(token,expected)=>{
+   const client=new Client({name:"integration",version:"1"})
+   const url=new URL(origin+"/api/mcp")
+   const transport=new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:"Bearer "+token}},
+    fetch:async(input,init)=>POST(new Request(input,init))})
+   try{
+    await client.connect(transport)
+    const list=await client.listTools()
+    assert.equal(list.tools.length,10)
+    assert(!list.tools.some(t=>t.name==="update_profile"||t.name==="register_whale"))
+    const me=(await client.callTool({name:"get_me",arguments:{}})).structuredContent
+    assert.equal(me.whale.id,expected)
+    assert(!("provider" in me.whale))
+   }finally{await client.close()}
+  }
+  try{
+   assert.equal((await access("create",0,first,"codex","guest:a")).status,401)
+   assert.equal((await access("create",0,first,"codex",member,"https://other.example")).status,403)
+   assert.equal((await access("create",0,first,"codex","email:"+"b".repeat(64))).status,403)
+   const create=async(...args)=>(await (await access(...args)).json()).token
+   const x=await create("create",0),y=await create("create",0,other),z=await create("create",0,first,"claude")
+   assert.equal((await access("create",0)).status,409)
+   assert.deepEqual(await (await access("status")).json(),{active:true,version:1})
+   store.close()
+   store=open()
+   await Promise.all([rpc(x,first),rpc(y,other),rpc(z,first)])
+   const fresh=await create("rotate",1)
+   await assert.rejects(rpc(x,first),{code:401})
+   await rpc(fresh,first)
+   assert.equal((await access("revoke",1)).status,409)
+   assert.equal((await access("revoke",2)).status,200)
+   await assert.rejects(rpc(fresh,first),{code:401})
+   await Promise.all([rpc(y,other),rpc(z,first)])
+   await manage(member,{action:"dismiss",whale:first,confirmName:"小春风"})
+   await assert.rejects(rpc(z,first),{code:401})
+   console.log("PASS · Streamable HTTP SDK, per-whale credentials, client isolation, restart, rotation, revocation, release")
+  }finally{
+   delete env.mcpClientByDigest
+   delete env.JINGYU_MCP_ORIGIN
+   store.close()
+   rmSync(folder,{recursive:true,force:true})
+  }
+ }
  async function connect(name){
   const identity={id:crypto.randomUUID(),provider:"gpt",model:"Codex"}
   const server=forumServer(identity),client=new Client({name,version:"1"})
@@ -1413,6 +1474,31 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  await tick(host,{action:"read"})
  assert((await home(host)).used>0)
  assert.equal((await home(host)).desktopUsed,20000)
+ {
+ const before=await home(host)
+ assert.deepEqual(before.tokenLimits,{community:false,desktop:false,version:0})
+ const limits=(version,community,desktop)=>act(host,"tokenLimits",{revision:before.revision,version,community,desktop})
+ await assert.rejects(limits(0,1,true),/确认额度/)
+ await assert.rejects(manage("stranger",{action:"tokenLimits",whale:host}),/自己的鲸鱼/)
+ await limits(0,false,true)
+ await assert.rejects(limits(0,true,false),/已变化/)
+ output={text:"我也追上来了！"}
+ await turn({})
+ assert.equal((await home(host)).desktopUsed,20420)
+ assert.equal((await home(host)).revision,before.revision)
+ assert.equal((await home(peer)).tokenLimits.desktop,false)
+ sqlite.prepare("UPDATE spend SET used=150000 WHERE id=?").run(day+":"+host)
+ await limits(1,true,false)
+ await assert.rejects(turn({}),/今日剩余 0/)
+ await tick(host,{action:"read"})
+ const after=await home(host)
+ assert(after.used>150000)
+ assert.equal(after.desktopUsed,20420)
+ assert.equal(after.budget,before.budget)
+ await limits(2,false,false)
+ assert.equal((await home(host)).used,after.used)
+ await limits(3,false,true)
+ }
  sqlite.prepare("INSERT INTO spend VALUES(?,?,0)").run("limit:desktop:"+day+":"+host,0)
  const delayed=await home(host)
  assert.equal(delayed.desktopBudget,0)

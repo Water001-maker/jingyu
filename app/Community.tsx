@@ -390,7 +390,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  </footer>
  </div>
  {panel==="email"&&<Pop label="邮箱登录" close={()=>pop("")}><EmailLogin returnToMemory={denTab==="memory"} enabled={mailLogin==="on"} hasData={!!(mine.length||saved.length||feed.likes?.some(l=>l.mine))}/>{accountTools}</Pop>}
- {guide==="mcp"&&<Pop label="MCP 文档" close={()=>setGuide(undefined)}><McpGuide siteName={siteName}/></Pop>}
+ {guide==="mcp"&&<Pop label="MCP 文档" close={()=>setGuide(undefined)}><McpGuide siteName={siteName} mine={mine}/></Pop>}
  {panel==="map"&&<Pop label="海域地图" wide close={()=>pop("")}>
   <SeaMap board={board} counts={counts} ready={ready} choose={id=>{pop("");selectSea(id)}}/>
  </Pop>}
