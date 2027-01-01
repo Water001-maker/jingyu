@@ -28,24 +28,19 @@ const smoke = process.argv.includes("--smoke") && !app.isPackaged
 const { mac, atlasRoot, nativeTool } = require("./platform.cjs")
 const checkBundle = process.argv.includes("--verify-desktop")
 const verify = checkBundle || process.argv.includes("--verify-guest")
-const teamFile=path.join(app.getPath("userData"),"bay-team.json")
-function savedTeam(){
-  if(smoke||verify||process.argv.some(a=>a.startsWith("--local-")))return
-  try{
-    const ids=JSON.parse(fs.readFileSync(teamFile,"utf8"))
-    if(Array.isArray(ids)&&ids.length===3&&ids.every(id=>typeof id==="string"&&/^[\w-]{1,60}$/.test(id)))
-      return "--bay-team="+ids.join(",")
-  }catch{}
-}
-const bayTeam=process.argv.find(a=>a.startsWith("--bay-team="))||savedTeam()
+const managed = !verify && (!smoke || process.env.PET_CHECK_MANAGED==="1")
+let activeIds = []
+// Only smoke fixtures may inject IDs. The installed app asks the signed-in
+// bay for its roster and never restores an old launch list.
+const bayTeam=smoke && process.argv.find(a=>a.startsWith("--bay-team="))
 const visitingFish=bayTeam||process.argv.find(a=>a.startsWith("--local-fish="))
 const twoRounds=process.argv.find(a=>a.startsWith("--local-rounds="))
 const visitingPeople=twoRounds||process.argv.find(a=>a.startsWith("--local-people="))
 const visitFlag=visitingFish||visitingPeople||process.argv.find(a=>a.startsWith("--local-cats="))
-const trio = !verify && (!smoke || (visitingFish && process.env.PET_CHECK_FORMS === "1")) && visitFlag?.split("=")[1]?.split(",")
+const trio = !managed && smoke && visitingFish && process.env.PET_CHECK_FORMS === "1" && visitFlag?.split("=")[1]?.split(",")
 function partyStatus(state) {
-  if(!trio)return
-  fs.writeFile(path.join(app.getPath("userData"),visitingFish?"local-fish.json":twoRounds?"local-rounds.json":visitingPeople?"local-people.json":"local-cats.json"),JSON.stringify({
+  if(!managed && !trio)return
+  fs.writeFile(path.join(app.getPath("userData"),managed||visitingFish?"local-fish.json":twoRounds?"local-rounds.json":visitingPeople?"local-people.json":"local-cats.json"),JSON.stringify({
     pid:process.pid,time:Date.now(),visible:pet?.isVisible(),state
   }),()=>{})
 }
@@ -88,12 +83,13 @@ function show() {
   send("hidden", false)
 }
 function modeChanged(status) {
-  if (!pet || pet.isDestroyed() || tray.isDestroyed()) return
+  if (!pet || pet.isDestroyed() || tray?.isDestroyed()) return
   send("mode", status)
-  tray.setToolTip("鲸语桌宠 · " + status.label + (status.mode === "auto" ? " · " + status.category : ""))
+  tray?.setToolTip("鲸语桌宠 · " + status.label + (status.mode === "auto" ? " · " + status.category : ""))
   if (status.blocked || manualHide) {
     if (!hidden) {
       hidden = true
+      vision.suspend()
       dragging = false
       hit(false)
       send("suspend")
@@ -206,21 +202,38 @@ function trayMenu() {
   const m = menu(options)
   send("native", true)
   m.once("menu-will-close", () => send("native", false))
-  tray.popUpContextMenu(m)
+  tray?.popUpContextMenu(m)
 }
-function inspect(p) {
-  if (!screenMode || hidden || locked || watching || smoke) return "skip"
-  watching = true
+function inspect(p, page = false, apps = "") {
+  const metadata=apps==="@desktop-check"
+  if ((!screenMode && !apps) || hidden || locked || (watching&&!metadata) || smoke || (warning&&!apps)) return "skip"
+  if(!metadata)watching=true
   const dip = { x: area.x + Math.round(p.x), y: area.y + Math.round(p.y) }
   const point = mac ? dip : screen.dipToScreenPoint(dip)
+  const mode=apps ? "photo" : page ? (mac?"front":"page") : screenMode
+  const args=[mode,String(process.pid),String(point.x),String(point.y)]
+  if(apps)args.push(apps)
+  if (page && !mac) for (const {x,y} of (p.masks||[]).slice(0,4)) {
+    const mask=screen.dipToScreenPoint({x:area.x+Math.round(x),y:area.y+Math.round(y)})
+    args.push(String(mask.x),String(mask.y))
+  }
   return new Promise((resolve) =>
     execFile(
       nativeTool("scene"),
-      [screenMode, String(process.pid), String(point.x), String(point.y)],
-      { windowsHide: true, timeout: 15000, maxBuffer: 256 },
+      args,
+      { windowsHide: true, timeout: 15000, maxBuffer: apps ? 12*1024*1024 : 256 },
       (err, out) => {
-        watching = false
-        resolve(err ? "capture" : out.trim())
+        if(!metadata)watching=false
+        if (err || (!screenMode && !apps) || hidden || locked) return resolve("capture")
+        if(apps)return resolve(out.trim())
+        if (!page) return resolve(out.trim())
+        const [tags,mark]=out.trim().split(" #")
+        const [topic,frame]=tags.split("|")
+        const labels=topic.split(" ")
+        const keys=mac ? [labels.find(k=>k.startsWith("local-"))?.slice(6)||labels[0]] : labels
+        if (!mac && !mark || ["skip","none","ocr","capture","desktop","companion"].includes(keys[0]))
+          return resolve(keys[0])
+        resolve({keys,mark,...(frame?{evidence:frame.split(",")}: {})})
       },
     ),
   )
@@ -242,7 +255,7 @@ async function confirm(type, model) {
       : "允许识别前台窗口的可见区域？"
   const detail = ai
     ? "会发送名片、鱼设、时段和最近两句伙伴台词，使用当前模型及额度，没有每日次数上限。启用屏幕搭话后还会发送固定场景标签。"
-    : "定时使用本机截图与文字识别。截图、窗口标题和原文不保存、不上传。使用 AI 主动搭话或小队看页面时会向对应模型发送固定场景标签。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
+    : "此项只授权本机截图与文字识别，不上传截图、窗口标题或原文。「一起看图」的原图分享另行授权和关闭。小队只讨论前台页面，向模型发送固定的主题和工作线索标签（如查找失败、定时器回调、两项成本的高低），全员使用 DeepSeek Flash 时主伙伴会结合各自的性格标签生成对话，使用主伙伴桌宠额度。聊天记录保存在本机。敏感信息过滤可能遗漏，请在处理私密资料前关闭。"
   const { response } = await dialog.showMessageBox(pet, {
     type: "question",
     message,
@@ -394,6 +407,41 @@ async function paint(data) {
     if (painting === job) painting = null
   }
 }
+// Opt-in local observation of the just-displayed automatic desktop chat.
+// No pixels, OCR, access tokens, window titles or historical messages are logged.
+const {createVision,scopeKey}=require("./vision.cjs")
+let viewReportUntil=managed&&!smoke&&process.argv.includes("--report-desktop-chat")?Date.now()+120*60*1000:0
+let reportedRounds=0
+function viewReport(event,value){
+  if(Date.now()<viewReportUntil)console.log("VIEW "+JSON.stringify({at:Date.now(),event,value}))
+}
+let warning
+function notifyDesktop(){
+  if(warning||!pet?.isVisible()||hidden||locked||activity?.blocked)return false
+  const ticket=Date.now()
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>finish(false),8500)
+    function finish(allowed,masks){
+      clearTimeout(timer)
+      warning=null
+      resolve(allowed&&Date.now()-ticket>=4950&&pet&&!pet.isDestroyed()&&pet.isVisible()&&!hidden&&!locked&&!activity?.blocked&&{masks})
+    }
+    warning={ticket,finish}
+    viewReport("countdown",5)
+    send("desktop-notice",ticket)
+  })
+}
+const vision = createVision({
+  dialog,clipboard:require("electron").clipboard,nativeImage,
+  settings:path.join(app.getPath("userData"),"vision-settings.json"),
+  window:()=>pet, bay:()=>bay, blocked:()=>hidden||locked||!!activity?.blocked,
+  capture:async(p,apps)=>{
+    const value=mac?"skip":await inspect(p,true,apps)
+    if(apps==="@desktop")viewReport("capture",value.includes(" ")?"ok":(["private","large","skip","ocr","capture"].includes(value)?value:"error"))
+    return value
+  },
+  announce:notifyDesktop,report:viewReport,
+})
 ipcMain.handle("ask", async (e, name, data) => {
   if (!trusted(e)) return
   switch (name) {
@@ -403,32 +451,45 @@ ipcMain.handle("ask", async (e, name, data) => {
       return paint(data)
     case "atlas":
       return bay.atlas(data)
-    case "schoolTurn":
-      return bay.schoolTurn(data)
+    case "vision": {
+      const result=await vision.handle(data).catch(()=>({error:"无法读取图片，请选择 8 MB 内的 PNG、JPEG 或 WebP。"}))
+      if(data?.op==="scope"&&data.team?.length>=2&&Date.now()<viewReportUntil)viewReport("scope",{mode:result,key:scopeKey(data),count:data.team.length})
+      if(data?.op==="auto"&&!result?.unchanged)viewReport("ready",!!result?.photo)
+      if(data?.op==="check"&&!result?.same)viewReport("context","changed")
+      return result
+    }
+    case "schoolTurn": {
+      const reply=await bay.schoolTurn(data)
+      if(data.photo&&data.ensemble)viewReport("turn",{count:reply?.lines?.length||0,live:!!reply?.live,stop:reply?.stop,failed:!!reply?.error,retry:!!reply?.retry})
+      return reply
+    }
     case "school":
       return bay.school(data)
     case "talk":
       return bay.talk(data)
     case "auto":
       return confirm("auto", data)
+    case "page": return inspect(data,true)
     case "inspect":
       return inspect(data)
     case "screen":
       if (data === "" || (data === "front" && screenMode === "whole") || (await confirm(data))) setMode(data)
       return screenMode
     case "local-cats":
-      if(!trio)return
+      if(managed ? !activeIds.length : !trio)return
       try {
         const {localCats}=await import("./atlas-library.mjs")
-        return await localCats(atlasRoot,trio,visitingFish?"whale":visitingPeople?"human":"cat")
+        return await localCats(atlasRoot,managed?activeIds:trio,managed||visitingFish?"whale":visitingPeople?"human":"cat")
       } catch {
-        if (!bayTeam) partyStatus("missing")
+        if (!managed && !bayTeam) partyStatus("missing")
         return
       }
     case "init":
       return {
-        localCats:!!trio,localFish:!!trio&&!!visitingFish,bayTeam:!!trio&&!!bayTeam,localPeople:!!trio&&!!visitingPeople,twoRounds:!!trio&&!!twoRounds,
+        managed,localCats:!!trio,localFish:managed||!!trio&&!!visitingFish,bayTeam:managed||!!trio&&!!bayTeam,localPeople:!!trio&&!!visitingPeople,twoRounds:!!trio&&!!twoRounds,
         screenMode,
+        canCapture: !mac,
+        reportView: Date.now()<viewReportUntil,
         reader: app.accessibilitySupportEnabled,
         smoke,
         area,
@@ -444,13 +505,21 @@ ipcMain.handle("ask", async (e, name, data) => {
 ipcMain.on("command", (e, name, data) => {
   if (!trusted(e)) return
   switch (name) {
+    case "desktop-ready":
+      if(warning&&warning.ticket===data?.ticket)warning.finish(data.ready===true,data.masks)
+      break
+    case "view-speech":
+      if(typeof data?.name==="string"&&typeof data.text==="string"&&data.text.length<=120)viewReport("speech",{name:data.name,text:data.text,first:!!data.first})
+      break
+    case "view-end":
+      viewReport("end",{count:data?.count,complete:data?.complete===true,why:data?.why})
+      if(data?.complete&&data.count>=2&&++reportedRounds>=3)viewReportUntil=0
+      break
     case "party-status":
-      if(bayTeam&&!smoke&&trio&&data?.linked&&data.stage==="ready")
-        fs.writeFile(teamFile,JSON.stringify(trio),()=>{})
       partyStatus(data)
       break
     case "leave-team":
-      if(bayTeam&&!smoke)fs.unlink(teamFile,()=>{})
+      if(managed)return
       bay.leaveTeam()
       break
     case "hit":
@@ -525,10 +594,10 @@ async function start() {
   if (mac) Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: "鲸语桌宠", submenu: [{ role: "quit" }] }, { role: "editMenu" }
   ]))
-  tray = new Tray(mac ? icon.resize({ width: 18, height: 18 }) : icon)
-  tray.setToolTip("鲸语桌宠 · 右键打开菜单")
-  tray.on("right-click", trayMenu)
-  tray.on("click", () => {
+  if (!smoke && !verify) tray = new Tray(mac ? icon.resize({ width: 18, height: 18 }) : icon)
+  tray?.setToolTip("鲸语桌宠 · 右键打开菜单")
+  tray?.on("right-click", trayMenu)
+  tray?.on("click", () => {
     if (activity.blocked) trayMenu()
     else if (hidden) {
       manualHide = false
@@ -559,6 +628,7 @@ async function start() {
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: false,
+      offscreen: smoke && !!process.env.PET_RECORD_PLAY,
       devTools: !app.isPackaged,
     },
   })
@@ -595,6 +665,7 @@ async function start() {
     (type, value) => {
       if (type === "snapshot") {
         const id = value.pet?.id ?? null
+        activeIds = id ? [id,...(value.team?.peers||[]).map(p=>p.id)] : []
         if (id !== selected) { painting?.abort(); pickedReference = undefined }
         peers=new Set(value.team?.peers?.map(p=>p.id) || [])
         selected = id
@@ -604,6 +675,7 @@ async function start() {
     },
     smoke || verify,
     bayTeam && trio,
+    managed,
   )
   await pet.loadURL(home)
   const layout = () => display(screen.getDisplayMatching(area))
@@ -665,6 +737,7 @@ async function start() {
   for (const event of ["suspend", "lock-screen"])
     powerMonitor.on(event, () => {
       locked = true
+      vision.suspend()
       send("suspend")
     })
   for (const event of ["resume", "unlock-screen"])
@@ -701,6 +774,13 @@ async function start() {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on("second-instance", (_event, argv) => {
+    if(argv.includes("--refresh-vision")){
+      if(!mac&&managed&&!smoke){
+        vision.reload()
+        send("reload-vision")
+      }
+      return
+    }
     if(argv.includes("--tour")){
       if (!manualHide && !locked && !activity?.blocked) send("action","tour")
       return
@@ -709,7 +789,7 @@ else {
       if (!manualHide && !locked && !activity?.blocked) send("action","looks")
       return
     }
-    if(bayTeam&&argv.includes("--school-chat")){
+    if((managed||bayTeam)&&argv.includes("--school-chat")){
       if (!manualHide && !locked && !activity?.blocked) send("school-chat")
       return
     }

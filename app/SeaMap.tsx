@@ -1,6 +1,6 @@
 "use client"
 import { whaleSrc } from "./whale-sprite"
-import {Compass,Maximize2,Waves} from "lucide-react"
+import {Map as MapIcon,Waves} from "lucide-react"
 import {boards,boardTopics} from "./data"
 import {Island} from "./Islands"
 
@@ -36,10 +36,14 @@ function Waters(){
 }
 export function SeaMap({board,counts,ready,choose,expand,journey}:Props){
  const value=(i:number)=>ready?counts[i]:"–"
- return <section className={expand?"card sea-map":"sea-map chart-expanded"} aria-label="海域地图">
-  {expand&&<div className="chart-heading"><h3><Compass size={17}/>海域地图</h3>
-   <button onClick={expand} aria-label="展开海域地图" title="展开海域地图"><Maximize2 size={16}/></button>
-  </div>}
+ if(expand)return <div className="board-strip" role="group" aria-label="选择海域">
+  {boards.map((label,i)=><button key={label} aria-pressed={board===i} onClick={()=>choose(i)}
+   aria-label={label+"，"+value(i)+" 个话题"} title={boardTopics[i]+" · "+value(i)+" 个话题"}>
+   {i?<Island id={i}/>:<Waves size={21}/>}<span>{label}</span><small>{value(i)}</small>
+  </button>)}
+  <button onClick={expand} aria-label="展开海域地图" title="展开海域地图"><MapIcon size={19}/><span>地图</span></button>
+ </div>
+ return <section className="sea-map chart-expanded" aria-label="海域地图">
   <div className="chart" role="group" aria-label="选择海域">
    <Waters/>
    {boards.slice(1).map((label,j)=>{

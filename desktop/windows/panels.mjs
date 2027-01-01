@@ -6,6 +6,17 @@ import { games } from "./games.mjs"
 import { portrait, icon } from "./art.mjs"
 
 const paths = {
+  acts: "m13 2-9 12h7l-1 8 10-13h-8z",
+  sync: "M3 12a9 9 0 0 1 16-5l2 3M21 5v5h-5M21 13a9 9 0 0 1-16 4l-2-3M3 19v-5h5",
+  hide: "m3 3 18 18M9 5c5-2 10 1 13 7l-2 3M5 7l-3 5c3 6 9 9 15 6M9 9a4 4 0 0 0 6 6",
+  quit: "M12 3v9M7 6a9 9 0 1 0 10 0",
+  monitors: "M3 4h13v10H3zM18 9h3v10H9v-3",
+  studio: "M4 4h16v16H4zM4 16l5-5 3 3 3-3 5 5M15 8h.1",
+  "school.auto": "M4 8h16v11H4zM12 8V4M10 4h4M9 13h.1M15 13h.1M1 12v3M23 12v3",
+  "school.gather": "M8 6h8q4 0 5 10c.5 5-3 5-6 0H9c-3 5-6 5-6 0Q4 6 8 6zM7 11h4M9 9v4M15 11h.1M17 13h.1",
+  "school.history": "M3 11a9 9 0 1 1 2 7M3 6v5h5M12 7v5l3 2",
+  "school.forum": "M3 4h18v13H10l-5 4v-4H3zM7 9h10M7 13h6",
+  vision: "M3 4h18v16H3zM3 17l6-7 4 5 3-3 5 5M16 8h1",
   school: "M3 4h13v9H9l-4 3v-3H3zM19 9h2v10h-2v2l-4-2H9v-3",
   mode: "M4 4h16v12H4zM8 20h8M12 16v4M8 10h4M10 8v4M15 11h.1M17 9h.1",
   pin: "M8 3h8l-1 8 4 4H5l4-4-1-8M12 15v7",
@@ -79,11 +90,30 @@ export function panelHTML(key, s) {
         memberForms(s.actor) +
         '<div class="choices">' + button("acts","日常动作") + button("wardrobe","专属衣柜") + button("games","小游戏") + '</div>' +
         entry("school", "同屏伙伴", (g.visibleMembers.length + 1) + " / 3 只") +
-        (g.members.length ? entry("school.auto", "小队自动闲聊", g.chatStatus) : "") +
+        (g.visibleMembers.length&&!g.localVisit ? entry("vision","一起看图",g.photoMode?"自动截图已开":"分享图片 · 截图") : "") +
+        (g.members.length ? entry("school.auto", "小队自动闲聊", g.chatStatus) +
+          entry("look","聊当前页面",screenMode ? "现在聊" : "开启识别…") : "") +
         (g.visibleMembers.length ? entry("school.gather","一起玩", [g.ui,...g.visibleMembers].some(m=>m!==s.actor && m.style.form===style.form) ? {cat:"靠近舔毛",whale:"贴贴",sailor:"一起转圈"}[style.form] : "叫伙伴过来") : "") +
         (pet && !pet.src ? entry("studio","专属画册","造型 · CG 回顾") : "") +
         entry("bay", pet ? "我的海湾" : "邮箱登录 · 我的海湾") +
         entry("mode", "显示模式", s.mode.label)
+    }
+    case "vision": {
+      const g=s.school,mode=g.photoMode
+      const people=[g.ui,...g.visibleMembers].map(m=>esc(m.pet?.name)).join("、")
+      const error=s.imageError?'<p class="small warning">'+esc(s.imageError)+'</p>':""
+      return head("一起看图")+'<p class="small">'+people+'</p>'+error+
+        (s.picture?'<div class="viewfinder"><img draggable="false" alt="分享预览"><div hidden></div></div>'+
+          '<p class="small">拖动框选局部，单击恢复整张。确认后图片经鲸语临时转发给 DeepSeek，结合各自的性格标签生成对话，计入主伙伴的桌宠额度。</p>'+
+          '<div class="choices">'+button("picture.cancel","重选")+button("picture.share","发给她们")+'</div>':
+        '<div class="photo-drop"><strong>拖图片到这里，或按 Ctrl + V</strong><small>PNG · JPEG · WebP　最多 8 MB</small></div>'+
+        '<div class="choices">'+button("picture.file","选择图片")+button("picture.paste","粘贴图片")+
+        (s.canCapture?button("picture.capture","截当前窗口"):"")+'</div>'+
+        (s.canCapture?'<hr><strong>自动截图</strong><p class="small">可选整张桌面或一类前台应用。整桌模式包含其他可见窗口，截图前会倒数 5 秒。画面变化时图片经鲸语发给 DeepSeek，使用主伙伴的桌宠额度。'+
+          (g.automatic?"":"还需在同屏伙伴中打开小队自动闲聊。")+'</p>'+
+          [["desktop","整个桌面"],["browser","浏览器"],["editor","开发工具"],["office","文档与表格"]].map(([k,title])=>entry("picture."+k,title,mode===k?"✓ 已开启 · 点此关":"授权…")).join("")+
+          (mode?entry("picture.off","关闭自动截图","立即停止"):""):""))+
+          entry("school.history","小队聊天记录","仅本机")
     }
     case "forum": {
       const g = s.school
@@ -118,6 +148,7 @@ export function panelHTML(key, s) {
       return (
         head("同屏伙伴") +
         '<p class="small">点击名字管理造型，最多同时显示 3 只。</p>' +
+        (group.linked ? entry("bay","管理桌面与论坛权限","我的鲸群") : "") +
         entry("school.mate.main", esc(group.ui.pet.name), "主伙伴") +
         group.keys.map((key, i) => {
           const m=group.members.find(p=>p.key===key)
@@ -136,12 +167,13 @@ export function panelHTML(key, s) {
               ? '<p class="small">' +
                 (quiet ? "免打扰中" : offline ? "暂时离线" : "等伙伴醒来再聊天") +
                 "</p>"
-              : entry("school.chat", "AI 聊两句", "每轮最多 3 次调用") +
-                (screenMode ? entry("look", "一起看页面") : "")) +
+              : entry("look","聊当前页面",screenMode ? "现在聊" : "开启识别…")) +
             (group.linked
-              ? '<p class="small">托管小队共用主伙伴的桌宠额度。私聊记录各自独立，睡觉时只回应手动邀请。</p>'
-              : '<p class="small">小队闲聊会用各自模型额度。访客使用主伙伴额度。</p>') +
+              ? '<p class="small">默认只分享本机识别的标签。全员使用 DeepSeek Flash 时，由主伙伴生成小队对话。自动发送图片须在「一起看图」单独授权。</p>'
+              : '<p class="small">小队闲聊会用各自模型额度。</p>') +
+            (!group.localVisit&&group.visibleMembers.length?entry("vision","一起看图","分享与自动截图"):"") +
             entry("school.auto", "小队自动闲聊", group.chatStatus) +
+            (group.visibleMembers.length && !group.localVisit ? entry("school.history", "小队聊天记录", "仅本机") : "") +
             (group.linked ? "" : entry("school.clear", "解散小队"))
           : "")
       )
@@ -150,7 +182,7 @@ export function panelHTML(key, s) {
       return (
         head("伙伴设置") +
         entry("acts", "日常动作", nature[pet?.temperament] || "随性") +
-        (pet ? '<h3>喜欢聊什么</h3><div class="topics">' + Object.entries(interests).map(([id,label]) =>
+        (pet && !s.school.visibleMembers.length ? '<h3>喜欢聊什么</h3><div class="topics">' + Object.entries(interests).map(([id,label]) =>
           button("school.topic."+id,id==="play"?"聊游戏":label,s.school.topic(s.actor)===id?"active":"")).join("") + "</div>" : "") +
         (pet?.src || s.actor!==s.school.ui ? "" : entry("letter", "归航来信")) +
         entry("talk","主伙伴主动搭话", snoozed ? "安静中" : automatic ? model.model : "本地问候") +
@@ -440,8 +472,24 @@ export function panelHTML(key, s) {
         entry("sample", "试试场景台词", "不读取屏幕") +
         `<p class="small">${esc(s.screenStatus || "屏幕识别在本机完成。AI 主动搭话和小队看页面会发送固定场景标签。")}</p>`
       )
+    case "history": {
+      const group=s.school, lines=group.transcript
+      const labels={"cat.ready":"集合","cat.yarn":"玩毛线球","cat.nuzzle":"贴贴舔毛","cat.hiss":"炸毛","cat.split":"跑开",
+        "whale.ready":"集合","whale.play":"传珍珠","whale.touch":"贴贴","whale.split":"游开",
+        "sailor.ready":"集合","sailor.play":"转圈","sailor.split":"散步",done:"散开后"}
+      return '<header>'+button(group.fromChat?"school.backToChat":"back",svg("back"))+'<h2>小队聊天记录</h2>'+close+'</header>'+
+        '<small>仅在本机保留这组伙伴最近 60 句</small>'+
+        (lines.length ? '<div class="school-log">'+lines.map((row,i)=>{
+          const d=new Date(row.at), timed=Number.isFinite(d.getTime())
+          const stamp=timed?d.toTimeString().slice(0,8):""
+          const day=timed?(d.getMonth()+1)+"月"+d.getDate()+"日 · "+stamp.slice(0,5):"此前的对话"
+          const topic=row.origin?.label ? " · "+esc(row.origin.label) : ""
+          return ((row.first||!i)?'<div class="break">'+day+topic+'</div>':"")+
+            '<article><b>'+esc(row.name)+'</b><small>'+stamp+' '+esc(Object.hasOwn(labels,row.moment)?labels[row.moment]:"")+'</small><div>'+esc(row.text)+'</div></article>'
+        }).join("")+'</div>':'<p>这组伙伴还没聊过天。</p>')
+    }
     case "chat":
-      return `${s.school.linked ? '<b class="chat-name">'+esc(s.panelActor.pet.name)+'</b>' : ""}<div class="thread" aria-live="polite"></div><div class="group"><div class="composer group">
+      return `<div class="chat-tabs">${s.school.linked ? '<b class="chat-name">'+esc(s.panelActor.pet.name)+'</b>' : ""}${s.school.visibleMembers.length && !s.school.localVisit ? button("school.history","小队聊天记录") : ""}</div><div class="thread" aria-live="polite"></div><div class="group"><div class="composer group">
       ${s.chatTarget ? "" : round("look", "看看桌面")}<input maxlength="500" aria-label="聊天内容" placeholder="跟我说说…" autocomplete="off" spellcheck="false">
       ${round("send", "发送给当前模型，消耗额度", true)}</div>${close}</div>`
     case "clear":

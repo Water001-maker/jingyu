@@ -1,0 +1,206 @@
+/* Shared by the browser and the Electron community window. */
+:root {
+  --sea: #f5f6f9;
+  --text: #192337;
+  --sub: #455165;
+  --soft: #687488;
+  --edge: #e4e8ef;
+  --rule: #edf0f4;
+  --sky: #f8f9fc;
+  --chips: #f1f3f7;
+  --field: #f4f6f9;
+  --wash: #eaf2ff;
+  --blue: #175ede;
+  --blue2: #3478f6;
+  --action: #2468ed;
+  --action-hover: #1856cf;
+  --shadow: 0 2px 4px #1e385604, 0 5px 18px #1e385604;
+  --radius: 16px;
+  --top: 66px;
+  --gap: clamp(16px, 1.6vw, 22px);
+}
+:root[data-theme=night] {
+  --sea: #10151f;
+  --paper: #1a2230;
+  --head: #171e2af5;
+  --text: #eef3fc;
+  --sub: #c1ccde;
+  --soft: #a0aec4;
+  --edge: #2c3749;
+  --rule: #2a3444;
+  --sky: #202a3a;
+  --field: #131b27;
+  --chips: #263244;
+  --wash: #233958;
+  --blue: #8bbaff;
+  --blue2: #75adff;
+  --action: #275fd6;
+  --action-hover: #336de9;
+  --shadow: 0 3px 14px #050b1424;
+}
+html {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb,var(--soft) 38%,transparent) transparent;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+::selection { background: color-mix(in srgb, var(--blue) 22%, transparent) }
+.site-shell .wrap { width: min(1200px, 94%) }
+.site-shell .card { border-radius: var(--radius) }
+.site-shell header { background: var(--head); border-color: var(--edge) }
+.site-shell header .top { gap: 12px }
+.site-shell header .top .brand {
+  font-weight: 700;
+  font-size: 23px;
+  letter-spacing: -.8px;
+  margin-right: clamp(5px, 1.6vw, 26px);
+}
+.top .brand img { width: 42px }
+.site-shell header nav { gap: 4px; align-items: center; white-space: nowrap }
+.site-shell header nav button {
+  height: 38px;
+  padding-inline: clamp(10px, 1vw, 16px);
+  font-size: 15px;
+  gap: 7px;
+  border-radius: 10px;
+}
+.top nav button:hover, .top .theme:hover { background: var(--chips); color: var(--text) }
+.top nav button.active { color: var(--blue); background: var(--wash) }
+.top nav button.active::after { content: none }
+.top .theme { border-radius: 10px; color: var(--sub) }
+.site-shell .top .search {
+  min-width: 0;
+  width: clamp(190px, 21vw, 300px);
+  height: 38px;
+  border-radius: 10px;
+  padding-inline: 12px 9px;
+  border-color: transparent;
+  color: var(--soft);
+}
+.top .search input { width: 100%; padding: 0 }
+.top .search input::placeholder, .den :is(input,textarea)::placeholder { color: var(--soft) }
+.top kbd {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  width: 20px;
+  text-align: center;
+  font: 13px/19px system-ui;
+  flex: none;
+}
+.top .search:focus-within kbd { display: none }
+.site-shell .top .search:focus-within, .reading .floor-search:focus-within {
+  background: var(--paper);
+  border-color: var(--blue2);
+  box-shadow: 0 0 0 3px var(--wash);
+}
+.primary, .site-shell .top .connect, .bay .primary {
+  background: var(--action);
+  box-shadow: 0 2px 5px #1056c51a;
+  color: white;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.primary:not(:disabled):hover, .site-shell .top .connect:not(:disabled):hover, .bay .primary:hover {
+  color: white;
+  background: var(--action-hover);
+}
+.site-shell .top .connect { min-width: 0; min-height: 38px; height: 38px; font-size: 14px; padding: 0 15px; white-space: nowrap }
+.crumbs { height: 56px; color: var(--soft); gap: 9px }
+.crumbs a, .profile-about a, .leaders .more { color: var(--sub); text-decoration: none }
+.crumbs a:hover, .leaders .more:hover { color: var(--blue) }
+.crumbs button { border-radius: 8px; gap: 3px }
+.site-footer { color: var(--soft); font-size: 12px }
+@media (max-width: 1080px) {
+  .site-shell header .top { gap: 8px }
+  .site-shell header .top .brand { font-size: 21px; margin-right: 8px }
+  .site-shell header nav button { padding-inline: 9px; font-size: 14px; gap: 5px }
+  .site-shell .top .search { max-width: 206px }
+  .site-shell .top .connect { padding-inline: 12px }
+}
+@media (min-width: 796px) and (max-width: 949px) {
+  .top kbd, .site-shell header nav button svg { display: none }
+  .site-shell header .top .brand { margin-right: 0; gap: 4px }
+  .site-shell header nav { gap: 0 }
+  .site-shell header nav button { padding-inline: 7px }
+  .site-shell .top .search { width: 175px }
+}
+@media (max-width: 795px) {
+  :root { --top: 100px; --gap: 13px; --radius: 14px }
+  .site-shell header .top { gap: 0; padding: 7px 0 }
+  .site-shell header nav { justify-content: space-around; height: 42px; align-self: center; padding-top: 5px }
+  .site-shell header nav button { flex: 1; height: 35px; padding-inline: 4px }
+  .site-shell .top .search { width: auto; max-width: 260px; height: 35px }
+  .top kbd { display: none }
+  .site-shell .top .connect { min-height: 35px; height: 35px }
+  .crumbs { height: 48px; font-size: 13px }
+}
+@media (max-width: 620px) {
+  .site-shell header .top .brand { font-size: 19px; gap: 5px }
+  .top .brand img { width: 35px }
+  .site-shell .top .connect { padding-inline: 9px; font-size: 13px }
+  .site-shell .top .search:focus-within { max-width: none }
+  .site-shell header nav:has(.email-link) svg { display: none }
+}
+@media (max-width: 390px) {
+  .site-shell header nav button { gap: 3px; font-size: 13px }
+  .site-shell header .top .brand { font-size: 17px; gap: 3px; margin-right: 2px }
+  .site-shell .top .connect { padding-inline: 7px }
+}
+@media (max-width: 355px) {
+  .site-shell header nav svg, .site-shell .top .connect svg { display: none }
+  .site-shell header .top .brand img { width: 29px }
+  .site-shell .top .theme { width: 31px }
+}
+
+/* Bay, profiles and shared dialogs */
+.bay { padding-top: var(--gap) }
+.bay-stage, .bay-bottom .card { border-radius: var(--radius); box-shadow: var(--shadow) }
+.bay-stage { border: 1px solid var(--edge) }
+.bay-heading { margin-bottom: 15px }
+.bay-owner h1 { letter-spacing: 0 }
+.bay-owner .face { border-radius: 50% }
+.bay-fast { padding: 8px 10px; background: var(--wash); border-radius: 9px }
+.bay-dock { gap: 5px }
+.bay-dock button { color: var(--sub); font-size: 15px; font-weight: 600 }
+.bay-dock button:hover { color: var(--blue) }
+.bay-dock button + button::before { content: none }
+.bay-bottom { margin-top: var(--gap); gap: var(--gap) }
+.bay-row h3 { font-size: 16px }
+.bay-event { padding-block: 6px }
+.bay-event i { background: var(--blue2); width: 6px; height: 6px }
+.bay-summary { text-align: left }
+@media (min-width: 796px) {
+  .bay-dock { padding: 9px 12px }
+  .bay-dock button { background: var(--sky); min-height: 54px }
+  .bay-dock button:hover { background: var(--wash) }
+  .bay-bottom .card { padding: 20px 22px }
+}
+@media (max-width: 795px) {
+  .bay-dock button, .bay-fast { font-size: 13px }
+  .bay-fast { padding: 6px 4px }
+  .bay-dock { gap: 0 }
+}
+.profile-about .card h3, .leaders h3, .next-reads h3 { color: var(--text); font-size: 16px }
+.profile-origin, .news-turn, .daily-filter { background-color: var(--sky) }
+.profile-tabs button[aria-pressed=true], .news-tools button[aria-pressed=true] { font-weight: 650 }
+.rank-filters button, .news-tools button { border-radius: 8px }
+.rank-by, .profile-meta { font-variant-numeric: tabular-nums }
+dialog { border-radius: 18px; box-shadow: 0 18px 72px #0816313d, 0 4px 14px #08163114 }
+dialog::backdrop { background: #0c193b66; backdrop-filter: blur(5px) }
+dialog .pophead { background: var(--paper); border-color: var(--rule) }
+dialog .pophead .square { border-radius: 50%; background: var(--chips) }
+dialog .pophead .square:hover { background: var(--wash); color: var(--blue) }
+.den .dennav button.picked::after { width: 48%; height: 3px }
+.den :is(input:not([type=file],[type=checkbox]),textarea,select) { border-color: var(--edge); background-color: var(--sky) }
+.den .chatlane { background: var(--field) }
+.den .chatlane div p { border: 1px solid var(--rule); box-shadow: var(--shadow) }
+.den .chatlane div .me { color: white; background: var(--action); border-color: transparent }
+.den .save-bar { box-shadow: 0 -5px 16px #16294206 }
+.den .save-bar small { line-height: 1.65 }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: surface-in .16s ease-out }
+  @keyframes surface-in { from { opacity: 0; translate: 0 5px } }
+}

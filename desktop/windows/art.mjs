@@ -143,7 +143,10 @@ export function portrait(c, style, pose = {}) {
     transitions.delete(c)
     return render(c, style, pose)
   }
-  const mode = style.form + "/" + (pose.asleep ? "sleep" : pose.touch?.kind || "awake")
+  const cat = style.form==="cat" && !pose.asleep && !pose.touch
+  const activity = pose.running ? "stride" : pose.act || "idle"
+  const mode = style.form + "/" + (pose.asleep ? "sleep" : pose.touch?.kind ||
+    (cat ? activity+(pose.right ? "/right":"/left") : "awake"))
   let state = transitions.get(c)
   if (!state) {
     state = { mode }
@@ -153,7 +156,12 @@ export function portrait(c, style, pose = {}) {
     state.from = state.last
     state.mode = mode
     state.start = pose.now
-    state.duration = pose.asleep ? 185 : pose.touch ? 92 : 125
+    const prior = state.from?.pose
+    const planted = cat && state.from?.style.form==="cat" && !prior.asleep && !prior.touch && !pose.airborne
+    const turning = planted && prior.right!==pose.right
+    state.duration = pose.asleep ? 185 : pose.touch ? 92 : turning ? 190 : cat ? 124 : 125
+    state.turning = turning
+    state.plant = planted && (pose.social || prior.social)
   }
   state.last = { style:{ ...style }, pose }
   if (!state.from || pose.now - state.start >= state.duration) {
@@ -161,6 +169,23 @@ export function portrait(c, style, pose = {}) {
     return render(c, style, pose)
   }
   const blend = smooth((pose.now - state.start) / state.duration)
+  // The cat sheets have side views only. Plant on a closed-eye drawing
+  // before changing direction, then step out of it. Keep one opaque face.
+  if (state.turning || state.plant) {
+    const pivot = Math.sin(Math.PI*blend)
+    const facing = blend < .5 ? state.from : state.last
+    const blink = state.turning && !state.from.pose.running && blend > .16 && blend < .71
+    const frame = blink ? { ...pose, right:facing.pose.right, running:false, effort:0,
+      act:"", social:false, sleepy:true, dx:0, dy:0, stride:null } : facing.pose
+    c.save()
+    c.translate(0,44)
+    c.rotate((facing.pose.right ? 1 : -1)*.048*pivot)
+    c.scale(1+(state.turning ? -.07 : .025)*pivot,1-.085*pivot)
+    c.translate(0,-44)
+    render(c,facing.style,frame)
+    c.restore()
+    return
+  }
   const layer = state.layer ??= surface(c.canvas.width, c.canvas.height)
   const transform = c.getTransform()
   c.save()
@@ -215,6 +240,12 @@ function render(c, { form, design, avatarRig, coat, catAtlas, fishAtlas, catPrev
     c.translate(0, -pivot)
   }
   c.scale(flip, 1)
+  if (pose.feeling && !touch) {
+    const {sway,tilt,lift} = pose.feeling
+    c.translate(sway,38-lift)
+    c.rotate(tilt)
+    c.translate(0,-38)
+  }
   if (form === "whale") {
     const swim = sin(phase)
     const stroke = Math.round(
@@ -235,6 +266,7 @@ function render(c, { form, design, avatarRig, coat, catAtlas, fishAtlas, catPrev
       design,
       arcade: pose.arcade,
       cuddle: pose.cuddle,
+      social: pose.social, breathing:pose.breathing, hop:pose.hop, reach:pose.reach,
       staticPose: pose.staticPose,
       touch,
       act,

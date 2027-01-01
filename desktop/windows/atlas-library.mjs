@@ -39,12 +39,13 @@ export async function localPair(root,version,total=2){
   return {state:"ready",done:fish?3:2,...(fish?{fish:asUrl(fish)}:{}),version,cat:asUrl(cat),human:asUrl(human)}
 }
 
-// IDs are explicitly selected at launch, never supplied by a web page.
+// Only the main process supplies IDs from the authenticated roster.
 export async function localCats(root,ids,kind="cat") {
-  if(ids.length!==3||new Set(ids).size!==3)throw Error("请选择三位不同的伙伴")
+  if(!ids.length||ids.length>3||new Set(ids).size!==ids.length)throw Error("请选择一至三位不同的伙伴")
   const roster=JSON.parse((await readFile(join(root,"roster.json"),"utf8")).replace(/^\uFEFF/,""))
   return Promise.all(ids.map(async id=>{
     const entry=roster.find(w=>w.id===id)
+    if(!entry && kind==="whale")return {id}
     if(!entry)throw Error("未找到本地伙伴")
     const version=versionOf(id,entry.forms)
     const [cat,human,fish]=await Promise.all(sheetKinds.map(k=>readSheet(root,version,k)))

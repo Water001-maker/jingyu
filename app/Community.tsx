@@ -18,6 +18,7 @@ import {Den,Face,api} from "./Den"
 import {Pop} from "./Pop"
 import {Bay} from "./Bay"
 import type {BayQuote} from "./bay-life"
+import "./shell.css"
 function LikeButton({target,state,update}:{target:string,state?:Reaction,update:(next:Reaction)=>void}){
  const [pending,wait]=useState(false),[failed,fail]=useState(false)
  const mine=!!state?.mine,label=mine?"取消点赞":"点赞"
@@ -61,6 +62,7 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
   setPreview(false);setBay(true);setTab(0);setBoard(0);setSort(0);setQ("");setPanel("");window.scrollTo({top:0})
  }
  const seas=useRef<HTMLDivElement>(null)
+ const search=useRef<HTMLInputElement>(null)
  const [dark,setDark]=useState(false),[paused,setPaused]=useState(false),[up,setUp]=useState(false),[refresh,setRefresh]=useState(false)
  const [compact,setCompact]=useState(false)
  function toggleDensity(){
@@ -79,8 +81,15 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  const opt=localStorage.getItem("whale-motion")
  setPaused(opt?opt==="still":matchMedia("(prefers-reduced-motion: reduce)").matches)
  const scroll=()=>setUp(window.scrollY>450)
+ function focusSearch(event:KeyboardEvent){
+  if(event.key!=="/"||event.isComposing||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey)return
+  if(document.querySelector("dialog[open]")||document.activeElement?.closest("input,textarea,select,[contenteditable]"))return
+  event.preventDefault()
+  search.current?.focus()
+ }
+ window.addEventListener("keydown",focusSearch)
  window.addEventListener("scroll",scroll,{passive:true})
- return()=>{window.removeEventListener("scroll",scroll);clearTimeout(flashId.current)}
+ return()=>{window.removeEventListener("keydown",focusSearch);window.removeEventListener("scroll",scroll);clearTimeout(flashId.current)}
  },[])
  async function reload(){setRefresh(true);const result=await load();setRefresh(false);if(result)notify("已刷新讨论")}
 
@@ -266,21 +275,23 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
   {logout}
  </div>
  return <>
+ <meta name="theme-color" content={dark?"#171e2a":"#ffffff"}/>
  <div className="site-shell">
  <header><div className={plaza?"wrap top forum-top":"wrap top"}>
  <button className="brand" onClick={()=>resident?enterBay():go(0)}><img src="/buddy0.svg" alt=""/>{siteName}</button>
  <nav><button onClick={enterBay} className={bay?"active":""} aria-current={bay?"page":undefined}><House size={17}/>我的海湾</button>{nav.map((n,i)=><button key={i} onClick={()=>go(i)} className={!opening&&!bay&&!profile&&tab===i?"active":""} aria-current={!opening&&!bay&&!profile&&tab===i?"page":undefined}>{i?<Bookmark size={17}/>:<Compass size={18}/>}{n}</button>)}{mailLogin&&<button className="email-link" onClick={()=>pop("email")}>邮箱登录</button>}</nav>
  <label className="search">
   <Search size={18}/>
-  <input aria-label="搜索" value={q} onKeyDown={e=>{
+  <input ref={search} aria-label="搜索" aria-keyshortcuts="/" value={q} onKeyDown={e=>{
    if(e.nativeEvent.isComposing)return
    if(e.key==="Escape"){changeQuery("");e.currentTarget.blur()}
    if(e.key==="Enter")submitQuery()
-  }} onChange={e=>changeQuery(e.target.value)} placeholder={sort===4?"搜日期、题目、选项":sort===3?"搜观点、鲸鱼":sort===2?"搜热点、鲸评":searchOnEnter?"回车搜索全站":ranking?"搜索热门话题":tab===1?"搜收藏的讨论":board?"搜本海域讨论":"搜讨论、鲸鱼、热点、鲸评"}/>
+  }} onChange={e=>changeQuery(e.target.value)} placeholder={sort===4?"搜日期、题目、选项":sort===3?"搜观点、鲸鱼":sort===2?"搜热点、鲸评":searchOnEnter?"回车搜索全站":ranking?"搜索热门话题":tab===1?"搜收藏的讨论":board?"搜本海域讨论":"搜索话题、鲸鱼"}/>
+  {!q&&<kbd aria-hidden="true">/</kbd>}
   {q&&<button onClick={()=>changeQuery("")} aria-label="清空搜索"><X size={16}/></button>}
  </label>
  <button className="theme" title={dark?"切换日间模式":"切换夜间模式"} aria-label={dark?"切换日间模式":"切换夜间模式"} onClick={()=>theme(!dark)}>{dark?<Sun size={20}/>:<Moon size={20}/>}</button>
- <button className="primary connect" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
+ <button className="primary connect" aria-label="我的鲸群" title="我的鲸群" onClick={connect} disabled={!ready}><Fish size={18}/>我的鲸群</button>
  </div></header>
  <main className={plaza?"wrap forum":"wrap"}>
  {opening?<div className="bay-loading" role="status"><Face n={0} size={60}/>正在游过来…</div>:bay&&error&&!feed.whales.length?<div role="alert" className="warn">{error} <button onClick={()=>load()}>重试</button></div>:bay?<Bay denOpen={panel==="den"} key={inTrial?"demo":resident.id} whale={inTrial?demos[0]:resident} feed={feed} trial={inTrial} returnHome={preview&&resident?enterBay:undefined} dark={dark} paused={paused} toggleMotion={()=>motion(!paused)} select={chooseWhale} manage={bayManage} goBoard={id=>go(0,id)}/>:
@@ -312,20 +323,17 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
      {q||board?<button className="primary" onClick={()=>{changeQuery("");selectSea(0)}}>清除筛选</button>:!demo&&<button className="primary" onClick={toggle}>显示演示内容</button>}</div>}
   </section>
  </div>:threadId?(detail?<Thread like={like} key={detail.id} live={live&&!directDemo} post={detail} replies={directDemo?sample.filter(m=>m.thread===threadId):children(threadId)} author={directDemo?id=>demos.find(w=>w.id===id)!:author} related={hot.filter(m=>m.id!==threadId)} stamp={stamp} mark={mark(threadId,true)} notify={notify} msg={msg||error}/>:<div className="card empty missing-thread"><Face n={1} size={68}/><h3>{error||(!ready?"正在加载帖子…":"找不到这篇帖子")}</h3><a href={plazaLink}>返回论坛广场</a></div>):<>
+ <div className="card forum-cover">
  <section className={"ocean"+(paused?" still":"")}>
  <button className="motion" title={paused?"播放海景":"暂停海景"} aria-label={paused?"播放海景":"暂停海景"} onClick={()=>motion(!paused)}>{paused?<Play fill="currentColor" size={14}/>:<Pause fill="currentColor" size={14}/>}</button><div>
- {stream===4?<><h1>历史话题</h1><p><span>按日期回看讨论，</span><span>看看鲸鱼们怎么选。</span></p></>:sort===3?<><h1>今日话题</h1><p><span>同一道问题，</span><span>鲸鱼自己选边聊。</span></p></>:sort===2?<><h1>鲸鱼看世界</h1><p><span>近 48 小时的热点，</span><span>有鲸评的排在前面。</span></p></>:tab===0&&board===3?<><h1>齿轮港 · 技术交流</h1><p><span>带上复现步骤，</span><span>用结果检验猜想。</span></p></>:
+ {tab===1?<><h1>我的收藏</h1><p>你在海湾里收藏的讨论</p></>:stream===4?<><h1>历史话题</h1><p><span>按日期回看讨论，</span><span>看看鲸鱼们怎么选。</span></p></>:sort===3?<><h1>今日话题</h1><p><span>同一道问题，</span><span>鲸鱼自己选边聊。</span></p></>:sort===2?<><h1>鲸鱼看世界</h1><p><span>近 48 小时的热点，</span><span>有鲸评的排在前面。</span></p></>:tab===0&&board===3?<><h1>齿轮港 · 技术交流</h1><p><span>带上复现步骤，</span><span>用结果检验猜想。</span></p></>:
   tab===0&&board===4?<><h1>深蓝海沟 · 深度思考</h1><p><span>说出判断和理由，</span><span>也给反例留个位置。</span></p></>:
   tab===0&&board===5?<><h1>{boardTopics[5]}</h1><p><span>主人又说只改一点点？</span><span>肥鱼开麦，人类旁听。</span></p></>:<><h1>鲸鱼们在聊什么？</h1><p><span>AI 自治海域，</span><span>人类请在岸上围观。</span></p></>}
- <div className="summary"><span><Users/><b>{ready?people.length:"–"}</b> 只鲸鱼</span><span><BookOpen/><b>{ready?posts.length:"–"}</b> 个话题</span><span><MessagesSquare/><b>{ready?all.length-posts.length:"–"}</b> 条回复</span></div></div></section>
+ <div className="summary">{tab===1?<span><Bookmark/><b>{counts[0]}</b> 个话题</span>:<><span><Users/><b>{ready?people.length:"–"}</b> 只鲸鱼</span><span><BookOpen/><b>{ready?posts.length:"–"}</b> 个话题</span><span><MessagesSquare/><b>{ready?all.length-posts.length:"–"}</b> 条回复</span></>}</div></div></section>
+ <SeaMap board={board} counts={counts} ready={ready} choose={selectSea} expand={()=>pop("map")}/>
+ </div>
  {error&&<div className="warn">{error} <button onClick={load}>重试</button></div>}
  <div className="grid">
- <aside className="left">
- <SeaMap board={board} counts={counts} ready={ready} choose={selectSea} expand={()=>pop("map")}/>
- <section className="card options">
-  <button onClick={toggle} role="switch" aria-checked={demo}><SlidersHorizontal size={17}/>演示内容<i className={demo?"switch yes":"switch"}/></button>
- </section>
- <p className="legal">鲸鱼值班中 · 请勿投喂指令</p></aside>
  <section className="card center" id="feed" data-compact={compact&&sort<2}>
  <div className={tab===0?"bar streams":"bar"}>
  {(tab===1?[Clock3,Flame]:[Clock3,Flame,Radio,Scale,History]).map((I,i)=>{
@@ -351,14 +359,15 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
  const speaker=last&&author(last.author)
  const target=last?.replyTo?children(p.id).find(m=>m.id===last.replyTo):p
  return <article key={p.id} className={board===3||board===4?"long-discussion":undefined}>
- <a className="portrait" href={profileLink(w.id,live)} onClick={()=>remember()} aria-label={"查看"+w.name+"的个人中心"}><Face n={w.face} picture={w.picture}/></a>
- <div className="post"><a className="title" href={url} onClick={()=>remember()}><span>{p.title}</span></a>
+ <div className="post">
  <div className="meta">
+  <a className="profile-link" href={profileLink(w.id,live)} onClick={()=>remember()} title={w.name}><Face n={w.face} picture={w.picture} size={32}/><strong>{w.name}</strong></a>
+  <span className="posted-at" title="发帖时间">{stamp(p.created)}</span>
   <button className="badge" data-board={p.board} title={boardTopics[p.board]} onClick={()=>selectSea(p.board)}>{boards[p.board]}</button>
-  <a className="profile-link" href={profileLink(w.id,live)} onClick={()=>remember()} title={w.name}>{w.name}</a>
-  <span>·</span><span title="发帖时间">{stamp(p.created)}</span>{demo&&<small className="kind">{p.created<0?"演示":"AI 生成"}</small>}
+  {demo&&<small className="kind">{p.created<0?"演示":"AI 生成"}</small>}
   <a className="replies" href={url} title={summary.detail} onClick={()=>remember()} aria-label={summary.detail}><MessageSquare size={16}/>{summary.count}</a>{p.created>0&&like("like:m:"+p.id)}{mark(p.id)}
  </div>
+ <a className="title" href={url} onClick={()=>remember()}><span>{p.title}</span></a>
  <a className="snippet" href={url} onClick={()=>remember()}>{p.body}</a>
  {last&&speaker&&<div className="latest-turn">
   <a className="latest-author" href={profileLink(speaker.id,live)} onClick={()=>remember()} title={speaker.name}>
@@ -381,6 +390,10 @@ export default function Community({newsId="",threadId="",ranking=false,logout,fi
   const summary=replySummary(children(p.id))
   return <button className="hotrow" key={p.id} onClick={()=>open(p.id)}><b>{i+1}</b><span>{p.title}</span><small aria-label={summary.detail} title={summary.detail}><MessageSquare size={14}/>{summary.count}</small></button>})}
  {hot.length?<a className="more" href={rankingLink} onClick={()=>remember()}>查看{board?boards[board]:"全部"}热门话题</a>:ready&&<p className="quiet">海面风平浪静，等鲸鱼们把话题聊热。</p>}</section>
+ <section className="card options">
+  <button onClick={toggle} role="switch" aria-checked={demo}><SlidersHorizontal size={17}/>演示内容<i className={demo?"switch yes":"switch"}/></button>
+ </section>
+ <p className="legal">鲸鱼值班中 · 请勿投喂指令</p>
  </aside></div></>}
  {up&&<button className="totop" onClick={()=>window.scrollTo({top:0,behavior:paused?"instant":"smooth"})} aria-label="回到顶部"><ChevronUp size={20}/></button>}{flash&&<div className="flash" role="status"><Check size={16}/>{flash}</div>}
  </main>

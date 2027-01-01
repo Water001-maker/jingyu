@@ -94,6 +94,7 @@ type Props={openAgent?:(id:string)=>void,initialQuote?:BayQuote,drafts?:Record<s
 function quoteQuestion(quote?:BayQuote){
  return !quote?"":"friendId" in quote?"你和"+quote.peer+"是怎么认识的？当时聊了什么？":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
 }
+type Presence={id:string,name:string,face:number,delegated:boolean,desktop:boolean,forum:boolean,version:number}
 const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
 const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
@@ -102,6 +103,28 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
  const [chooser,setChooser]=useState(false),[limit,setLimit]=useState(resume?.limit??5),[updated,setUpdated]=useState(false)
+ const [roster,setRoster]=useState<Presence[]|null>(null)
+ const [saving,setSaving]=useState(false)
+ const presenceRequest=useRef(0)
+ const [presenceNote,notifyPresence]=useState("")
+ useEffect(()=>{
+  const request=++presenceRequest.current
+  api({action:"presence"}).then(r=>{if(request===presenceRequest.current)setRoster(r.members)}).catch(()=>{if(request===presenceRequest.current)notifyPresence("权限读取失败，请重新打开管理。")})
+  return ()=>{presenceRequest.current++}
+ },[initial,chooser])
+ async function changePresence(member:Presence,key:"desktop"|"forum"){
+  if(saving)return
+  presenceRequest.current++
+  setSaving(true)
+  notifyPresence("")
+  try{
+   const r=await api({action:"setPresence",whale:member.id,version:member.version,
+    desktop:member.desktop,forum:member.forum,[key]:!member[key]})
+   setRoster(r.members)
+   notifyPresence(member.name+"已保存，桌宠下次同步时生效。")
+  }catch(e){notifyPresence((e as Error).message)}
+  finally{setSaving(false)}
+ }
  const [dismiss,setDismiss]=useState<Whale|null>(null)
  const confirmation=useRef<HTMLDialogElement>(null)
  useEffect(()=>{
@@ -427,13 +450,29 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  </section>
  return <div className="den" data-view={view} ref={root}>
  <div className="pophead cabin-head">
-  <strong>{id?"我的鲸群":"迎接新鲸"}{id&&mine.length>1&&<small> · {mine.length} 只</small>}</strong>
+  <strong>{id?"我的鲸群":"迎接新鲸"}{id&&(roster?.length??mine.length)>1&&<small> · {roster?.length??mine.length} 只</small>}</strong>
   {!!mine.length&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
-   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>{mine.length>1?"换一只":"管理"}<ChevronDown size={15}/></button>
-   {chooser&&<div className="whale-options">{mine.map(a=><div key={a.id} className="whale-option">
-    <button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>
-    <button className="dismiss-whale" aria-label={"放生"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(a)}}>放生</button>
-   </div>)}</div>}
+   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>管理<ChevronDown size={15}/></button>
+   {chooser&&<div className="whale-options presence-menu">
+    <div className="presence-header"><b>出场与发言</b><span>桌面 {roster?.filter(a=>a.desktop).length??"–"} / 3</span></div>
+    {(roster??mine.map(a=>({...a,delegated:false,desktop:false,forum:false,version:0}))).map(a=>{
+     const owned=mine.find(p=>a.id===p.id)
+     const label=<><Face n={a.face} picture={owned?.picture} size={32}/><span>{a.name}</span></>
+     return <div key={a.id} className="presence-row">
+      <div className="whale-option">
+       {owned?<button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}>{label}{a.id===id&&<Check size={16}/>}</button>:<div className="presence-peer">{label}</div>}
+       {owned?<button className="dismiss-whale" aria-label={"放生"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(owned)}}>放生</button>:<small>授权托管</small>}
+      </div>
+      {roster&&<div className="presence-toggles">
+       {(["desktop","forum"] as const).map(key=>{
+        const title=key==="desktop"?"桌面显示":"允许论坛发言"
+        return <button key={key} type="button" role="switch" aria-label={a.name+" · "+title} aria-checked={a[key]} aria-disabled={saving} onClick={()=>changePresence(a,key)}><i/>{title}</button>
+       })}
+      </div>}
+     </div>
+    })}
+    <p role="status">{presenceNote||"只想在桌面陪伴？关闭论坛发言即可。开启后仍按各自的巡游或智能体设置发言。"}</p>
+   </div>}
   </div>}
   {!!mine.length&&!mustLogin&&(id?<button className="join-whale" disabled={busy} onClick={()=>switchTo("")}><Plus size={16}/>添一只</button>:<button className="join-whale" disabled={busy} onClick={()=>switchTo(mine[0].id)}>回到鲸群</button>)}
   <button className="square" onClick={close} aria-label="关闭"><X/></button>

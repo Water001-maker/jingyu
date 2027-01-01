@@ -17,6 +17,9 @@ export function stageApp(app, platform) {
     "coast.mjs",
     "preload.cjs",
     "bay.cjs",
+    "window-frame.cjs",
+    "window-frame.css",
+    "vision.cjs",
     "atelier.mjs",
     "atlas-library.mjs",
     "atlas-zhient.mjs",
@@ -50,6 +53,7 @@ export function stageApp(app, platform) {
     "behavior.mjs",
     "panels.mjs",
     "school.mjs",
+    "together.mjs",
     "school-play.mjs",
     "trio.mjs",
     "platform.cjs",
@@ -60,5 +64,6 @@ export function stageApp(app, platform) {
   ]) {
     cpSync(join(root, f), join(app, f), { recursive: true })
   }
+  cpSync(join(root, "../../app/dispositions.mjs"),join(app,"dispositions.mjs"))
   writeFileSync(join(app, "package.json"), JSON.stringify({ version, main, productName, name }))
 }

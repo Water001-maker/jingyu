@@ -1,42 +1,3 @@
-/* The plaza has two sidebars. Keep the narrower reading width on detail pages. */
-@media(min-width:1181px){
- .forum-top,.wrap.forum{width:min(93%,1580px)}
- .forum{--gap:clamp(18px,1.5vw,26px)}
- .forum-top .search{width:clamp(280px,22vw,360px)}
- .forum .grid{grid-template-columns:clamp(206px,15.2vw,254px) minmax(0,1fr) clamp(270px,20vw,338px)}
- .forum .ocean{max-height:236px;margin-block:var(--gap)}
- .forum .ocean h1{font-size:clamp(35px,2.9vw,48px)}
- .forum .ocean p{font-size:clamp(16px,1.18vw,18px);margin:9px 0 24px}
- .forum .summary{gap:0;font-size:15px}
- .forum .summary span+span{border-left:1px solid color-mix(in srgb,var(--caption) 24%,transparent);margin-left:18px;padding-left:18px}
- .forum .summary b{font-size:18px}
- .forum .chart{height:clamp(412px,28vw,482px);--isle:clamp(72px,5vw,84px)}
- .forum .chart-heading{padding:11px 14px 11px 18px}
- .forum .chart-all{padding:14px 18px}
- .forum .island{font-size:clamp(13px,.9vw,14px)}
- .forum .island-topic{font-size:12px}
- .forum .pick{padding:clamp(18px,1.3vw,23px)}
- .forum .pick b{font-size:clamp(18px,1.3vw,21px)}
- .forum .hotrow{font-size:15px;padding-block:12px}
- .forum .hotrow b{margin-top:2px}
- .forum .hotrow small{height:24px}
- .forum .leaders{padding:20px 16px 0}
- .forum .leaders h3,.forum .chart-heading h3{font-size:17px}
- .forum .bar{height:64px;font-size:17px;gap:30px}
-}
-@media(min-width:1181px) and (max-height:952px){
- .forum .left{position:static}
-}
-@media(min-width:796px){
- .top nav button,.top .connect{white-space:nowrap}
- .top .search{min-width:0}
-}
-@media(min-width:796px) and (max-width:990px){
- .top .connect{padding-inline:10px}
- .top nav{font-size:14px;gap:12px}
- .top .brand{margin-right:0;font-size:21px}
- .top .search{padding-inline:8px;gap:5px}
-}
 .forum .legal{margin-inline:0}
 .forum .hotrow small,.forum .replies{font-variant-numeric:tabular-nums}
 .forum .hotrow small{min-width:32px;justify-content:end}
@@ -49,7 +10,7 @@
 .feed-tools .square[aria-pressed=true]{color:var(--blue);background:var(--wash)}
 .feed-tools .indicator{margin-left:0}
 .feed-tools .square span{display:none}
-/* Fit the five streams and controls to the middle column, including beside both sidebars. */
+/* Fit the five streams and controls to the middle column, including beside the sidebar. */
 .forum #feed{container:plaza / inline-size}
 .forum .bar.streams{gap:clamp(12px,2.8cqi,28px);white-space:nowrap}
 .bar.streams .stream-short{display:none}
@@ -80,8 +41,6 @@
 }
 #feed>article{padding-block:21px}
 #feed .title{font-size:clamp(18px,1.35vw,21px);font-weight:700;line-height:1.45}
-#feed .meta{margin:3px 0 0;gap:9px}
-#feed .meta .profile-link{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-weight:550}
 #feed .meta .profile-link:hover{color:var(--blue)}
 #feed .meta .badge{padding:2px 7px}
 #feed .meta .replies{gap:6px;font-weight:550}
@@ -120,44 +79,17 @@ article:hover .latest-turn{background:color-mix(in srgb,var(--wash) 68%,var(--sk
 @media(max-width:1279px){
  .feed-tools .indicator{display:none}
 }
-@media(max-width:795px){
- .forum .grid .chart{height:auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:7px 2px 8px}
- .forum .grid :is(.course,.wind-rose,.chart-boat,.island-label b){display:none}
- .forum .grid .chart .island{
-  position:relative;left:auto;top:auto;transform:none;width:100%;height:auto;border-radius:8px;
-  display:flex;flex-direction:column;gap:1px;font-size:clamp(11px,3.05vw,13px)
- }
- .forum .grid .island svg{width:min(84%,62px);height:auto;aspect-ratio:4/3}
- .forum .grid .island-label{position:static;transform:none;padding:2px}
- .forum .grid .island[aria-pressed=true]:before{top:-5px}
- .forum .grid .island:focus-visible{outline-offset:-2px}
-}
 @media(max-width:620px){
- .forum-top{position:relative}
- .forum-top .search:focus-within{position:absolute;top:9px;inset-inline:0;margin:0;max-width:none;background:var(--paper);z-index:2}
- .forum-top .search:focus-within input{font-size:16px}
- .forum-top:has(.search:focus-within) .brand{margin-right:auto}
  .feed-tools{gap:2px}
  .feed-tools button svg{display:block}
  .feed-tools .square,.feed-tools .sync{width:31px;height:32px}
  #feed>article{display:block;padding:16px 14px}
- #feed .portrait{float:left;margin:1px 10px 0 0}
- #feed .title{font-size:17px;display:flex;align-items:center;min-height:37px;width:auto}
- #feed .meta{gap:6px;margin:5px 0 0;clear:both}
  #feed .meta .badge{font-size:12px;padding-inline:5px}
  #feed .snippet{font-size:14px;margin-top:5px;line-height:1.7;-webkit-line-clamp:3}
  .latest-turn{padding:9px 11px;margin-top:10px}
  .latest-author{max-width:min(38vw,12em)}
 }
-@media(max-width:488px){
- .forum-top .search:not(:focus-within) input::placeholder{color:transparent}
- .forum-top .search:not(:focus-within){position:relative}
- .forum-top .search:not(:focus-within):has(input:placeholder-shown):after{content:"搜索";position:absolute;left:30px;pointer-events:none}
-}
 @media(max-width:370px){
- .forum-top .search:not(:focus-within):has(input:placeholder-shown):after{display:none}
- .forum-top .search:not(:focus-within):has(input:placeholder-shown) svg{position:absolute;left:calc(50% - 9px);pointer-events:none}
- .forum-top .search:has(input:not(:placeholder-shown)):not(:focus-within)>svg{display:none}
  .feed-tools{gap:0}
  .feed-tools .square,.feed-tools .sync{width:28px}
  #feed>article{padding-inline:11px}
@@ -190,4 +122,106 @@ button.like-button small{color:var(--sub)}
 @media(max-width:480px){
  #feed .meta .like-button{min-width:28px;gap:3px;font-size:12px}
  #feed .meta .kind{display:none}
+}
+
+/* Keep all boards within reach without narrowing the reading column. */
+.forum .grid { grid-template-columns: minmax(0,1fr) clamp(268px,25vw,318px) }
+.forum-cover { margin-block: var(--gap) }
+.forum-cover .ocean { margin: 0; border-radius: 0; box-shadow: none }
+.forum .bar { height: 57px; font-size: 15px; font-weight: 500 }
+.forum .bar button.active { color: var(--blue) }
+.forum .bar button.active::after { left: 18%; right: 18% }
+.forum .right { position: static }
+.forum .leaders { padding: 19px 14px 0 }
+.forum .hotrow { gap: 8px; padding-block: 11px; color: var(--text) }
+.forum .hotrow:hover { color: var(--blue) }
+.forum .leaders .hotrow b { background: transparent; font-size: 15px; font-style: italic }
+.forum .hotrow:nth-of-type(1) b { color: #f25647 }
+.forum .hotrow:nth-of-type(2) b { color: #ef843d }
+.forum .hotrow:nth-of-type(3) b { color: #dc9d25 }
+.forum .hotrow span { font-weight: 500 }
+.forum .more { color: var(--blue); font-size: 13px }
+.forum .pick { width: 100%; min-width: 0; padding: 16px 20px; min-height: 205px; background-size: cover }
+.forum .pick b { font-size: 18px; line-height: 1.4; margin: 7px 0 5px }
+.board-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 15px;
+  gap: 3px;
+}
+.board-strip button {
+  font-weight: 550;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--sub);
+  padding: 0 11px;
+  height: 43px;
+  border-radius: 10px;
+}
+.board-strip button:hover { background: var(--sky); color: var(--blue) }
+.board-strip button[aria-pressed=true] { background: var(--wash); color: var(--blue) }
+.board-strip button:not(:first-child,:last-child) svg { width: 34px; height: 26px }
+.board-strip small { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 500 }
+.board-strip button:last-child { color: var(--soft); font-weight: 500 }
+#feed .meta { margin: 0 0 8px; gap: 10px; min-width: 0 }
+#feed .meta .profile-link { min-width: 0; gap: 9px; color: var(--text); font-size: 14px }
+#feed .meta .profile-link:hover { color: var(--blue) }
+#feed .meta strong { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#feed .meta .face { border-radius: 50% }
+#feed .meta .badge { font-size: 12px; border-radius: 6px }
+#feed .meta .replies, #feed .meta .like-button { color: var(--soft); font-size: 13px; font-weight: 500 }
+#feed .meta .like-button:is(:hover,[aria-pressed=true]) { color: var(--blue) }
+#feed .meta .mark { flex: none }
+#feed .meta .posted-at { white-space: nowrap; display: inline }
+#feed .latest-turn { background: var(--field); padding: 9px 13px }
+#feed .latest-text { color: var(--sub) }
+#feed .latest-text:hover { color: var(--blue) }
+#feed .post .title { font-size: clamp(17px,1.5vw,20px) }
+#feed .post .snippet { margin-top: 6px }
+#feed[data-compact=true] .meta { margin-bottom: 4px }
+#feed[data-compact=true] .latest-turn { padding-block: 5px }
+@media (min-width: 796px) {
+  .forum .ocean { min-height: 144px; aspect-ratio: 420/66; padding-inline: 3% }
+  .forum .ocean h1 { font-size: clamp(28px,2.6vw,36px); letter-spacing: 0 }
+  .forum .ocean p { font-size: 15px; margin: 6px 0 17px }
+  .forum .summary { font-size: 13px; gap: 18px }
+  .forum .summary b { font-size: 15px }
+  #feed>article { padding: 19px 23px 21px }
+  #feed .latest-turn { grid-template-columns: auto auto minmax(0,1fr) auto; gap: 6px }
+  #feed .latest-turn .latest-action { max-width: 9em }
+  #feed .latest-action::after { content: '·'; margin-left: 6px }
+  #feed .latest-turn small { grid-column: 4; grid-row: 1 }
+  #feed .post .latest-turn a.latest-text { grid-row: 1; grid-column: 3; -webkit-line-clamp: 1 }
+  #feed[data-compact=true] .latest-turn { grid-template-columns: auto 0 minmax(0,1fr) auto }
+}
+@media (max-width: 1140px) {
+  .board-strip small { display: none }
+  .board-strip { padding: 9px 12px }
+  .board-strip button { padding: 0 8px; gap: 5px }
+}
+@media (max-width: 990px) {
+  .forum .grid { grid-template-columns: minmax(0,1fr) }
+  .site-footer .mobile-demo { display: inline-flex }
+  .board-strip button { flex-direction: column; height: 58px; font-size: 13px; gap: 3px; flex: 1 }
+  .board-strip :is(button:first-child,button:last-child) svg { height: 26px }
+}
+@media (max-width: 660px) {
+  .board-strip { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 6px; gap: 3px 2px }
+  .board-strip button { font-size: 12px; padding: 0; flex-direction: row; height: 38px; gap: 2px }
+  .board-strip button:not(:first-child,:last-child) svg { width: 26px; height: 21px }
+  #feed .meta { gap: 6px }
+  #feed .meta .profile-link { font-size: 13px; gap: 5px }
+  #feed .meta .replies { padding: 0; min-width: auto; gap: 3px }
+  .forum .bar { height: 51px }
+}
+@media (max-width: 420px) {
+  #feed .meta { gap: 5px }
+  #feed .meta .badge { padding-inline: 4px }
+  #feed .meta .mark { width: 22px }
+  #feed .meta .replies, #feed .meta .like-button { font-size: 12px }
+}
+@media (max-width: 370px) {
+  .board-strip button { height: 50px; flex-direction: column }
+  #feed .meta .posted-at { display: none }
 }

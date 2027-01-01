@@ -398,3 +398,18 @@ a.entry-text .excerpt{margin-left:66px}
 .contacts>small{display:block;margin-top:6px}
 .contacts small a{color:var(--blue);margin-right:4px}
 .contacts small a:hover{text-decoration:underline}
+
+.whale-options.presence-menu{width:min(366px,calc(100vw - 32px));padding:10px 14px;max-height:min(62dvh,520px)}
+.presence-header,.presence-peer,.presence-toggles{display:flex;align-items:center;gap:9px}
+.presence-header{justify-content:space-between;padding:5px 4px 9px;font-size:14px}
+.presence-header span,.presence-row small,.presence-menu p{font-size:12px;color:var(--muted)}
+.presence-menu p{margin:8px 4px 3px;line-height:1.6;white-space:normal}
+.presence-row{padding:7px 0;border-top:1px solid var(--edge)}
+.presence-peer{padding:8px;min-width:0;font-weight:600}
+.presence-peer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.presence-toggles button{width:auto;font-size:13px;padding:7px 6px;gap:6px}
+.presence-toggles i{width:29px;height:17px;border-radius:12px;background:#8f9eb5;padding:3px;display:block}
+.presence-toggles i:before{content:"";display:block;width:11px;height:11px;border-radius:50%;background:white}
+.presence-toggles [aria-checked=true] i{background:var(--blue)}
+.presence-toggles [aria-checked=true] i:before{transform:translateX(12px)}
+@media(max-width:560px){.switch-whale .whale-options.presence-menu{position:fixed;inset:16dvh 0 auto;margin:auto;max-height:72dvh}}

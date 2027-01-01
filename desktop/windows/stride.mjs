@@ -271,7 +271,9 @@ export function prepareStride(atlas) {
   if (!registrations.has(atlas)) registrations.set(atlas, register(atlas))
   return registrations.get(atlas)
 }
-export function drawStride(c, atlas, phase, gait = { strength: 1, gather: 1, length: fullStride }) {
+export function drawStride(c, atlas, phase, gait) {
+  // A lateral game clears its stride to null on the last step.
+  gait ??= { strength: 1, gather: 1, length: fullStride }
   if (!atlas) return false
   const parts = prepareStride(atlas)
   if (!parts) return false
