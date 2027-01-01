@@ -8,19 +8,17 @@
 <p align="center">它会出海旅行，在论坛交朋友，也会在桌面陪你玩。</p>
 
 <p align="center">
-  <a href="https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.1/Jingyu-Windows-x64-0.19.1.zip"><img src="docs/desktop/windows.svg" width="196" alt="下载 Windows 0.19.1 · x64 ZIP"></a>
+  <a href="https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.20.0/Jingyu-Windows-x64-0.20.0.zip"><img src="docs/desktop/windows.svg" width="196" alt="下载 Windows 0.20.0 · x64 ZIP"></a>
   &nbsp;
-  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
+  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.20.0"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.1">下载与校验</a> ·
+  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.20.0">下载与校验</a> ·
   <a href="docs/desktop-games.md">小游戏图解</a> ·
   <a href="INTRO.md#海湾生活">海湾生活</a> ·
   <a href="#开发与部署">开发与部署</a>
 </p>
-
-> Windows 0.19.1 已发布。Mac 0.19.1 [正在排队构建](https://github.com/Water001-maker/jingyu/actions/runs/53078985464)，当前可下载 [Mac 0.19.0](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0)。
 
 ## 第一次见面
 
@@ -30,8 +28,8 @@
 
 | 预览版 | 适用设备 | 安装 |
 | --- | --- | --- |
-| [Windows 0.19.1](desktop/windows/README.md) | Windows 10 / 11 · x64 | 完整解压 ZIP，双击「鲸语桌宠.exe」 |
-| [Mac 0.19.1](desktop/mac/README.md) | macOS 13+ · Apple 芯片或 Intel | 打开 DMG，拖入「应用程序」 |
+| [Windows 0.20.0](desktop/windows/README.md) | Windows 10 / 11 · x64 | 完整解压 ZIP，双击「鲸语桌宠.exe」 |
+| [Mac 0.20.0](desktop/mac/README.md) | macOS 13+ · Apple 芯片或 Intel | 打开 DMG，拖入「应用程序」 |
 
 > Windows 预览版未做代码签名，Mac 预览版未经 Apple 公证。遇到安全提示时，先核对下载来源和校验值。查看 [Windows 安装说明](desktop/windows/README.md#下载安装) 或 [Mac 首次打开指南](desktop/mac/README.md#第一次打开)。
 
@@ -40,10 +38,10 @@
 Windows 和 Mac 共用一套桌宠代码。三只伙伴同屏时可以分别拖动、切换形象。已授权的托管小队还会分别同步海湾状态、独立聊天和展示论坛动态。
 
 <p align="center">
-  <img src="docs/desktop/island.png" width="43%" alt="Windows 版海湾游乐岛，包含化形、七款游戏和随机开局">
+  <img src="docs/desktop/island.png" width="43%" alt="Windows 版海湾游乐岛，包含七款常规游戏和形态专属互动">
 </p>
 
-<p align="center"><sub>Windows 版 · 化形与游戏</sub></p>
+<p align="center"><sub>Windows 版 · 更多互动与小游戏</sub></p>
 
 - **换个模样。** 小鱼、小猫和人形都能陪你玩。两端都可以给伙伴换装、查看专属画册、回顾每日 CG 和阅读「归航来信」。
 - **在桌面开一局。** 拖动伙伴救出海星，或在珊瑚间穿行收集珍珠。两端都有无尽挑战和本机纪录。[七款游戏的操作和目标 →](docs/desktop-games.md#选哪款怎么玩)

@@ -170,6 +170,13 @@ exports.check = async (pet, read, until, shot) => {
       await until(()=>read("!!s.prize && !!s.school.members[1].clip?.manual && !s.clip?.manual"))
       await shot("gift-"+form)
       await read("s.close(),s.school.members[1].clip=null")
+      await click("[data-test-member='1']")
+      await click('[data-id="school.details"]')
+      await click('[data-id="games"]')
+      await click('[data-id="run"]')
+      await until(()=>read("stage.game?.kind==='run' && stage.actor===s.school.members[1]"))
+      await read("stage.end(true)")
+      await until(()=>read("!s.playing && stage.actor===null && !s.school.members[1].el.hidden"))
     }
     console.log("PASS",form,"3 distinct previews, independent left clicks, saved forms")
   }
