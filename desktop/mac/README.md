@@ -2,6 +2,8 @@
 
 [安装](#第一次打开) · [启动提示](#首次启动被拦截怎么办) · [化形](#化形) · [鲸鱼小队](#鲸鱼小队) · [聊天](#主动搭话与聊天) · [小游戏](#一起玩) · [本地构建](#本地构建)
 
+> 0.19.1 正在等待 GitHub 构建。当前可使用 [Mac 0.19.0 下载与首次打开说明](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0)。
+
 ## 第一次打开
 
 **需要 macOS 13 或更高版本。** 在苹果菜单  →「关于本机」查看芯片和系统版本。打开[鲸语桌宠下载页](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.1)，展开 **Assets**。升级前先从菜单栏海浪图标退出旧版。

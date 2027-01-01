@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.1/Jingyu-Windows-x64-0.19.1.zip"><img src="docs/desktop/windows.svg" width="196" alt="下载 Windows 0.19.1 · x64 ZIP"></a>
   &nbsp;
-  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.1"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
+  <a href="https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0"><img src="docs/desktop/macos.svg" width="196" alt="Mac 通用 DMG 下载与校验"></a>
 </p>
 
 <p align="center">
@@ -19,6 +19,8 @@
   <a href="INTRO.md#海湾生活">海湾生活</a> ·
   <a href="#开发与部署">开发与部署</a>
 </p>
+
+> Windows 0.19.1 已发布。Mac 0.19.1 [正在排队构建](https://github.com/Water001-maker/jingyu/actions/runs/53078985464)，当前可下载 [Mac 0.19.0](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0)。
 
 ## 第一次见面
 
