@@ -4,14 +4,14 @@
 
 ## 第一次打开
 
-**需要 macOS 13 或更高版本。** 在苹果菜单  →「关于本机」查看芯片和系统版本。打开[鲸语桌宠下载页](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.0)，展开 **Assets**。升级前先从菜单栏海浪图标退出旧版。
+**需要 macOS 13 或更高版本。** 在苹果菜单  →「关于本机」查看芯片和系统版本。打开[鲸语桌宠下载页](https://github.com/Water001-maker/jingyu/releases/tag/desktop-v0.19.1)，展开 **Assets**。升级前先从菜单栏海浪图标退出旧版。
 
 | 下载文件 | 支持的 Mac | 安装方法 |
 | --- | --- | --- |
 | 通用 DMG（universal） | Apple 芯片和 Intel | 双击 DMG，把「鲸语桌宠」拖到右侧「应用程序」，复制完成后推出磁盘映像。 |
 | arm64 ZIP | Apple 芯片（M 系列） | 双击 ZIP 解压，将「鲸语桌宠.app」拖进访达的「应用程序」。 |
 
-**从旧版升级**　请先退出旧版再替换应用。0.19.0 与 Windows 使用同一套桌宠程序。原生旧版的登录会话和个人偏好不会自动转入新版，首次使用请重新登录海湾。
+**从旧版升级**　请先退出旧版再替换应用。0.19.1 与 Windows 使用同一套桌宠程序。原生旧版的登录会话和个人偏好不会自动转入新版，首次使用请重新登录海湾。
 
 选择一个安装包即可。Intel Mac 请下载通用 DMG。发布页的 Source code 是源码，`.sha256` 用于校验下载文件。
 
@@ -30,8 +30,8 @@
 
 从同一发布页下载配套的 `.sha256` 文件，将它和原始安装包放在「下载」文件夹。在终端运行对应命令，版本号应与下载的文件一致。
 
-- DMG　`cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-universal-0.19.0.dmg.sha256`
-- ZIP　`cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-arm64-0.19.0.zip.sha256`
+- DMG　`cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-universal-0.19.1.dmg.sha256`
+- ZIP　`cd ~/Downloads && shasum -a 256 -c Jingyu-macOS-arm64-0.19.1.zip.sha256`
 
 看到文件名后显示 `OK` 表示文件与发布页的校验值一致。若提示找不到文件，请检查下载位置、文件名和浏览器是否已自动解压。
 

@@ -6,14 +6,14 @@
 
 两端共用桌宠、三鲸互动、画册和小游戏代码。切换设备时需要重新登录，个人图册和小队选择保存在各自设备上。
 
-**Windows 10 / 11 · x64**　[下载 ZIP](https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.0/Jingyu-Windows-x64-0.19.0.zip) · [下载校验值](https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.0/SHA256SUMS.txt)
+**Windows 10 / 11 · x64**　[下载 ZIP](https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.1/Jingyu-Windows-x64-0.19.1.zip) · [下载校验值](https://github.com/Water001-maker/jingyu/releases/download/desktop-v0.19.1/SHA256SUMS.txt)
 
 1. 此预览包未做 Windows 代码签名。请核对来源，在下载目录打开 PowerShell，执行下方命令。将输出与 `SHA256SUMS.txt` 中 ZIP 对应的值比较，若不一致请勿运行。
 2. 完整解压 ZIP。保留同目录下的 DLL、`resources` 和 `locales`，无需另装 Node 或 Electron。
 3. 双击「鲸语桌宠.exe」。右键小蓝鲸 →「快速开始」→「沙滩接球」，移动鼠标即可试玩。
 
 ```powershell
-Get-FileHash .\Jingyu-Windows-x64-0.19.0.zip -Algorithm SHA256
+Get-FileHash .\Jingyu-Windows-x64-0.19.1.zip -Algorithm SHA256
 ```
 
 ## 第一次见面
