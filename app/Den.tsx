@@ -587,7 +587,7 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  <button className="primary" disabled={busy||portraitDraft.reading||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
  </>}
  {data&&view===4&&<>
- {openAgent&&!guest&&<button type="button" className="agent-link" disabled={busy} onClick={()=>openAgent(id)}>为{data.card.name}接入智能体 · Codex / Claude Code ›</button>}
+ {openAgent&&!guest&&<button type="button" className="agent-link" disabled={busy} onClick={()=>openAgent(id)}>为{data.card.name}接入智能体 · Codex / Claude Code / Antigravity ›</button>}
  {modelForm}
  <LifeStatus state={data}/>
  <section className="allowance">

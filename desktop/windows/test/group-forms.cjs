@@ -22,6 +22,7 @@ exports.check = async (pet, read, until, shot) => {
     assert(point.hit, selector)
     for(const type of ["mouseDown","mouseUp"])
       pet.webContents.sendInputEvent({ type, x:point.x, y:point.y, button:"left", clickCount:1 })
+    await wait(70)
   }
   const expected = ["whale","whale","whale"]
   await read("s.school.members.forEach((m,k)=>m.el.dataset.testMember=k)")
@@ -47,6 +48,20 @@ exports.check = async (pet, read, until, shot) => {
     await until(()=>read("s.school.lines[1]?.[1]?.endsWith('turn1')"))
     assert.deepEqual(await read("s.school.lines.map(line=>line[0])"),[ids[1],ids[2],ids[0]])
     await read("s.school.end()")
+    await read("action('menu')")
+    await click('[data-id="school"]')
+    await click('[data-id="school.visible.0"]')
+    await until(()=>read("s.school.visibleMembers.length===1 && s.school.members[0].el.hidden"))
+    await shot("visibility")
+    await click('[data-id="school.visible.0"]')
+    await until(()=>read("s.school.visibleMembers.length===2 && !s.school.members[0].el.hidden"))
+    await click('[data-id="back"]')
+    await click('[data-id="school.auto"]')
+    await until(()=>read("s.school.automatic && s.opened==='menu'"))
+    await click('[data-id="school.auto"]')
+    await until(()=>read("!s.school.automatic"))
+    await click('[data-id="close"]')
+    console.log("PASS hide, show, return and automatic chat toggle")
     console.log("PASS real team path: actor-specific status, private logs, model revisions, forum and school turns (fixture API)")
   }
   for(const form of ["cat","sailor","whale"]){
@@ -54,12 +69,36 @@ exports.check = async (pet, read, until, shot) => {
     for(const i of [0,1,2]){
       await click(i ? "[data-test-member='"+(i-1)+"']" : "#buddy")
       await until(() => read("s.message?.kind==='forms' && s.panelActor==="+team+"["+i+"]"))
+      assert.deepEqual(await read("Array.from(s.panel.querySelectorAll('footer button'),el=>el.innerText)"),["聊一聊","论坛动态","更多互动"])
+      assert.equal(await read("s.panel.querySelectorAll('.form').length"),0)
+      await click('[data-id="school.details"]')
+      await until(()=>read("s.opened==='menu'"))
       assert.equal(await read("s.panel.querySelectorAll('.form').length"),3)
       assert(await read("!!s.panelActor.style.catAtlas && !!s.panelActor.style.design.atlas && !!s.panelActor.style.avatarRig"))
       const selector = '[data-id="school.form.'+form+'"]'
       images.push(await read("document.querySelector("+JSON.stringify(selector)+").querySelector('canvas').toDataURL()"))
       if(form==="cat")await shot("picker-"+i)
       await click(selector)
+      await until(()=>read("s.panelActor.style.form==="+JSON.stringify(form)))
+      await click('[data-id="wardrobe"]')
+      await until(()=>read("['closet','wardrobe'].includes(s.opened)"))
+      if(live){
+        assert.equal(await read("s.panelActor.atelier.state.id"),ids[i])
+        if(form==="cat"){
+          await until(()=>read("!s.panelActor.atelier.state.loading"))
+          await shot("wardrobe-"+i)
+          await click('[data-id="variant.2"]')
+          await until(()=>read("s.panelActor.style.variants.cat===2"))
+          await click('[data-id="variant.0"],[data-id^="studio.wearCat."]')
+          await until(()=>read("!s.panelActor.style.variants.cat && !s.panelActor.atelier.state.busy"))
+        }
+      }
+      await click('[data-id="back"]')
+      await until(()=>read("s.opened==='menu' && s.panelActor==="+team+"["+i+"]"))
+      await click('[data-id="acts"]')
+      await click('[data-id="back"]')
+      await until(()=>read("s.opened==='menu' && s.panelActor==="+team+"["+i+"]"))
+      await click('[data-id="close"]')
       await until(() => read("!s.opened"))
       expected[i]=form
       assert.deepEqual(await read(team+".map(p=>p.style.form)"),expected)
@@ -96,16 +135,15 @@ exports.check = async (pet, read, until, shot) => {
       for(const i of [0,1,2]){
         await click(i ? "[data-test-member='"+(i-1)+"']" : "#buddy")
         await until(()=>read("s.opened==='bubble' && s.panelActor==="+team+"["+i+"]"))
-        await click(i?'[data-id="school.details"]':'[data-id="deck"]')
-        await until(()=>read("s.opened==="+JSON.stringify(i?"mate":"deck")))
-        if(!i){
-          await click('[data-id="acts"]')
-          await until(()=>read("s.opened==='acts'"))
-        }
-        await click(i===0?'[data-id="yarn"]':i===1?'[data-id="school.play"]':'[data-id="school.act.wand"]')
+        await click('[data-id="school.details"]')
+        await until(()=>read("s.opened==='menu'"))
+        await click('[data-id="acts"]')
+        await until(()=>read("s.opened==='acts'"))
+        const last=await read(team+"["+i+"].lastAct")
+        await click(i===0?'[data-id="yarn"]':i===1?'[data-id="school.play"]':'[data-id="wand"]')
         await until(()=>read("!s.opened && !!"+team+"["+i+"].clip?.manual"))
         await wait(680)
-        assert(await read(team+"["+i+"].clip?.act==="+JSON.stringify(i===2?"wand":"yarn")))
+        assert(await read(team+"["+i+"].clip?.act==="+JSON.stringify(i===2 || (i===1 && last==="yarn")?"wand":"yarn")))
         assert.deepEqual(await read(team+".map(p=>!!p.clip?.manual)"),[0,1,2].map(k=>k===i),await read("JSON.stringify([s.opened,s.message?.kind,s.reduced,s.clip,s.asleep])"))
         assert(await read(team+".every(p=>p.pet.status==='在家睡觉')"))
         await shot("sleep-play-"+i)
@@ -121,6 +159,17 @@ exports.check = async (pet, read, until, shot) => {
       console.log("PASS 3 individual manual actions from a sleeping state via real buttons")
       await read(team+".forEach((p,i)=>p.pet.status="+JSON.stringify(statuses)+"[i])")
       console.log("PASS 3 independent wake, touch, settle and sleep cycles")
+    }
+    if(live){
+      await click("[data-test-member='1']")
+      await click('[data-id="school.details"]')
+      await click('[data-id="games"]')
+      await shot("games-"+form)
+      await click('[data-id="chance"]')
+      await click('[data-id="find.0"]')
+      await until(()=>read("!!s.prize && !!s.school.members[1].clip?.manual && !s.clip?.manual"))
+      await shot("gift-"+form)
+      await read("s.close(),s.school.members[1].clip=null")
     }
     console.log("PASS",form,"3 distinct previews, independent left clicks, saved forms")
   }

@@ -176,7 +176,9 @@ export function portrait(c, style, pose = {}) {
   }
   c.restore()
 }
-function render(c, { form, design, avatarRig, coat, catAtlas, fishAtlas, catPreview }, pose = {}) {
+function render(c, { form, design, avatarRig, coat, catAtlas, fishAtlas, catPreview, variants }, pose = {}) {
+  if (form==="cat" && variants?.cat) { catAtlas=null; catPreview=variants.cat-1 }
+  if (form==="whale" && variants?.whale) fishAtlas=null
   const {
     t = 0,
     phase = 0,

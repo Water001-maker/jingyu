@@ -73,6 +73,7 @@ export function catFrame(p) {
   if (touch && touch.kind !== "settle") return 14
   if (p.rest > 0.4) return 8
   if (p.walk) return 4 + (Math.floor((Math.abs(p.phase) * 2) / PI) % 4)
+  if (act === "lick") return sin(PI*4*u)>0 ? 9 : 1
   if (act === "groom") return u < 0.12 || u > 0.88 ? 9 : sin(PI * 6 * u) > 0 ? 10 : 11
   if (act === "wash") return sin(PI * 8 * u) > 0.55 ? 1 : 9
   if (act === "yarn") return animalMotion(p).reach > 0.12 ? 3 : 15
@@ -105,6 +106,11 @@ export function kitten(c, atlas, p) {
     124,
     117,
   )
+  if (play && p.act === "lick") {
+    const lick=Math.max(0,sin(PI*4*u))
+    c.fillStyle="#f58796"
+    if(lick>.2)c.fillRect(x-31-Math.round(lick*4),y-6,6,4)
+  }
   if (play && p.act === "wand") wand(c, u)
   if (play && p.act === "yarn") {
     const m = animalMotion(p)

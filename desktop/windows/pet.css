@@ -428,8 +428,8 @@ hr {
   white-space: nowrap;
 }
 #panel.bubble {
-  width: min(266px, calc(var(--work-width) * 0.96));
-  padding: 12px 15px;
+  width: min(254px, calc(var(--work-width) * 0.96));
+  padding: 12px 10px;
 }
 .bubble header {
   margin-bottom: 2px;
@@ -997,3 +997,16 @@ footer button {
 .cg-zoom {
   background: var(--mint);
 }
+
+.crew-row { display:flex; align-items:center; gap:6px }
+.crew-row .entry { flex:1; min-width:0 }
+.crew-row button:last-child { flex-shrink:0; padding:5px 10px }
+.menu .forms { margin:10px 0 6px }
+.menu .form { height:78px; flex-direction:column; gap:1px }
+.menu .choices button { min-width:0; white-space:nowrap; padding:8px 4px }
+.menu .entry small,.school .entry small { max-width:60%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+
+.lucky { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 4px }
+.lucky button { padding:18px 6px; background:#d5faf1 }
+.lucky button + button { background:#ffeccb }
+.lucky button:hover { box-shadow: inset 0 0 0 2px currentColor }

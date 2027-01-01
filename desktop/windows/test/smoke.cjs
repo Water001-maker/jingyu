@@ -807,6 +807,7 @@ exports.run = async (pet, bay, activity) => {
       db.close()
     })()`)
     await act("menu")
+    await act("studio")
     assert(await read("!!s.panel.querySelector('[data-id=gallery]')"))
     await act("gallery")
     await until(() =>
@@ -828,7 +829,7 @@ exports.run = async (pet, bay, activity) => {
     await read("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
     assert(await read("s.opened==='gallery'&&s.gallery.page===1"))
     await act("gallery.back")
-    assert(await read("s.opened==='menu'&&!s.gallery"))
+    assert(await read("s.opened==='studio'&&!s.gallery"))
     assert.equal(studioJobs.length, 7)
     console.log("PASS CG archive, paging, original PNG, keyboard and no generation")
     await act("deck")

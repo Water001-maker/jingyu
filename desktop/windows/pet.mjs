@@ -157,12 +157,12 @@ const s = {
     localStorage.setItem("form." + (this.pet?.id || "guest"), JSON.stringify({ form }))
     refreshIdentity()
     if (quick) this.close()
-    else this.show("deck")
+    else this.show(this.opened==="menu"?"menu":"deck",false)
   },
   get panelActor() {
     if(this.opened==="chat"||this.opened==="clear")return this.chatTarget || this
-    return (this.opened === "mate" || (this.opened === "bubble" && this.message?.kind === "forms"))
-      ? school.selected || this : this
+    if(this.opened==="bubble")return this.message?.kind==="forms" ? school.selected || this : this
+    return this.ownerActor || this
   },
   get currentChat() {
     return this.chatTarget?.chat || this.chat
@@ -215,6 +215,8 @@ const s = {
     this.chatTarget=null
     if (this.opened === "games" && stage.game) stage.game.paused = !!this.wasPaused
     this.gallery = null
+    this.trail = []
+    this.ownerActor = null
     this.opened = ""
     panel.hidden = true
     panel.replaceChildren()
@@ -222,8 +224,17 @@ const s = {
     this.message = null
     this.hit()
   },
-  show(key, focus = true) {
-    school.end()
+  trail: [],
+  show(key, focus = true, target) {
+    if (key==="bubble") {
+      this.trail=[]
+      this.ownerActor=null
+    } else if (focus && this.opened && !["bubble","chat","clear","gallery","illustration"].includes(this.opened) &&
+               (this.opened!==key || (target && target!==this.panelActor))) {
+      this.trail.push({page:this.opened, actor:this.panelActor, scroll:panel.scrollTop})
+    }
+    if(target)this.ownerActor=target
+    if(focus || key==="bubble")school.end()
     if (this.opened === "chat" && key !== "chat") this.currentChat.draft = panel.querySelector("input").value
     if(key!=="chat"&&key!=="clear")this.chatTarget=null
     if (key !== "bubble") chat.interrupt()
@@ -236,9 +247,10 @@ const s = {
     if (key !== "gallery" && key !== "illustration") this.gallery = null
     this.opened = key
     this.until = 0
-    panel.className = key
+    panel.className = key==="wardrobe" ? "closet" : key
+    const actor=this.panelActor
     panel.innerHTML = panelHTML(key, {
-      ...this,
+      ...this, actor, pet:actor.pet, style:actor.style, atelier:wardrobe(actor),
       bubble: this.message,
       model: chat.model,
       snoozed: chat.snoozed,
@@ -246,6 +258,7 @@ const s = {
       aiIssue: chat.aiIssue,
       screenStatus: chat.screenStatus,
     })
+    if(focus)panel.scrollTop=0
     panel.hidden = false
     if (this.gallery) {
       panel.scrollTop = 0
@@ -277,7 +290,7 @@ const s = {
         line,
         buttons: [
           ["bay", this.pet ? "我的海湾" : "邮箱登录"],
-          ["deck", "化形 · 一起玩"],
+          ["menu", "更多互动"],
         ],
       },
       6500,
@@ -311,7 +324,7 @@ const s = {
           ]
         : [
             ["bay", r ? "我的海湾" : "邮箱登录"],
-            ["deck", "化形 · 一起玩"],
+            ["menu", "更多互动"],
           ]
     this.bubble({ title, line, buttons, kind: "status" }, ms)
   },
@@ -329,7 +342,7 @@ const s = {
     )
     this.lastReply = line
     if (school.members.length && this.pet) {
-      school.pickForm(this, line)
+      school.greet(this, line)
       this.recent = { kind, start: now() }
       return
     }
@@ -346,7 +359,8 @@ const s = {
         kind: "touch",
         buttons: [
           ["chat", "聊一聊"],
-          ["deck", "化形 · 一起玩"],
+          ["school.forum", "论坛动态"],
+          ["menu", "更多互动"],
         ],
       },
       5000,
@@ -414,7 +428,7 @@ const s = {
       this.drag ||
       stage.dragging ||
       (stage.direct && inside(field, p)) ||
-      (!this.playing && (school.drag || school.members.some((m) => inside(m.el, p)))) ||
+      (!this.playing && (school.drag || school.visibleMembers.some((m) => inside(m.el, p)))) ||
       (interactive && inside(buddy, p)) ||
       inside(dots, p) ||
       inside(panel, p) ||
@@ -432,12 +446,37 @@ const s = {
 }
 const stage = new Stage(s),
   chat = (s.chat = new Conversation(s))
-const school = (s.school = new School(s, pointerPosition, { portrait, rig, identity }))
+const school = (s.school = new School(s, pointerPosition, { portrait, rig, identity, effects, prepare:prepareMember }))
 const atelier = (s.atelier = new Atelier(s, () => {
   refreshIdentity()
-  if (["deck", "closet", "studio", "looks"].includes(s.opened)) s.show(s.opened, false)
+  if (s.panelActor===s && ["menu","wardrobe","deck", "closet", "studio", "looks"].includes(s.opened)) s.show(s.opened, false)
   else previews(panel, s.panelActor.style)
 }))
+function variants(m) {
+  const key="variant."+school.formKey(m)
+  m.style.variants={cat:Number(localStorage.getItem(key+".cat"))||0,whale:Number(localStorage.getItem(key+".whale"))||0}
+  m.style.ownHuman=m.card?.human
+}
+function prepareMember(m) {
+  variants(m)
+  if(m.pet.src)return
+  const w = m.atelier = new Atelier(s,()=>{
+    const a=w.state
+    if (!school.members.includes(m) || a.id!==m.pet.id || a.loading)return
+    m.style.catAtlas=a.cat || m.card?.cat
+    m.style.fishAtlas=a.fish || (a.fishId==="original" && a.fishes?.length ? null : m.card?.fishAtlas)
+    m.base=w.apply(identity(m.pet,a.mode==="original"?-1:0))
+    if(m.card?.human && !m.base.atlas && a.mode==="own")
+      m.base={...m.base,atlas:m.card.human,name:"专属人形",theme:"专属"}
+    school.refreshLooks()
+    if(s.panelActor===m && ["menu","closet","studio","wardrobe","looks"].includes(s.opened))s.show(s.opened,false)
+  })
+  w.select(m.pet.id)
+}
+function wardrobe(m) {
+  if(m===s)return atelier
+  return m.atelier || {state:{days:[],items:[],mode:"original"}}
+}
 function refreshIdentity() {
   const base = identity(
     s.pet ? { ...s.pet, design: s.hints } : null,
@@ -445,12 +484,15 @@ function refreshIdentity() {
   )
   s.style.coat = whaleCoat(s.pet)
   const card = (school.localVisit || school.linked) && visitors?.[0]?.id === s.pet?.id ? visitors?.[0] : null
+  s.card=card
+  if(s.pet)variants(s)
+  else s.style.variants={}
   s.style.fishAtlas = atelier.state.fish || (atelier.state.fishId !== "original" || !atelier.state.fishes?.length ? card?.fishAtlas : null)
   s.style.catAtlas = atelier.state.cat || card?.cat
   if (card?.fish) s.style.avatarRig = card.fish
   s.style.catPreview = { calm: 0, lively: 1, curious: 2 }[s.pet?.temperament] ?? 0
   s.style.design = atelier.apply(base)
-  if (card?.human && !s.style.design.atlas)
+  if (card?.human && atelier.state.mode==="own" && !s.style.design.atlas)
     s.style.design={...s.style.design,atlas:card.human,name:"专属人形",theme:"专属"}
   school.refreshLooks()
 }
@@ -481,7 +523,7 @@ function snapshot({ pet, ack, team, teamError }) {
     if(team && !school.linked){scenePending=true;useTeamFaces()}
     if(team && school.linked){
       school.connect(team,visitors)
-      if(s.opened==="forum"||s.opened==="mate"||s.message?.kind==="forms")s.show(s.opened,false)
+      if(s.opened==="forum"||s.opened==="menu"||s.opened==="school"||s.message?.kind==="forms")s.show(s.opened,false)
       reportRound("synced")
     }
     if(teamError)command("party-status",{stage:"unavailable",error:teamError})
@@ -496,7 +538,7 @@ function snapshot({ pet, ack, team, teamError }) {
   if(teamError && !s.opened && !s.hidden)s.notice(teamError)
   s.synced = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
   if (avatar) setAvatar(pet?.avatar).then(() => previews(panel, s.panelActor.style))
-  if (s.asleep && !s.playing && s.trip?.kind !== "lap") s.stop()
+  if (s.asleep && !s.clip?.manual && !s.playing && s.trip?.kind !== "lap") s.stop()
   if (s.message?.kind === "invite" && !available(pet, false)) s.close()
   if (ack && pet?.returned) s.notice("提醒尚未确认，请稍后重试。")
   else if (seen && s.message?.kind === "status") s.close()
@@ -581,13 +623,11 @@ function previewSchool() {
   return true
 }
 async function openGallery(day) {
-  const back = s.opened === "mate" ? "mate" : s.opened === "studio" ? "studio" : "menu"
-  const target = back === "mate" ? school.selected : s
+  const target = s.panelActor
   if (!target?.pet || target.pet.src) return s.show("gallery")
   const gallery = (s.gallery = {
     id: target.pet.id,
     name: target.pet.name,
-    back,
     days: [],
     loading: true,
     page: 0,
@@ -608,7 +648,7 @@ async function openGallery(day) {
 function browseGallery(op) {
   const g = s.gallery
   if (!g) return
-  if (op === "back") return s.show(g.back)
+  if (op === "back") return action("back")
   if (op === "zoom") {
     const button = panel.querySelector(".cg-full")
     if (!button) return
@@ -632,6 +672,45 @@ function browseGallery(op) {
 }
 async function action(id) {
   if (!id || s.busy) return
+  if (id==="back") {
+    const prior=s.trail.pop()
+    if(!prior)return s.show("menu",false,s.panelActor)
+    if(prior.actor!==s && !school.members.includes(prior.actor))return s.close()
+    s.show(prior.page,false,prior.actor)
+    panel.scrollTop=prior.scroll
+    return
+  }
+  const actor=s.panelActor
+  if(actor!==s && !school.members.includes(actor))return s.close()
+  const w=wardrobe(actor)
+  function variant(form,n) {
+    if(!actor.pet){actor.style.variants={...actor.style.variants,[form]:n};return}
+    localStorage.setItem("variant."+school.formKey(actor)+"."+form,String(n))
+    variants(actor)
+  }
+  if(id==="chance"){
+    const gifts={
+      cat:[["一团毛线","yarn"],["一根羽毛","wand"],["一片猫薄荷","wash"]],
+      whale:[["一颗珍珠","bubbles"],["一颗海星","star"],["一只海螺","hum"]],
+      sailor:[["一张乐谱","hum"],["一张星图","star"],["一张明信片","hello"]]
+    }[actor.style.form]
+    const first=choose(gifts)
+    s.boxes=[first,choose(gifts.filter(it=>it!==first))]
+    s.prize=null
+    return s.show("chance")
+  }
+  if(/^find\.[01]$/.test(id) && s.opened==="chance" && !s.prize){
+    const [prize,act]=s.boxes[Number(id.slice(-1))]
+    s.prize=prize
+    s.show("chance",false)
+    return school.perform(actor,act,true)
+  }
+  if (id==="wardrobe") return s.show(actor.style.form==="sailor"?"closet":"wardrobe")
+  if (/^variant.[0-3]$/.test(id)) {
+    variant(actor.style.form,Number(id.slice(-1)))
+    return s.show("wardrobe",false)
+  }
+  if(id==="menu") { s.close();return s.show("menu",true,s) }
   if (id === "school" || id.startsWith("school.")) return school.action(id)
   if (id === "close") {
     s.close()
@@ -666,7 +745,7 @@ async function action(id) {
     s[id] = !s[id]
     localStorage[id] = s[id] ? "1" : "0"
     if (!s.playing) s.stop()
-    if (s.opened === "menu") s.show("menu")
+    if (s.opened === "menu" || s.opened==="more") s.show(s.opened,false)
     else s.close()
     s.nativeMenu()
     return
@@ -687,11 +766,15 @@ async function action(id) {
     return
   }
   if (id === "gallery") return openGallery()
-  if (id === "viewCG") return openGallery(atelier.state.days[atelier.state.index])
+  if (id === "viewCG") return openGallery(w.state.days[w.state.index])
   if (id.startsWith("gallery.")) return browseGallery(id.slice(8))
   if (id === "studio" || id === "looks" || id === "closet") return s.show(id)
-  if (/^studio\.(?:importSet|next|prev|restoreCat|wear(?:Cat|Fish)\.[\w-]+)$/.test(id)) return atelier.studio(id.slice(7))
-  if (/^art\.(?:original|mist|drum|own|import|wear\.[\w-]+)$/.test(id)) return atelier.paint(id.slice(4))
+  if (/^studio\.(?:importSet|next|prev|restoreCat|wear(?:Cat|Fish)\.[\w-]+)$/.test(id)) {
+    if(id.startsWith("studio.wearCat"))variant("cat",0)
+    if(id.startsWith("studio.wearFish"))variant("whale",0)
+    return w.studio?.(id.slice(7))
+  }
+  if (/^art\.(?:original|mist|drum|own|import|wear\.[\w-]+)$/.test(id)) return w.paint?.(id.slice(4))
   if (id.startsWith("art.") || id.startsWith("studio.") || id.startsWith("generate.") || id==="atelier") return
   if (id.startsWith("form.")) return s.changeForm(id.slice(5))
   if (Object.hasOwn(games, id) || id === "random") {
@@ -704,13 +787,23 @@ async function action(id) {
     return
   }
   if (id === "tour") return startTour()
-  if (id === "lap") return lap()
+  if (id === "lap") {
+    if(actor===s)return lap()
+    s.close()
+    if(!actor.shown || s.reduced)return s.notice("请先显示这只伙伴并启用动态效果。")
+    const x=clamp(actor.x+(actor.x>area.width/2?-1:1)*Math.min(850,area.width*.52),86,area.width-86)
+    actor.recent=actor.clip=actor.route=null
+    actor.right=x>actor.x
+    actor.slide={manual:true,x:actor.x,y:actor.y,to:{x,y:actor.y},start:now(),ms:Math.max(2000,Math.abs(x-actor.x)*5)}
+    actor.next=now()+actor.slide.ms+8000
+    return
+  }
   if (id === "games") {
     s.show("games")
     return
   }
   if (s.playing) stage.end(true)
-  if (Object.hasOwn(actsFor(s.style.form), id)) return school.perform(s,id)
+  if (Object.hasOwn(actsFor(actor.style.form), id)) return school.perform(actor,id)
   if (id === "send") {
     await s.currentChat.send()
     return
@@ -1199,6 +1292,7 @@ function frame(ms) {
   if (runner || ["baseball", "dive", "shells"].includes(stage.game?.kind)) s.right = true
   else if (!s.drag && Math.abs(vx) > (walking ? 0.001 : 0.35)) s.right = vx > 0
   follow(s, dx, dy, vy, s.trip || s.playing || (!look && act), still || touch)
+  const activeStyle=stage.game && stage.actor ? stage.actor.style : s.style
   const arcade = s.reduced ? undefined : arcadeMotion(stage.game, stage.age)
   const pose = {
     arcade,
@@ -1207,11 +1301,11 @@ function frame(ms) {
     staticPose: still || s.reduced,
     running: running || walking || !!(lateral && stride),
     airborne,
-    form: s.style.form,
+    form: activeStyle.form,
     held: s.message?.kind === "touch",
-    phase: arcade && !runner && !stride && s.style.form === "whale" ? stage.age * 10 : s.phase,
+    phase: arcade && !runner && !stride && activeStyle.form === "whale" ? stage.age * 10 : s.phase,
     stride,
-    effort: stride ? 0.25 + 0.75 * stride.strength : Math.max(effort, s.style.form === "whale" ? arcade?.fin || 0 : 0),
+    effort: stride ? 0.25 + 0.75 * stride.strength : Math.max(effort, activeStyle.form === "whale" ? arcade?.fin || 0 : 0),
     right: s.right,
     dx: s.dx,
     dy: s.dy,
@@ -1231,10 +1325,10 @@ function frame(ms) {
   c.translate(walking ? 100 + (s.x - Math.round(s.x)) : 100, walking ? 92 + (s.y - Math.round(s.y)) : 92)
   c.globalAlpha = stage.game?.flash > 0.1 ? 0.55 : 1
   school.gesture(s, pose, time)
-  portrait(c, s.style, pose)
+  portrait(c, activeStyle, pose)
   effects(c, pose)
   const w = 132 * s.size,
-    h = (s.style.form === "sailor" ? 128 : 106) * s.size
+    h = (activeStyle.form === "sailor" ? 128 : 106) * s.size
   buddy.style.width = w + "px"
   buddy.style.height = h + "px"
   buddy.style.left = Math.round(s.x - w / 2) + "px"

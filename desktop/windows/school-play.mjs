@@ -114,7 +114,9 @@ export function encounter(pair,time,area,pinned) {
   const edge=(area.width-144)/2
   const reach=Math.min(cats?415:330,edge)
   const anchor=clamp(centre,72+reach,area.width-72-reach)
-  const close=cats?step(playEnd,1100)*(1-step(10300,880)):0
+  const close=cats?step(playEnd,1100)*(1-step(10300,880)):fish?step(2800,1200)*(1-step(5300,1000)):0
+  const orbit=form==="sailor"?step(0,1050)*(1-step(4600,1100)):0
+  const baseY=pair.origin.reduce((sum,p)=>sum+p.y,0)/players.length
   const fade=1-step(playEnd-500,500)
   const motion=t<playEnd?pairMotion(pair,time):null
   pair.stage=t>=leave+span?"done":t>=leave?"split":!cats?"play":t<playEnd?"yarn":t<10300?"nuzzle":"hiss"
@@ -128,11 +130,12 @@ export function encounter(pair,time,area,pinned) {
     const anger=t-10800-(middle?[0,470,940]:[0,700])[i]
     const angry=cats&&anger>0&&anger<1680
     const hop=angry?Math.sin(Math.PI*Math.min(1,anger/370)):0
+    const angle=Math.PI+i*2*Math.PI/players.length+step(700,4200)*Math.PI*2
     const previous=p.x
     const chase=cats && motion && (!middle||p===motion.sender||p===motion.receiver) ? Math.sign(motion.x-home.x)*16*Math.sin(Math.PI*(middle?motion.t:motion.phase%1))**2 : 0
     if(p!==pinned){
-      p.x=clamp(home.x+chase+(inward-home.x)*close+(target-home.x)*depart+side*hop*13,70,area.width-70)
-      p.y=clamp(home.y-13*hop+(fish?Math.sin(t/220+i*2)*6*(1-depart)+depart*(side||-.5)*56:0),60,area.height-60)
+      p.x=clamp(home.x+orbit*(centre+88*Math.cos(angle)-home.x)+chase+(inward-home.x)*close+(target-home.x)*depart+side*hop*13,70,area.width-70)
+      p.y=clamp(home.y+orbit*(baseY+44*Math.sin(angle)-home.y)+close*(baseY-home.y)-13*hop+(fish?Math.sin(t/220+i*2)*6*(1-depart)+depart*(side||-.5)*56:0),60,area.height-60)
     }
     const delta=p.x-previous
     const running=Math.abs(delta)>.05&&!angry&&!motion
@@ -140,10 +143,12 @@ export function encounter(pair,time,area,pinned) {
       dx:0,dy:0,effort:running?1:0,running,phase:t/(cats?77:102),progress:0}
     if(motion){
       if(form==="sailor"){
-        pose.cuddle=side?motion.cuddle*fade:0
-        if(!side)pose.touch={kind:"head"}
+        pose.cuddle=motion.cuddle*fade*.35
+        pose.running=orbit>.1
+        pose.right=Math.abs(delta)>.05?delta>0:p.x<centre
+        pose.effort=orbit*.75
       }else{
-        pose.right=motion.x>p.x
+        pose.right=fish&&close>.35?side<0:motion.x>p.x
         if(cats){
           pose.act="pass"
           pose.progress=middle?(p===motion.sender?motion.t/2:p===motion.receiver ? .5+motion.t/2:.5):((motion.phase+i)%2)/2
@@ -154,7 +159,10 @@ export function encounter(pair,time,area,pinned) {
         }
       }
     }else if(cats&&close>.9){
-      pose.act="hum"
+      const turn=Math.floor((t-playEnd)/680)%players.length
+      pose.act=turn===i?"lick":"hum"
+      pose.progress=((t-playEnd)%680)/680
+      pose.right=side?side<0:turn===2
       pose.dx=side?-Math.cos(t/155):Math.sin(t/160)
       pose.dy=Math.sin(t/160+i)
     }else if(angry){
@@ -165,7 +173,9 @@ export function encounter(pair,time,area,pinned) {
     pair.poses.set(p,pose)
   }
   if(motion){
+    if(fish && close>.5)return {x:centre,y:baseY-60+Math.sin(t/185)*3,spin:0,cuddle:close,heart:true}
     if(fish)motion.y-=55
+    if(form==="sailor"){motion.x=centre;motion.y=baseY-68}
     motion.cuddle=(motion.cuddle??1)*fade
     return motion
   }

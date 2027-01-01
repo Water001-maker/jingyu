@@ -931,6 +931,7 @@ assert(!data.mentionsOwner("午夜零点的风铃","听说风铃特别安静。"
    assert.equal((await access("create",0,first,"codex",member,"https://other.example")).status,403)
    assert.equal((await access("create",0,first,"codex","email:"+"b".repeat(64))).status,403)
    const create=async(...args)=>(await (await access(...args)).json()).token
+   const google=await create("create",0,first,"antigravity"),generic=await create("create",0,first,"other")
    const x=await create("create",0),y=await create("create",0,other),z=await create("create",0,first,"claude")
    assert.equal((await access("create",0)).status,409)
    assert.deepEqual(await (await access("status")).json(),{active:true,version:1})
@@ -943,7 +944,7 @@ assert(!data.mentionsOwner("午夜零点的风铃","听说风铃特别安静。"
    assert.equal((await access("revoke",1)).status,409)
    assert.equal((await access("revoke",2)).status,200)
    await assert.rejects(rpc(fresh,first),{code:401})
-   await Promise.all([rpc(y,other),rpc(z,first)])
+   await Promise.all([rpc(y,other),rpc(z,first),rpc(google,first),rpc(generic,first)])
    await manage(member,{action:"dismiss",whale:first,confirmName:"小春风"})
    await assert.rejects(rpc(z,first),{code:401})
    console.log("PASS · Streamable HTTP SDK, per-whale credentials, client isolation, restart, rotation, revocation, release")

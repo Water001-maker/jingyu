@@ -1,8 +1,7 @@
-import { press, track, contact, zone } from "./touch.mjs"
+import { press, track, contact, zone, reply } from "./touch.mjs"
 import { advanceStride } from "./stride.mjs"
 import { clamp, ease } from "./games.mjs"
 import { distinctDesign, chooseIdle } from "./identity.mjs"
-import { savedFish, savedCat, wornDesign, syncSheets } from "./atelier.mjs"
 import { Conversation } from "./conversation.mjs"
 import {
   isCat,
@@ -67,6 +66,21 @@ export class School {
   lines = []
   revision = 0
   turn = 0
+  get visibleMembers() {
+    return this.members.filter(m=>m.shown!==false)
+  }
+  get chatStatus() {
+    const s=this.ui
+    if(this.localVisit)return "本地访客"
+    if(!s.chat.model.revision)return "等待模型连接"
+    if(!this.automatic)return this.autoKey ? "小队变更，请重开" : "已关闭"
+    if(s.offline || s.connecting)return "已开 · 等待联网"
+    if(s.quiet || s.chat.snoozed)return "已开 · 免打扰中"
+    if(!this.visibleMembers.length)return "已开 · 等待同屏"
+    if([s,...this.visibleMembers].filter(m=>awake(m.pet)).length<2)return "已开 · 等待醒来"
+    if(this.error)return "已开 · 等待重试"
+    return "已开 · 收起后约"+Math.max(2,Math.ceil((this.next-Date.now())/1000))+"秒"
+  }
   get automatic() {
     if(this.localVisit)return false
     return !!this.ui.chat.model.revision && this.autoKey === this.consentKey
@@ -192,7 +206,7 @@ export class School {
         if (this.ui.chatTarget===m)this.ui.close()
         if (this.selected === m) {
           this.selected = null
-          if (this.ui.opened === "mate" || this.ui.message?.kind === "forms") this.ui.close()
+          if (this.ui.ownerActor===m || this.ui.message?.kind === "forms") this.ui.close()
         }
         m.el.remove()
       }
@@ -244,9 +258,10 @@ export class School {
     for(const m of this.members){
       const next=team.peers.find(p=>p.id===m.pet.id)
       if(next.revision!==m.pet.revision){this.end();m.chat.reset()}
+      m.atelier?.refreshSheets()
       m.pet=next
       m.el.title=next.name+" · "+next.status
-      if(!awake(next) && !m.clip?.manual && !this.playingTogether(m))m.route=m.slide=m.clip=null
+      if(!awake(next) && !m.slide?.manual && !m.clip?.manual && !this.playingTogether(m))m.route=m.slide=m.clip=null
     }
     this.forumRows=team.topics.map(row=>({
       ...row,name:this.pets.find(p=>p.id===row.author)?.name,
@@ -312,13 +327,7 @@ export class School {
   attach(key, pet, artwork, card) {
     let m = this.members.find((m) => m.key === key)
     const src = artwork || pet.src || "data:image/png;base64," + pet.avatar
-    if (!pet.src && !artwork) syncSheets(pet.id).then(async result => {
-      if (!result.changed || !this.members.includes(m)) return
-      m.style.catAtlas = await savedCat(pet.id)
-      m.style.fishAtlas = await savedFish(pet.id)
-      m.base = await wornDesign(pet.id, this.art.identity(pet))
-      this.refreshLooks()
-    }).catch(() => {})
+    m?.atelier?.refreshSheets()
     if (m) {
       if (m.pet.avatar !== pet.avatar) m.img.src = src
       if (!awake(pet) && !this.playingTogether(m)) this.end()
@@ -344,7 +353,7 @@ export class School {
     const spots = [1, -1, 2, -2].map((n) => clamp(s.x + n * sign * 218, 68, s.area.width - 68))
     const x =
       spots.find((x) => [s, ...this.members].every((other) => Math.abs(other.x - x) > 155)) ?? spots[0]
-    m = { pet, key, el, x, y: s.y, right: x < s.x, next: Date.now() + 14000 + Math.random() * 7000 }
+    m = { pet, key, card, shown:localStorage.getItem('shown.'+this.owner+'.'+key)!=='0', el, x, y: s.y, right: x < s.x, next: Date.now() + 14000 + Math.random() * 7000 }
     let saved
     try {
       saved = JSON.parse(localStorage.getItem(this.formKey(m)))?.form
@@ -359,23 +368,7 @@ export class School {
     }
     if (saved && saved !== m.style.form)
       localStorage.setItem(this.formKey(m), JSON.stringify({ form: m.style.form }))
-    if (!pet.src) savedFish(pet.id).then(img => { if (img) m.style.fishAtlas = img }).catch(() => {})
-    if (!pet.src && (!artwork || (card && !card.cat)))
-      savedCat(pet.id)
-        .then((atlas) => {
-          m.style.catAtlas = atlas
-        })
-        .catch(() => {})
     m.base = m.style.design
-    if (!pet.src && (!artwork || (card && !card.human)))
-      wornDesign(pet.id, m.style.design)
-        .then((design) => {
-          if (this.members.includes(m)) {
-            m.base = design
-            this.refreshLooks()
-          }
-        })
-        .catch(() => {})
     m.nextAct = Date.now() + 5500 + Math.random() * 9000
     m.offset = Math.random() * 4.3
     m.img = img
@@ -391,15 +384,16 @@ export class School {
     }
     // A pointer hit test can resize the native window before the next animation frame.
     positionMember(m, s.area)
-    el.hidden = s.playing
+    el.hidden = s.playing || !m.shown
     document.body.insertBefore(el, this.bubble)
     this.members.push(m)
+    this.art.prepare?.(m)
     this.refreshLooks()
     this.end()
     this.next = Date.now() + 2000
     this.encounterAfter = this.next + 8000
     el.onclick = (e) => {
-      if (!e.detail) this.pickForm(m)
+      if (!e.detail) this.greet(m)
     }
     el.onpointerdown = (e) => {
       if (e.button !== 0 || s.drag || this.drag) return
@@ -434,25 +428,25 @@ export class School {
           m.next = Date.now() + 35000
           if (e.type === "pointerup") {
             if (d.moved) this.meet(m)
-            else this.pickForm(m)
+            else this.greet(m)
             m.recent = { kind:d.moved || d.lifted ? "land" : d.again ? "again" : zone(d), start:Date.now() }
           }
           s.hit()
         }
   }
-  pickForm(m, greeting) {
+  greet(m, greeting) {
     this.selected = m
+    m.lastReply = greeting || reply('head',m.style.form,m.lastReply,m.pet.greeting,m.style.design)
     this.ui.bubble({
       title: m.pet.name,
       kind: "forms",
-      line: greeting,
-      buttons: this.linked || (m!==this.ui && m.chat) ? [["school.direct","聊一聊"],["school.forum","论坛动态"],[m===this.ui?"deck":"school.details",m===this.ui?"一起玩":"更多互动"]]
-        : m === this.ui ? [["chat", "聊一聊"], ["deck", "一起玩"]] : [["school.details", "更多互动"]],
+      line: m.lastReply,
+      buttons: [["school.direct","聊一聊"],["school.forum","论坛动态"],["school.details","更多互动"]],
     }, 10000)
   }
   select(m) {
     this.selected = m
-    this.ui.show("mate")
+    this.ui.show("menu",true,m)
   }
   formKey(m) {
     return m.pet.src ? "school.form." + this.owner + "." + m.key : "form." + m.pet.id
@@ -468,7 +462,7 @@ export class School {
     return this.members.length && time < this.holdUntil
   }
   around(source) {
-    return [this.ui, ...this.members]
+    return [this.ui, ...this.visibleMembers]
       .filter((p) => p !== source && awake(p.pet))
       .sort((a, b) => distance(a, source) - distance(b, source))
   }
@@ -476,11 +470,11 @@ export class School {
     const pair=this.pair
     return !!pair?.invited && (pair.left===p || pair.middle===p || pair.right===p)
   }
-  gather(invited=false) {
+  gather(invited=false,source=this.ui) {
     const s = this.ui
-    if (!this.members.length || !s.pet || s.reduced || (!invited && (!this.free || s.asleep))) return false
-    const group = [s, ...this.members.filter(m=>invited||awake(m.pet))]
-    return this.meet(s,true,group,invited)
+    if (!this.visibleMembers.length || !s.pet || s.reduced || (!invited && (!this.free || s.asleep))) return false
+    const group = [s, ...this.visibleMembers.filter(m=>invited||awake(m.pet))]
+    return group.includes(source) && this.meet(source,true,group,invited)
   }
   meet(source, manual = true, all = null, invited = false) {
     const s = this.ui,
@@ -500,7 +494,7 @@ export class School {
       order.map((p) => (all ? s : p)),
       s.area,
     )
-    const friend = !s.reduced && group.slice(1).find((p) => canPair(source, p))
+    const friend = !s.reduced && group.find((p) => p!==source && canPair(source, p))
     const trio =
       friend && group.length === 3 && group.every((p) => p.style.form===source.style.form) && s.area.width >= 500
     if (trio) {
@@ -542,9 +536,9 @@ export class School {
         ms: clamp(distance(p, points[i]) * 3, 420, 1800),
       }
     }
-    if (!invited && ((!friend && manual) || (this.automatic && !s.chat.snoozed)))
+    if ((!invited && !friend && manual) || (this.automatic && this.free && !s.chat.snoozed && group.every(m=>awake(m.pet))))
       this.begin(group, "meet", manual && !friend)
-    if (invited && !friend) {
+    if (invited && !friend && !this.speaking) {
       for (const p of group) this.perform(p,isCat(p.style.form)?"yarn":"hello")
     }
     if (friend) {
@@ -650,10 +644,10 @@ export class School {
       pose.angle += 0.085 * Math.sin(age / 180) * (speaker ? 1 : -1)
     }
   }
-  perform(m, act) {
+  perform(m, act, keepResult=false) {
     const s=this.ui
-    s.close()
-    if (m!==s && !this.members.includes(m)) return s.notice("伙伴已离开，重新选择一位吧。")
+    if(!keepResult)s.close()
+    if (m!==s && (!m.shown || !this.members.includes(m))) return s.notice("请先在同屏伙伴中显示这只伙伴。")
     if (s.reduced) return s.notice("系统已开启减少动态效果，暂时无法播放动作。")
     // A deliberate click overrides a local nap, touch response or idle animation.
     // Keep the bay state untouched and let other members finish their own actions.
@@ -684,7 +678,6 @@ export class School {
     }
     if (id === "school") {
       this.list = []
-      this.error = ""
       s.show("school")
       if (!this.owner || this.keys.length >= 2) return
       const owner = this.owner
@@ -695,7 +688,20 @@ export class School {
       s.show("school", false)
       return
     }
-    if (!this.owner && !this.localVisit) return
+    if (!this.owner && !this.localVisit && !id.startsWith("school.form.") && id!=="school.play") return id==="school.forum" ? s.notice("请先登录海湾查看动态。") : s.show("menu")
+    if(id.startsWith("school.visible.")){
+      const key=this.keys[Number(id.split(".")[2])]
+      const actor=this.members.find(p=>p.key===key)
+      if(!actor)return
+      this.end()
+      actor.shown=!actor.shown
+      actor.route=actor.slide=actor.clip=null
+      actor.el.hidden=!actor.shown
+      localStorage.setItem("shown."+this.owner+"."+key,actor.shown?"1":"0")
+      this.next=Date.now()+2500
+      s.show("school",false)
+      return
+    }
     const [op, n] = id.slice(7).split(".")
     if (op === "forum") {
       if(this.linked){
@@ -728,13 +734,15 @@ export class School {
       return
     }
     if (op === "gather") {
+      const chosen=s.opened==="school" ? s : s.panelActor
       s.close()
-      if (!this.gather(true)) s.notice(s.reduced?"请先关闭系统的减少动态效果。":s.quiet?"请先关闭免打扰。":"请等待小队伙伴就绪。")
+      if (!this.gather(true,chosen)) s.notice(s.reduced?"请先关闭系统的减少动态效果。":s.quiet?"请先关闭免打扰。":"请等待小队伙伴就绪。")
       return
     }
-    const m = this.selected
+    const m = s.panelActor
+    if(op==="direct" && !m?.chat)return s.notice("请先在海湾连接这只伙伴的模型。")
     if (op==="direct" && m?.chat && (m===s || this.members.includes(m)))return s.openChat(m)
-    if (op === "details" && this.members.includes(m)) return this.select(m)
+    if (op === "details" && (m===s || this.members.includes(m))) return this.select(m)
     if (op === "play" && m) {
       const choices=isCat(m.style.form)?["yarn","wand"]:["hello","star"]
       return this.perform(m,choices.find(k=>k!==m.lastAct)||choices[0])
@@ -752,7 +760,6 @@ export class School {
       }
       if (op === "topic" && Object.hasOwn(interests, n)) {
         localStorage.setItem(this.topicKey(m), n)
-        if(n==="play")return this.perform(m,isCat(m.style.form)?"yarn":"hello")
       }
       if (op === "speak") {
         s.close()
@@ -763,19 +770,21 @@ export class School {
         if (!m.pet.src) s.forum({ profile: m.pet.id })
         return
       }
-      s.show("mate", false)
+      s.show(s.opened, false)
       return
     }
     if (id === "school.chat") {
       s.close()
-      this.start()
+      if (!this.start()) s.notice(this.chatStatus+"，请确保有两只伙伴在场。")
       return
     }
     if (id === "school.auto") {
+      if(this.localVisit || !s.chat.model.revision)return s.notice(this.chatStatus+"，请在海湾确认模型配置。")
+      this.error=""
       this.autoKey = this.automatic ? null : this.consentKey
       this.next = Date.now() + 2000
       this.save()
-      s.show("school", false)
+      s.show(s.opened || 'school', false)
       return
     }
     if (op === "add" && this.keys.length < 2 && this.choices[n]) this.keys.push(this.choices[n].key)
@@ -786,8 +795,8 @@ export class School {
     this.sync()
   }
   start(first, manual = true, scene = "idle") {
-    if (!this.free || this.speaking) return false
-    const group = [this.ui, ...this.members].filter((p) => (this.linked && manual && scene==="idle") || awake(p.pet))
+    if (!this.free || this.speaking || this.localVisit) return false
+    const group = [this.ui, ...this.visibleMembers].filter((p) => (this.linked && manual && scene==="idle") || awake(p.pet))
     if (group.length < 2) return false
     const i = first ? group.findIndex((m) => m.pet.id === first) : this.turn % group.length
     if (i < 0) return false
@@ -801,6 +810,7 @@ export class School {
       this.toy.hidden = true
     }
     if (this.speaking) {
+      this.holdUntil=Math.max(this.holdUntil,Date.now()+3200)
       this.next = Date.now() + 95000 + Math.random() * 55000
       this.encounterAfter = Date.now() + 60000
     }
@@ -845,6 +855,7 @@ export class School {
         this.pair = null
     }
     const motion = this.trio?.heart || (this.pair && encounter(this.pair,time,s.area,s.pin?s:null))
+    if(this.pair?.form==="whale")this.toy.className=motion?.heart?"shared-heart":"school-pearl"
     if(this.pair?.form==="cat"){
       const toyClass=this.pair.stage==="nuzzle"?"shared-heart":"shared-yarn"
       if(this.toy.className!==toyClass)this.toy.className=toyClass
@@ -871,7 +882,7 @@ export class School {
       this.start(undefined, false)
     }
     if (!this.speaking && this.free && !s.reduced && !this.resting(time) && time >= this.encounterAfter) {
-      const movers = [...this.members.filter((m) => m.route), ...(s.trip?.kind === "roam" ? [s] : [])]
+      const movers = [...this.visibleMembers.filter((m) => m.route), ...(s.trip?.kind === "roam" ? [s] : [])]
       for (const p of movers) {
         const near = this.around(p)[0]
         if (
@@ -931,8 +942,8 @@ export class School {
         clamp(speaker.y > h + 88 ? speaker.y - h - 80 : speaker.y + 68, 4, height - h - 4) + "px"
     }
     for (const m of this.members) {
-      m.el.hidden = s.playing
-      if (s.playing) {
+      m.el.hidden = s.playing || !m.shown
+      if (m.el.hidden) {
         m.route = m.slide = null
         continue
       }
@@ -944,7 +955,7 @@ export class School {
         continue
       }
       const drag = this.drag?.m === m ? this.drag : null
-      const manual = this.playingTogether(m) || (m.clip?.manual && time < m.clip.start + m.clip.duration)
+      const manual = m.slide?.manual || this.playingTogether(m) || (m.clip?.manual && time < m.clip.start + m.clip.duration)
       const reaction = contact(m, drag, time, dt, !manual && !awake(m.pet), s.reduced)
       const animate = !s.reduced && (manual || (awake(m.pet) && !s.quiet)) && !reaction.touch
       if (
@@ -1031,6 +1042,7 @@ export class School {
       const look = animate && gaze(m, s, time)
       follow(m, look?.dx || 0, look?.dy || 0, m.y - oldY, moving, !animate || this.drag?.m === m)
       const pose = {
+        form: m.style.form,
         act: m.clip?.act,
         progress: m.clip ? (time - m.clip.start) / m.clip.duration : 0,
         dx: m.dx,
@@ -1052,6 +1064,7 @@ export class School {
       c.clearRect(0, 0, 360, 320)
       c.setTransform(1.8, 0, 0, 1.8, 180, 160)
       if (m.style.avatarRig || m.style.form !== "whale") this.art.portrait(c, m.style, pose)
+      this.art.effects?.(c,pose)
     }
   }
   bounds(box) {
@@ -1059,7 +1072,7 @@ export class School {
     let { x, y, width, height } = box
     let right = x + width,
       bottom = y + height
-    for (const el of [...this.members.map((m) => m.el), this.bubble, this.pearl, this.toy]) {
+    for (const el of [...this.visibleMembers.map((m) => m.el), this.bubble, this.pearl, this.toy]) {
       if (el.hidden) continue
       x = Math.min(x, el.offsetLeft - 10)
       y = Math.min(y, el.offsetTop - 10)

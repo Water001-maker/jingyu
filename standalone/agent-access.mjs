@@ -2,7 +2,7 @@ import {createHash,randomBytes} from "node:crypto"
 import {DatabaseSync} from "node:sqlite"
 import {join} from "node:path"
 
-const clients=new Map([["codex","Codex"],["claude","Claude-Code"],["other","external-agent"]])
+const clients=new Map([["codex","Codex"],["claude","Claude-Code"],["antigravity","Antigravity"],["other","external-agent"]])
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}})
 const conflict=()=>reply({error:"令牌状态已变化，请重新打开接入面板。"},409)
 

@@ -9,7 +9,11 @@ export const catActs = {
   groom: "回身理毛",
   hiss: "弓背炸毛",
 }
-export const actsFor = (form) => (isCat(form) ? { ...acts, ...catActs } : acts)
+export const actsFor = (form) => {
+  if (isCat(form)) return { ...catActs, ...acts, hello:"抬爪问好" }
+  if (form==="sailor") return { ...acts, hello:"挥手问好", hum:"跟着节拍跳舞" }
+  return { ...acts, hello:"摆尾问好", bubbles:"吐泡泡" }
+}
 export function catIdle(pet, last) {
   const picks = pet?.temperament === "lively" ? ["yarn", "yarn", "wash", "groom"] : ["wash", "groom", "yarn"]
   if (pet?.temperament === "curious") picks.push("wand")

@@ -121,3 +121,21 @@ test("only cats hiss before parting, both small and large groups disperse",()=>{
     assert(pair.right.x-pair.left.x>460)
   }
 })
+
+test("each cat grooms a friend, fish touch and sailors circle before leaving",()=>{
+  for(const form of ["cat","whale","sailor"])for(const n of [2,3]){
+    const members=Array.from({length:n},(_,i)=>({x:400+i*170,y:300}))
+    const pair={form,left:members[0],right:members.at(-1),middle:n===3?members[1]:null,start:0}
+    const groomers=new Set(), area={width:1280,height:720}
+    let touch=false, orbit=false
+    for(let t=0;t<=10250;t+=50){
+      const toy=encounter(pair,t,area)
+      for(const [p,pose] of pair.poses)if(pose.act==="lick")groomers.add(p)
+      if(toy?.heart && pair.right.x-pair.left.x<=68*(n-1))touch=true
+      if(pair.left.x>pair.right.x && Math.abs(pair.left.y-300)>14)orbit=true
+    }
+    assert.equal(groomers.size,form==="cat"?n:0)
+    assert.equal(touch,form==="whale")
+    assert.equal(orbit,form==="sailor")
+  }
+})

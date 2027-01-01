@@ -19,6 +19,7 @@ export class Stage {
   }
   start(kind, options = {}) {
     const s = this.ui
+    if (!this.game) this.actor=s.panelActor
     s.close()
     s.stop()
     if (!this.game) this.home = { x: s.x, y: s.y }
@@ -73,8 +74,9 @@ export class Stage {
     if (!this.game) return
     const g = this.game
     if (g.done && !immediate)
-      this.ui.chat.afterGame("刚刚玩了" + games[g.kind][0] + "，" + score(g).replace(/♥/g, "") + "！")
+      this.actor?.chat?.afterGame("刚刚玩了" + games[g.kind][0] + "，" + score(g).replace(/♥/g, "") + "！")
     this.game = null
+    this.actor = null
     this.input(false)
     this.extent = null
     this.dragging = false

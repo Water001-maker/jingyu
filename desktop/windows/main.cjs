@@ -20,6 +20,7 @@ const pairKey = process.env.JINGYU_ZHIENT_API_KEY?.trim()
 delete process.env.JINGYU_ZHIENT_API_KEY
 const painter = require("./painter.cjs")
 const { character, catConcept } = require("./generation.cjs")
+let peers = new Set()
 let selected = null,
   painting
 const { Modes, modes } = require("./mode.cjs")
@@ -174,8 +175,8 @@ function menu(opts = {}) {
       : [
           item("看看近况", "status"),
           item("聊一聊", "chat"),
-          item("鲸鱼小队", "school"),
-          item("化形与游戏", "deck"),
+          item("同屏伙伴", "school"),
+          item("更多互动", "menu"),
           sub("日常动作", opts.acts || {}),
           item("CG 回顾", "gallery"),
           ...(gallery && fs.existsSync(gallery) ? [{
@@ -291,7 +292,11 @@ async function paint(data) {
     (!owner || !id || data.import || data.outfit || !["cat", "fish", "daily", "auto"].includes(data.kind))
   )
     return { error: "请重新选择伙伴。" }
-  if (painting || owner !== selected) return { error: "请等待当前任务完成，或重新选择伙伴。" }
+  const host=selected
+  const importing=id && id===owner && (data.kind==="importSet" || data.import)
+  const owned=importing && host && id!==host && !peers.has(id) && (await bay.school({owner:host,id}))?.pet?.id===id
+  const allowed=()=>host===selected && (owner===selected || (importing && (peers.has(id) || owned)))
+  if (painting || !allowed()) return { error: "请等待当前任务完成，或重新选择伙伴。" }
   const job = (painting = new AbortController())
   try {
     if (data.kind === "importSet" && id && id === owner) {
@@ -299,7 +304,7 @@ async function paint(data) {
         title: "导入三形态套装", properties: ["openFile"],
         filters: [{ name: "鲸语套装", extensions: ["jingyu"] }],
       })
-      if (result.canceled || id !== selected) return { error: "已取消导入。" }
+      if (result.canceled || !allowed() || job.signal.aborted) return { error: "已取消导入。" }
       try {
         const file = result.filePaths[0]
         const stat = fs.lstatSync(file)
@@ -324,7 +329,7 @@ async function paint(data) {
         properties: ["openFile"],
         filters: [{ name: "PNG", extensions: ["png"] }],
       })
-      if (result.canceled || job.signal.aborted) return { error: "已取消导入。" }
+      if (result.canceled || !allowed() || job.signal.aborted) return { error: "已取消导入。" }
       return { src: painter.png(result.filePaths[0]), signature: "import" }
     }
     if (!smoke) return { error: "请在海湾管理造型。" }
@@ -591,6 +596,7 @@ async function start() {
       if (type === "snapshot") {
         const id = value.pet?.id ?? null
         if (id !== selected) { painting?.abort(); pickedReference = undefined }
+        peers=new Set(value.team?.peers?.map(p=>p.id) || [])
         selected = id
         if (!id) guest = true
       }

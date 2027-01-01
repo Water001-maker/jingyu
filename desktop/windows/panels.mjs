@@ -48,14 +48,14 @@ const memberForms = (m) =>
     .map(([k, title]) =>
       button(
         "school.form." + k,
-        '<canvas data-form="' + k + '"></canvas>' + (k === "sailor" ? esc(m.style.design.name) : title),
+        '<canvas data-form="' + k + '"></canvas>' + (k === "sailor" ? "小人" : title),
         "form " + (m.style.form === k ? "active" : ""),
       ),
     )
     .join("") +
   "</div>"
 const head = (title, back = "menu") =>
-  `<header>${button(back, svg("back"))}<h2>${title}</h2>${close}</header>`
+  `<header>${button(back === "gallery.list" || back === "chat" ? back : "back", svg("back"))}<h2>${title}</h2>${close}</header>`
 const grid = () =>
   `<div class="grid">${Object.entries(games)
     .map(
@@ -71,55 +71,19 @@ export function panelHTML(key, s) {
   const status = offline ? "暂时离线" : pet?.destination || pet?.status || "鲸语 · 桌面伙伴"
   const item = pet?.returned
   switch (key) {
-    case "menu":
-      return `<header>
-      <button data-id="status" class="face" title="看看近况"><canvas data-form="${style.form}"></canvas></button>
-      <div class="info"><h3>${name}</h3><small>${esc(status)}</small></div>
-      ${round("pin", pin ? "恢复自由游动" : "固定位置", pin)}${round("quiet", quiet ? "恢复提醒" : "免打扰", quiet)}${round("more", "更多")}</header>
-      <div class="choices">${[
-        ["chat", "聊一聊"],
-        ["look", "看桌面"],
-        ["deck", "化形与游戏"],
-      ]
-        .map(([k, n]) => button(k, svg(k) + n))
-        .join("")}</div>
-      ${pet ? entry("gallery", "CG 回顾", s.atelier.state.days.length + " 张") : ""}${entry("bay", pet ? "我的海湾" : "邮箱登录 · 我的海湾")}${entry("school", "鲸鱼小队", s.school?.members.length ? "共 " + (s.school.members.length + 1) + " 只" : "邀请伙伴")}${entry("games", "快速开始", "7 款游戏")}${entry("mode", "显示模式", s.mode.label)}${entry("talk", "主动搭话", snoozed ? "安静中" : automatic ? model.model : "本地问候")}`
-    case "mate": {
-      const g = s.school,
-        m = g.selected
-      if (!m) return head("伙伴", "school")
-      const guest = !!m.pet.src
-      return (
-        head(esc(m.pet.name), "school") +
-        "<small>" +
-        (guest ? "本地访客" : m === g.ui ? "主伙伴" : "海湾伙伴") +
-        " · " +
-        (nature[m.pet.temperament] || "随性") +
-        "</small>" +
-        (!guest ? "<p>"+esc(bayStatus(m.pet))+"</p>" : "") +
-        memberForms(m) +
-        (isCat(m.style.form)
-          ? '<div class="topics">' +
-            Object.entries(catActs)
-              .map(([id, title]) => button("school.act." + id, title))
-              .join("") +
-            "</div>"
-          : "") +
-        entry("school.play", "玩一会儿", "单独互动") +
-        '<h3>喜欢聊什么</h3><div class="topics">' +
-        Object.entries(interests)
-          .map(([k, label]) => button("school.topic." + k, k === "play" ? "聊游戏" : label, g.topic(m) === k ? "active" : ""))
-          .join("") +
-        "</div>" +
-        (m.chat ? entry("school.direct","聊一聊","单独对话") : "") +
-        (g.localVisit || (!g.linked && m.pet.status === "在家睡觉") || quiet || offline
-          ? ""
-          : entry("school.speak", "让它先说", "小队闲聊")) +
-        (guest
-          ? '<p class="small">本地访客只在桌面玩，不会去论坛发言。</p>'
-          : entry("gallery", "CG 回顾", "按日期查看") + entry("school.profile", "论坛动态", "发帖和回复")) +
-        (m === g.ui || g.linked ? "" : entry("school.remove." + g.keys.indexOf(m.key), "送回伙伴"))
-      )
+    case "menu": {
+      const g = s.school
+      return '<header>' + (s.trail?.length ? round("back","返回") : "") +
+        '<div class="info"><h3>' + name + '</h3><small>' + esc(status) + '</small></div>' +
+        round("more","伙伴设置") + close + '</header>' +
+        memberForms(s.actor) +
+        '<div class="choices">' + button("acts","日常动作") + button("wardrobe","专属衣柜") + button("games","小游戏") + '</div>' +
+        entry("school", "同屏伙伴", (g.visibleMembers.length + 1) + " / 3 只") +
+        (g.members.length ? entry("school.auto", "小队自动闲聊", g.chatStatus) : "") +
+        (g.visibleMembers.length ? entry("school.gather","一起玩", [g.ui,...g.visibleMembers].some(m=>m!==s.actor && m.style.form===style.form) ? {cat:"靠近舔毛",whale:"贴贴",sailor:"一起转圈"}[style.form] : "叫伙伴过来") : "") +
+        (pet && !pet.src ? entry("studio","专属画册","造型 · CG 回顾") : "") +
+        entry("bay", pet ? "我的海湾" : "邮箱登录 · 我的海湾") +
+        entry("mode", "显示模式", s.mode.label)
     }
     case "forum": {
       const g = s.school
@@ -150,22 +114,17 @@ export function panelHTML(key, s) {
     case "school": {
       const group = s.school
       if (!pet) return head("鲸鱼小队") + entry("bay", "登录海湾，接自己的鲸鱼来")
-      const count = group.pets.filter((p) => p.status !== "在家睡觉").length
+      const count = [group.ui,...group.visibleMembers].filter(m=>m.pet.status !== "在家睡觉").length
       return (
-        head("鲸鱼小队") +
-        '<p class="small">' +
-        name +
-        " · 主伙伴，最多共 3 只</p>" +
-        entry("school.mate.main", name, group.linked ? pet.status : "化形和话题") +
-        group.keys
-          .map((key, i) =>
-            entry(
-              "school.mate." + i,
-              esc(group.members.find((m) => m.key === key)?.pet.name || "同步中的伙伴"),
-              group.linked ? group.members.find(m=>m.key===key)?.pet.status : "化形和话题",
-            ),
-          )
-          .join("") +
+        head("同屏伙伴") +
+        '<p class="small">点击名字管理造型，最多同时显示 3 只。</p>' +
+        entry("school.mate.main", esc(group.ui.pet.name), "主伙伴") +
+        group.keys.map((key, i) => {
+          const m=group.members.find(p=>p.key===key)
+          if(!m)return '<small>同步中的伙伴</small>'
+          return '<div class="crew-row">'+ entry("school.mate."+i,esc(m.pet.name),m.shown ? m.pet.status : "已隐藏")+
+            button("school.visible."+i,m.shown?"隐藏":"显示",m.shown?"":"primary")+(group.linked?"":button("school.remove."+i,"送回"))+"</div>"
+        }).join("") +
         (group.keys.length < 2
           ? group.choices.map((choice, i) => entry("school.add." + i, "邀请 " + esc(choice.name))).join("")
           : "") +
@@ -182,8 +141,8 @@ export function panelHTML(key, s) {
             (group.linked
               ? '<p class="small">托管小队共用主伙伴的桌宠额度。私聊记录各自独立，睡觉时只回应手动邀请。</p>'
               : '<p class="small">小队闲聊会用各自模型额度。访客使用主伙伴额度。</p>') +
-            entry("school.auto", group.automatic ? "暂停自动 AI 闲聊" : "开启自动 AI 闲聊") +
-            entry("school.clear", "只留主伙伴")
+            entry("school.auto", "小队自动闲聊", group.chatStatus) +
+            (group.linked ? "" : entry("school.clear", "解散小队"))
           : "")
       )
     }
@@ -191,7 +150,13 @@ export function panelHTML(key, s) {
       return (
         head("伙伴设置") +
         entry("acts", "日常动作", nature[pet?.temperament] || "随性") +
-        entry("letter", "归航来信") +
+        (pet ? '<h3>喜欢聊什么</h3><div class="topics">' + Object.entries(interests).map(([id,label]) =>
+          button("school.topic."+id,id==="play"?"聊游戏":label,s.school.topic(s.actor)===id?"active":"")).join("") + "</div>" : "") +
+        (pet?.src || s.actor!==s.school.ui ? "" : entry("letter", "归航来信")) +
+        entry("talk","主伙伴主动搭话", snoozed ? "安静中" : automatic ? model.model : "本地问候") +
+        entry("look","看桌面") +
+        entry("pin","固定位置",pin?"已开启":"已关闭") +
+        entry("quiet","免打扰",quiet?"已开启":"已关闭") +
         entry("sync", "立即同步", s.synced || "") +
         (displays.length > 1 ? entry("monitors", "移动到显示器") : "") +
         "<hr>" +
@@ -202,10 +167,10 @@ export function panelHTML(key, s) {
       return head("选择显示器", "more") + displays.map((d) => entry("monitor." + d.id, esc(d.name))).join("")
     case "acts":
       return (
-        head("日常动作", "more") +
+        head(name+" · 日常动作", "more") + entry("school.play", "玩一会儿", "随机动作") +
         entry("lap", swims(style.form) ? "游一圈" : "跑一圈") +
         Object.entries(actsFor(style.form))
-          .map(([k, title], i) => entry(k, ["◌", "★", "☾", "♫", "♡", "◎", "✧", "◡", "⚡"][i] + "　" + title))
+          .map(([k, title], i) => entry(k, ["◌", "★", "☾", "♫", "♡", "◎", "✧", "◡", "✿", "⚡"][i] + "　" + title))
           .join("")
       )
     case "mode":
@@ -224,6 +189,24 @@ export function panelHTML(key, s) {
         (s.mode.mode === "auto" ? "当前识别为" + esc(s.mode.category) + "。" : "") +
         "游戏模式下可右键托盘鲸鱼切回普通或自动模式。浏览器游戏请手动切换。</p>"
       )
+    case "wardrobe": {
+      const a=s.atelier.state, cat=isCat(style.form), list=cat?a.cats:a.fishes
+      const selected=cat?a.catId:a.fishId
+      const prefix=cat?"studio.wearCat.":"studio.wearFish."
+      return head(name+" · "+forms[style.form]+"衣柜") +
+        (a.note?'<p class="small">'+esc(a.note)+'</p>':"") +
+        (a.loading?"读取中…":'<div class="look-grid">'+
+          (list||[]).map((item,i)=>{
+            const on=!style.variants?.[style.form] && selected===item.id
+            return button(prefix+esc(item.id),'<img alt="" src="'+esc(item.thumb)+'"><span>'+esc(item.breed || forms[style.form])+" "+(list.length-i)+"</span>"+(on?"<b>✓</b>":""),"look-card"+(on?" wearing":""))
+          }).join("") +
+          (cat?["当前专属","经典猫 1","经典猫 2","经典猫 3"]:["当前专属","海湾原貌"]).map((title,i)=>{
+            if(!i && list?.some(it=>it.id===selected))return ""
+            const on=(style.variants?.[style.form]||0)===i
+            return button("variant."+i,'<canvas data-form="'+style.form+'" data-variant="'+i+'"></canvas><span>'+title+'</span>'+(on?"<b>✓</b>":""),"look-card"+(on?" wearing":""))
+          }).join("")+"</div>")+
+        entry("studio","专属画册","导入本地套装")
+    }
     case "closet": {
       const a = s.atelier.state
       const wearing = a.mode === "own" && a.own
@@ -246,6 +229,7 @@ export function panelHTML(key, s) {
           : a.loading
             ? "正在整理衣柜…"
             : '<div class="look-grid">' +
+              (s.actor.card?.human && !a.own ? card("own","专属人形",'<canvas data-form="sailor" data-own="1"></canvas>',a.mode==="own"):"") +
               a.items
                 .slice()
                 .reverse()
@@ -268,7 +252,7 @@ export function panelHTML(key, s) {
                     key,
                     label,
                     '<canvas data-sample="' + key + '"></canvas>',
-                    a.mode === key || (key === "original" && a.mode === "own" && !a.own),
+                    a.mode === key || (key === "original" && a.mode === "own" && !a.own && !s.actor.card?.human),
                   ),
                 )
                 .join("") +
@@ -350,7 +334,7 @@ export function panelHTML(key, s) {
       const note = a.note ? '<p class="look-note">' + esc(a.note) + "</p>" : ""
       if (a.busy || a.loading) return top + note + ("读取中…")
       return top + note +
-        (a.fish && a.cat && a.own ? button("tour", "三态跑一圈 · 小鱼 → 小猫 → 人形", "wide primary") : "") +
+        (s.actor===s.school.ui && a.fish && a.cat && a.own ? button("tour", "三态跑一圈 · 小鱼 → 小猫 → 人形", "wide primary") : "") +
 
         entry("studio.importSet", "导入本地套装", ".jingyu")
     }
@@ -394,6 +378,14 @@ export function panelHTML(key, s) {
         (a.previousCat && !a.cats?.length ? entry("studio.restoreCat", "切换上一个猫造型") : "")
       )
     }
+    case "chance": {
+      const cat=style.form==="cat",fish=style.form==="whale"
+      const title=cat?"无意":fish?"潮汐探宝":"星光来信"
+      const box=cat?"纸箱":fish?"贝壳":"信封"
+      return head(title) + '<p class="small">' + name + (s.prize ? " 找到了"+esc(s.prize)+"！" : " 会选哪边的"+box+"？")+"</p>"+
+        (s.prize ? button("chance","再玩一次","wide primary") :
+          '<div class="lucky">'+button("find.0","左边的"+box)+button("find.1","右边的"+box)+"</div>")
+    }
     case "deck":
     case "games":
       return `<div class="marquee"><canvas data-coast="home"></canvas><div><small>WHALE BAY　/　ARCADE</small><h2>海湾游乐岛</h2></div>${close}</div>
@@ -425,8 +417,9 @@ export function panelHTML(key, s) {
                : "")
            : ""
        }
-       <div class="row"><h3>选择游戏</h3><small>07 款 · 无尽挑战</small></div>${grid()}
-       <div class="tip">移动到游戏上查看玩法</div></div>`
+       <div class="row"><button data-id="back">‹ 返回</button><h3>选择游戏</h3><small>07 款 · 无尽挑战</small></div>${grid()}
+       <div class="tip">移动到游戏上查看玩法</div>
+       ${key==="games"?entry("chance", {cat:"无意 · 翻纸箱",whale:"潮汐探宝 · 开贝壳",sailor:"星光来信 · 拆信封"}[style.form],"专属小惊喜"):""}</div>`
     case "letter":
       return `<button id="picture" data-id="picture" aria-label="切换对白">${s.atelier.state.latest ? '<img class="daily" alt="最近一张专属插画" src="' + esc(s.atelier.state.latest) + '">' : '<canvas data-coast="letter"></canvas>'}</button>${close}
       <footer><div><b>鲸语　·　归航来信</b><p>${esc([item ? "从" + item.place + "回来啦。你看，给你带了" + item.item + "！" : "刚才在码头，我等了好久，才等到这阵风。", "本来想把晚霞也装进信封，可它总从指缝里溜走。", "所以……下次退潮的时候，陪我一起去看吧？"][s.page])}</p></div>
@@ -455,10 +448,9 @@ export function panelHTML(key, s) {
       return head("聊天设置", "chat") + entry("clearLog", "清空对话") + entry("close", "收起")
     case "bubble": {
       const { title, line, buttons, chat } = s.bubble
-      const picker = s.bubble.kind === "forms" ?
-        (!s.school.selected.pet.src ? "<small>"+esc(offline?"暂时离线":bayStatus(s.school.selected.pet))+"</small>" : "")+
-        memberForms(s.school.selected) : ""
-      return `<header><h3>${esc(title)}</h3>${close}</header>${chat ? button("chat", esc(line), "line") : line ? "<p>" + esc(line) + "</p>" : ""}${picker}
+      const stateLine = s.bubble.kind === "forms" ?
+        (!s.school.selected.pet.src ? "<small>"+esc(offline?"暂时离线":bayStatus(s.school.selected.pet))+"</small>" : "") : ""
+      return `<header><h3>${esc(title)}</h3>${close}</header>${chat ? button("chat", esc(line), "line") : line ? "<p>" + esc(line) + "</p>" : ""}${stateLine}
         <footer>${buttons.map(([id, n], i) => button(id, esc(n), i === 0 ? "primary" : "")).join("")}</footer>`
     }
   }
@@ -503,13 +495,15 @@ export function previews(panel, style) {
       }
       continue
     }
-    const size = el.parentElement.classList.contains("face") ? 44 : 37
+    const size = el.parentElement.classList.contains("look-card") ? 76 : el.parentElement.classList.contains("face") ? 44 : 37
     el.width = el.height = size * 2
     el.style.width = el.style.height = size + "px"
     const c = el.getContext("2d")
     c.translate(size, size)
     c.scale(size / 66, size / 66)
     if (el.dataset.originalFish) portrait(c, { ...style, fishAtlas:null, form:"whale" })
-    else portrait(c, { ...style, form: el.dataset.form })
+    else portrait(c, { ...style, form: el.dataset.form,
+      ...(el.dataset.own ? {design:{...style.design,atlas:style.ownHuman}}:{}),
+      ...(el.dataset.variant!=null ? {variants:{[el.dataset.form]:Number(el.dataset.variant)}}:{}) })
   }
 }
