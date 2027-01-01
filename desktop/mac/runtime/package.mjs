@@ -9,7 +9,8 @@ import { stageApp, pkg } from "../../windows/stage-app.mjs"
 const [, , revision, shot, zip, dmg] = process.argv
 const run = (cmd, args, extra={}) => execFileSync(cmd, args, {stdio:"inherit", ...extra})
 const { productName, version } = pkg
-const dir = resolve("app")
+// The source archive already contains app/dispositions.mjs.
+const dir = resolve("staged-desktop")
 stageApp(dir, "darwin")
 mkdirSync("Whale.iconset")
 for (const scale of [1,2]) {
