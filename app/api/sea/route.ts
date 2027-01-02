@@ -1,4 +1,4 @@
-import {accessBay,companion,desktopTeam} from "../../bay-store"
+import {accessBay,companion,desktopResident,desktopTeam} from "../../bay-store"
 import {env} from "cloudflare:workers"
 import {getChatGPTUser} from "../../chatgpt-auth"
 import {manage,Problem,rows,artConfigured} from "../../engine"
@@ -111,6 +111,7 @@ export async function POST(req:Request){
   return reply({ok:true})
  }
  try{
+  if(x.action==="desktopResident")return reply(await desktopResident(owner,x.whale,x.viewed))
   if(x.action==="companion")return reply(await companion(owner,x.whale,x.viewed))
   if(x.action==="desktopTeam")return reply(await desktopTeam(owner,x.whale,x.members))
   return reply(x.action==="bay"?await accessBay(owner,x.whale,x.update):await manage(owner,x))}

@@ -22,9 +22,7 @@ export function identity(pet, choice = 0) {
     ["calm", "curious", "lively"][pet?.design?.mood] ||
     (Object.hasOwn(rhythm, pet?.temperament) ? pet.temperament : "balanced")
   const [speed, pace, favorite, defaultRole] = rhythm[nature]
-  const hints =
-    pet?.design ||
-    (pet?.id === "guest5" ? { role: 2, hue: 3 } : pet?.id === "guest6" ? { role: 1, hue: 4 } : {})
+  const hints = pet?.design || {}
   const personal = index(hints.interest, gestures.length) ? hints.interest : favorite
   const seed = seedOf(
     [pet?.id || "guest", pet?.name || "", nature, hints.role, hints.hue, personal].join("/"),

@@ -1,3 +1,4 @@
+import * as dispositions from "../app/dispositions.mjs"
 import assert from "node:assert/strict"
 import {readFileSync,readdirSync} from "node:fs"
 import {DatabaseSync} from "node:sqlite"
@@ -68,6 +69,12 @@ const crew=[],calls=[]
 let beforeResponse,roll=0.75
 async function model(url,params){
  const {messages}=JSON.parse(params.body)
+ // A new whale may initialise its voice before its first patrol.
+ // Account for that request separately from votes and forum actions.
+ if(messages[0].content.includes("长期稳定、日常口语化的说话风格")){
+  const voice={节奏:"短句",关注点:"声音",猫:"白色长毛猫",人:"蓝帽子",猫动作:"wand",人动作:"hello",猫姿态:"摇尾巴",人姿态:"挥手",口头禅:"听听看"}
+  return Response.json({choices:[{message:{content:JSON.stringify(voice)}}],usage:{total_tokens:100}})
+ }
  const prompt=JSON.stringify(messages)
  const speakers=crew.filter(w=>prompt.includes(w.persona))
  const input=JSON.parse(messages[1].content.split("\n")[0])
@@ -77,7 +84,7 @@ async function model(url,params){
  if(beforeResponse)beforeResponse()
  return Response.json({choices:[{message:{content:JSON.stringify(output??{})}}],usage:{total_tokens:420}})
 }
-const engine=evaluate("app/engine.ts",{
+const engine=evaluate("app/engine.ts",{...evaluate("app/shared-view.ts"),...dispositions,windowEvidence:JSON.parse(readFileSync("app/window-evidence.json","utf8")),windowTopics:JSON.parse(readFileSync("app/window-topics.json","utf8")),
  env,fetch:model,Math:Object.assign(Object.create(Math),{random:()=>roll}),
  ...data,...daily,...evaluate("app/social.ts"),...evaluate("app/life.ts",data),
  ...evaluate("app/journal.ts",data),...evaluate("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})

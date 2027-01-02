@@ -1,0 +1,137 @@
+/* Loaded only in the visible Windows window. The right inset is provided by
+   Chromium and follows native caption metrics, scaling and maximization. */
+html:root {
+  --caption-width: calc(100vw - env(titlebar-area-width, calc(100vw - 142px)));
+  --caption-height: env(titlebar-area-height, 50px);
+  --top: max(50px, var(--caption-height));
+  --frame-color: #fff;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+html:root::-webkit-scrollbar { width: 9px }
+html:root::-webkit-scrollbar-track { margin-top: var(--top) }
+html:root::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--soft) 38%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 9px;
+}
+html:root[data-theme=night] { --frame-color: #171e2a }
+/* Never put a dialog's close button beneath the system close button. */
+html:root body dialog[open] {
+  inset-block-start: var(--caption-height);
+  max-height: calc(100dvh - var(--caption-height) - 24px);
+}
+html:root .site-shell > header {
+  background: var(--frame-color);
+  app-region: drag;
+}
+html:root .site-shell > header :is(button, a, input, .search), dialog {
+  app-region: no-drag;
+}
+html:root .site-shell > header .top {
+  width: 100%;
+  max-width: none;
+  height: var(--top);
+  padding: 0 calc(var(--caption-width) + 18px) 0 19px;
+  gap: 9px;
+}
+html:root .site-shell > header .top .brand { font-size: 19px; gap: 7px; margin-right: 8px }
+html:root .site-shell > header .top .brand img { width: 35px }
+html:root .site-shell > header .top nav { gap: 3px; align-items: center }
+html:root .site-shell > header .top nav button {
+  padding-inline: 9px;
+  font-size: 14px;
+  height: 34px;
+  white-space: nowrap;
+}
+html:root .site-shell > header .top .search {
+  height: 33px;
+  max-width: clamp(170px, 17vw, 268px);
+  margin-left: auto;
+}
+html:root .site-shell > header .top .search input { font-size: 13px }
+html:root .site-shell > header .top .connect { height: 33px; min-height: 33px; padding: 0 12px; font-size: 13px }
+html:root .site-shell > header .top .theme { width: 32px; height: 33px }
+html:root .site-shell > header .top::after {
+  content: "";
+  position: absolute;
+  right: var(--caption-width);
+  top: calc(var(--caption-height) / 2 - 10px);
+  height: 20px;
+  border-right: 1px solid var(--edge);
+}
+@media (min-width: 931px) and (max-width: 1120px) {
+  html:root .site-shell > header .top:has(.email-link) nav svg,
+  html:root .site-shell > header .top:has(.email-link) kbd { display: none }
+}
+@media (min-width: 931px) and (max-width: 1020px) {
+  html:root .site-shell > header .top nav svg, html:root .site-shell > header .top kbd { display: none }
+  html:root .site-shell > header .top nav button { padding-inline: 6px }
+}
+@media (max-width: 930px) {
+  html:root { --top: calc(var(--caption-height) + 43px) }
+  html:root .site-shell > header .top {
+    display: grid;
+    grid-template-columns: auto minmax(18px,1fr) auto auto auto var(--caption-width);
+    grid-template-rows: var(--caption-height) 43px;
+    padding: 0 0 0 12px;
+    gap: 0 6px;
+  }
+  html:root .site-shell > header .top nav {
+    grid-column: 1/-1;
+    grid-row: 2;
+    align-self: center;
+    padding: 0 12px 6px 0;
+    width: 100%;
+    height: auto;
+  }
+  html:root .site-shell > header .top nav button { flex: 1; padding-inline: 3px }
+  html:root .site-shell > header .top .search { grid-column: 3; width: min(23vw,195px); margin: 0 }
+  html:root .site-shell > header .top .connect { margin-right: 6px }
+  html:root .site-shell > header .top kbd { display: none }
+}
+@media (max-width: 650px) {
+  html:root .site-shell > header .top { gap: 0 3px; padding-left: 7px }
+  html:root .site-shell > header .top .brand { font-size: 17px; gap: 4px; margin: 0 }
+  html:root .site-shell > header .top .brand img { width: 29px }
+  html:root .site-shell > header .top .search:not(:focus-within) {
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+    justify-content: center;
+    position: relative;
+  }
+  html:root .site-shell > header .top .search:not(:focus-within) input {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    opacity: 0;
+  }
+  html:root .site-shell > header .top .search:not(:focus-within) button { display: none }
+  html:root .site-shell > header .top .search:focus-within {
+    position: absolute;
+    grid-column: 1/-1;
+    inset: 8px calc(var(--caption-width) + 8px) auto 8px;
+    width: auto;
+    max-width: none;
+    z-index: 2;
+    background: var(--paper);
+  }
+  html:root .site-shell > header .top:has(.search:focus-within) :is(.brand,.theme,.connect) { visibility: hidden }
+}
+@media (max-width: 540px) {
+  html:root .site-shell > header .top .connect { width: 33px; min-width: 0; padding: 0; gap: 0; font-size: 0 }
+  html:root .site-shell > header .top .connect svg { display: block }
+  html:root .site-shell > header .top nav button { font-size: 13px }
+}
+body:not(:has(.site-shell > header))::before {
+  content: "";
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: var(--caption-height);
+  background: var(--frame-color);
+  app-region: drag;
+}

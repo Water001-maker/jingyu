@@ -14,9 +14,13 @@ export function stageApp(app, platform) {
     "pet.css",
     "main.cjs",
     "mode.cjs",
+    "returning.cjs",
     "coast.mjs",
     "preload.cjs",
     "bay.cjs",
+    "window-frame.cjs",
+    "window-frame.css",
+    "vision.cjs",
     "atelier.mjs",
     "atlas-library.mjs",
     "atlas-zhient.mjs",
@@ -50,15 +54,17 @@ export function stageApp(app, platform) {
     "behavior.mjs",
     "panels.mjs",
     "school.mjs",
+    "together.mjs",
     "school-play.mjs",
     "trio.mjs",
     "platform.cjs",
     "assets/blue.png",
     "assets/art.mjs",
     ...Array.from({length:9}, (_,i) => "assets/buddy" + i + ".svg"),
-    ...(platform === "win32" ? ["assets/activity.exe", "assets/scene.exe"] : []),
+    ...(platform === "win32" ? ["assets/activity.exe", "assets/scene.exe", "league.cjs", "riotgames-ca.crt"] : []),
   ]) {
     cpSync(join(root, f), join(app, f), { recursive: true })
   }
+  cpSync(join(root, "../../app/dispositions.mjs"),join(app,"dispositions.mjs"))
   writeFileSync(join(app, "package.json"), JSON.stringify({ version, main, productName, name }))
 }

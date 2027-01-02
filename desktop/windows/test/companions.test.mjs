@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { character, prompt, catConcept, catPrompt, dailyPrompt } from "../generation.cjs"
 import { nextDrawing, localDay } from "../atelier.mjs"
-import { canPair, pairMotion, encounter } from "../school-play.mjs"
+import { canPair, pairMotion, encounter, catBounds, catSpeechTop } from "../school-play.mjs"
 import { catFrame } from "../kitten.mjs"
 import { regions } from "../atlas.mjs"
 import sharp from "sharp"
@@ -101,6 +101,43 @@ test("only the saved visual and gesture directions enter the matching atlas prom
   assert.ok(!JSON.stringify(brief).includes("private-note"))
 })
 
+test("paw contact drives the ball independently of frame cadence", () => {
+  for (const n of [2,3]) {
+    const players=Array.from({length:n},(_,i)=>({x:280+i*174,y:350}))
+    const pair={form:"cat",left:players[0],middle:n===3?players[1]:null,right:players.at(-1),start:0}
+    const step=n===3?1200:900
+    for(let t=step;t<6700;t+=step){
+      const sample=ms=>encounter(pair,ms,{width:1280,height:720})
+      const incoming=sample(t-15)
+      assert(pair.poses.get(incoming.receiver).reach>.88)
+      assert.equal(pair.poses.get(incoming.sender).reach,0)
+      const outgoing=sample(t)
+      assert.equal(outgoing.sender,incoming.receiver)
+      assert.equal(pair.poses.get(outgoing.sender).reach,1)
+      assert(Math.hypot(outgoing.x-incoming.x,outgoing.y-incoming.y)<8)
+      const short=sample(t+35)
+      sample(t+120)
+      assert.equal(sample(t+35).x,short.x)
+    }
+  }
+})
+
+test("chat clears the highest lob and stays in the viewport, including at the top edge",()=>{
+  const area={width:1280,height:720}
+  for(const y of [60,96,195,276,350,650]){
+    const origin=[0,1,2].map(i=>({x:860+i*174,y}))
+    const pair={form:"cat",left:origin[0],middle:origin[1],right:origin[2],origin,start:0}
+    const bounds=catBounds(pair,area)
+    const peak=pairMotion(pair,3000)
+    assert(peak.y>=16)
+    for(const h of [57,78,120,162]){
+      const top=catSpeechTop(pair,h,area.height)
+      assert(top>=bounds.y && top+h<=bounds.y+bounds.height)
+      assert(top+h<=peak.y-16 || top>=y+65)
+    }
+  }
+})
+
 test("only cats hiss before parting, both small and large groups disperse",()=>{
   for(const form of ["cat","sailor","whale"])for(const count of [2,3]){
     const group=Array.from({length:count},(_,i)=>({x:420+i*158,y:175}))
@@ -137,5 +174,30 @@ test("each cat grooms a friend, fish touch and sailors circle before leaving",()
     assert.equal(groomers.size,form==="cat"?n:0)
     assert.equal(touch,form==="whale")
     assert.equal(orbit,form==="sailor")
+  }
+})
+
+test("the cat trio stays inside a single viewport with planted feet and no repeated pivots",()=>{
+  for(const x of [74,468,855]){
+    const area={width:1280,height:720}
+    const group=[0,1,2].map(i=>({x:x+i*174,y:490}))
+    const pair={form:"cat",left:group[0],middle:group[1],right:group[2],origin:group.map(p=>({...p})),start:0}
+    const bounds=catBounds(pair,area)
+    const jumps=new Set()
+    for(let time=0;time<17010;time+=16){
+      const before=group.map(p=>({...p}))
+      encounter(pair,time,area)
+      for(const [i,p] of group.entries()){
+        const pose=pair.poses.get(p)
+        assert(Math.hypot(before[i].x-p.x,before[i].y-p.y)<7)
+        assert(p.x-58>=bounds.x && p.x+58<=bounds.x+bounds.width)
+        assert(p.y-100>=bounds.y && p.y+58<=bounds.y+bounds.height)
+        if(time>=10800 && time<14400) assert.equal(p.right,before[i].right)
+        if(i===1 && time<14400) assert(!pose.running)
+        if(pose.hop>.9) jumps.add(p)
+      }
+    }
+    assert.equal(jumps.size,3)
+    assert.equal(pair.stage,"done")
   }
 })

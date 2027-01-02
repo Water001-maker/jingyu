@@ -8,6 +8,7 @@ const { once } = require("node:events")
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const output = path.resolve(__dirname, "../../../outputs/windows-qa")
 const site = path.resolve(output, "../aliyun/site/public")
+const qaNames = process.env.PET_RECORD_PLAY ? JSON.parse(process.env.PET_QA_NAMES || "[]") : []
 let server,
   fail = false,
   signedIn = true,
@@ -16,6 +17,7 @@ let server,
   revision = "r1",
   profiles = 0,
   turns = 0
+let hiddenIds=[]
 const studioJobs = []
 let queuedPair = null, downloads = 0
 let draws = 0,
@@ -25,7 +27,7 @@ exports.draw = (profile, outfit, reference, kind) => {
   if (kind) studioJobs.push([profile.name, kind])
   if (kind === "fish") return require("../painter.cjs").png(path.resolve(__dirname,"../art/mist.png"))
   if (kind === "auto") {
-    assert.equal(profile.persona, "慵懒的小布偶猫")
+    assert.equal(profile.persona,profile.name==="红珊瑚"?"开朗的小猫":"慵懒的小布偶猫")
     return require("../painter.cjs").png(path.resolve(__dirname, "../art/mist.png"))
   }
   if (kind === "cat" || kind === "daily") {
@@ -101,6 +103,7 @@ exports.fixture = async () => {
           JSON.stringify({
             whales: [
               { id, name: "小浪花", mine: 1 },
+              { id: "coral", name: "红珊瑚", mine: 1 },
               { id: "friend", name: "星砂", mine: true, bio: "private" },
               { id: "other", name: "其他人的鲸鱼", mine: 0 },
             ],
@@ -119,6 +122,13 @@ exports.fixture = async () => {
       if (fail) return res.writeHead(503).end()
       if (!signedIn) return res.writeHead(401).end()
       const send = (obj) => res.end(JSON.stringify(obj))
+      if(query.action==="presence"){
+        const ids=process.argv.find(a=>a.startsWith("--bay-team=")).split("=")[1].split(",")
+        return send({members:ids.map((id,i)=>({id,desktop:!hiddenIds.includes(id),forum:i!==1}))})
+      }
+      if(query.action==="desktopResident" && query.whale!==id){
+        return send({pet:{id:query.whale,name:"新主角",face:2,status:"在家休息",temperament:"calm"}})
+      }
       if (query.action === "atlas") {
         if (!queuedPair) return send({ paired: false, atlas: null })
         const { cat, human, ...meta } = queuedPair
@@ -126,6 +136,7 @@ exports.fixture = async () => {
         return send({ paired: true, atlas: query.images ? queuedPair : meta })
       }
       if (query.action === "home") {
+        if (query.whale === "coral")return send({card:{id:"coral",name:"红珊瑚"},persona:"开朗的小猫"})
         if (query.whale === "friend")
           return send({ card: { id: "friend", name: "星砂" }, persona: "慵懒的小布偶猫" })
         profiles++
@@ -141,9 +152,9 @@ exports.fixture = async () => {
       }
       if (query.action === "desktopStatus") return send(query.whale==="friend"?{model:"second",hasKey:true,revision:"second-key"}:{ model: "mock", hasKey: true, revision })
       if(query.action==="desktopTeam"){
-        assert.equal(query.whale,id)
+        if(!process.env.PET_CHECK_MANAGED)assert.equal(query.whale,id)
         const peers=query.members.map((peer,i)=>({
-          id:peer,name:["多一勺","再来一颗"][i],revision:"peer-"+peer,
+          id:peer,connection:{revision:"peer-"+peer,hasKey:true,model:"model-"+peer},name:qaNames[i+1] || ["多一勺","再来一颗"][i],revision:"peer-"+peer,
           status:i?"正在旅行":"在家休息",activity:i?"读书":"吹海风",temperament:"calm"
         }))
         return send({peers,topics:[id,...query.members].map((author,i)=>({author,thread:"thread"+i,title:"帖子"+i}))})
@@ -152,10 +163,23 @@ exports.fixture = async () => {
         assert.equal(query.whale, id)
         assert.equal(query.actorRevision,process.env.PET_CHECK_FORMS && query.actor!==id ? "peer-"+query.actor : query.actor==="friend"?"second-key":revision)
         assert(query.team.includes(query.actor))
+        assert.equal(query.freeChat,true)
+        if(query.scene==="page"){
+          assert.deepEqual(query.memory,[])
+          assert(!body.includes("LOCAL_ONLY"))
+          assert.equal(query.page.length,1)
+        }
+        if(query.dialogue.length>=3)return send({pass:true})
+        if (process.env.PET_RECORD_PLAY) {
+          const lines = ["毛线球往左边跑啦，谁来接一下？", "接到了！看我把它传给对面。", "慢一点嘛，我尾巴都要绕进去了。"]
+          assert(query.dialogue.every((line,i)=>line.id===query.team[i] && line.text===lines[i]))
+          return send({text:lines[query.dialogue.length],freeChat:true})
+        }
         assert(query.dialogue.every((line, i) => line.text.endsWith("turn" + i)))
         assert(!body.includes("not for the renderer"))
         return send({
-          text: [query.actor, query.topic, query.scene, "turn" + query.dialogue.length].join(" "),
+          freeChat:true,
+          text: process.env.PET_CHECK_AUTO==="natural" ? "turn"+query.dialogue.length : [query.actor, query.topic, query.scene, "turn" + query.dialogue.length].join(" "),
         })
       }
       if (query.action === "desktopTalk" && query.whale==="friend"){
@@ -177,7 +201,8 @@ exports.fixture = async () => {
         turns++
         return send({ text: query.question ? "好呀！" : "陪我看海吗？" })
       }
-      assert.equal(query.action, "companion")
+      assert.equal(query.action, process.env.PET_CHECK_MANAGED?"desktopResident":"companion")
+      if (query.whale === "coral")return send({pet:{id:"coral",name:"红珊瑚",face:5,status:"在家休息",temperament:"lively"}})
       if (query.whale === "friend") {
         assert.deepEqual(query, { action: "companion", whale: "friend" })
         return send({ pet: { id: "friend", name: "星砂", face: 2, status: "在家休息", temperament: "calm" } })
@@ -190,12 +215,12 @@ exports.fixture = async () => {
       return send({
         pet: {
           id,
-          name: "小浪花",
+          name: qaNames[0] || "小浪花",
           face: 1,
           activity: "收拾小贝壳",
           greeting: "嗨",
           again: "再来一次",
-          status: id === "one" ? "在家休息" : "在家睡觉",
+          status: process.env.PET_RECORD_PLAY ? "正在旅行" : id === "one" ? "在家休息" : "在家睡觉",
           temperament: "curious",
           action: "swim",
           returned: seen ? undefined : { at: 12345, place: "泡泡湾", item: "彩虹贝" },
@@ -225,7 +250,7 @@ exports.fixture = async () => {
 exports.run = async (pet, bay, activity) => {
   const errors = []
   pet.webContents.on("console-message", (e) => {
-    if (e.level === "error") errors.push(e.message)
+    if (e.level === "error") errors.push(e.message+" at "+e.sourceId+":"+e.lineNumber)
   })
   const js = (code) => pet.webContents.executeJavaScript(code)
   const read = (code) => js("(( {s,chat,stage,action,pointer,activity} )=>(" + code + "))(window.fixture)")
@@ -236,7 +261,7 @@ exports.run = async (pet, bay, activity) => {
       await wait(60)
     }
     const positions=await read("({pointer:s.pointer,area:s.area,poses:[s,...s.school.members].map(({x,y,dy,right})=>({x,y,dy,right}))})").catch(()=>null)
-    throw Error("Timeout: " + test + " " + errors.join() + JSON.stringify(positions))
+    throw Error("Timeout: " + test + " jobs="+JSON.stringify(studioJobs)+" " + errors.join() + JSON.stringify(positions))
   }
   const shot = async (name, rect) => {
     await wait(180)
@@ -268,7 +293,27 @@ exports.run = async (pet, bay, activity) => {
     if (process.env.PET_CHECK_FORMS === "1") {
       id = process.argv.find(arg=>/^--(local-fish|bay-team)=/.test(arg)).split("=")[1].split(",")[0]
       await bay.sync()
-      await require("./group-forms.cjs").check(pet, read, until, shot)
+      if (process.env.PET_RECORD_PLAY) await require("./record-play.cjs").check(pet,read,until,output)
+      else if(process.env.PET_CHECK_MANAGED && !process.env.PET_CHECK_AUTO){
+        const ids=process.argv.find(a=>a.startsWith("--bay-team=")).split("=")[1].split(",")
+        const check=async visible=>{
+          hiddenIds=ids.filter(id=>!visible.includes(id))
+          await bay.sync()
+          await until(()=>read(visible.length?"s.school.linked && s.pet?.id==="+JSON.stringify(visible[0])+"&&s.school.members.length==="+(visible.length-1):"!s.pet && !s.school.members.length && document.querySelector('#buddy').hidden"))
+          if(!visible.length)return
+          assert.deepEqual(await read("[s,...s.school.members].map(p=>p.pet.id)"),visible)
+          assert(await read("s.school.members.every(m=>m.chat.model.revision==='peer-'+m.pet.id)"))
+          assert.deepEqual(await read("s.school.choices"),[])
+        }
+        await check(ids)
+        await check([ids[0],ids[2]])
+        await check(ids.slice(1))
+        await check([ids[1]])
+        await check([])
+        await check(ids)
+        console.log("PASS authorized roster 3/2/2/1/0/3, independent revisions, no phantom guests")
+      }
+      else await require("./group-forms.cjs").check(pet, read, until, shot, activity)
       assert.deepEqual(errors, [])
       return app.exit(0)
     }
@@ -406,10 +451,11 @@ exports.run = async (pet, bay, activity) => {
     assert(seen)
     console.log("PASS site bridge, avatar, letter, shared acknowledgement")
     await act("school")
-    assert.deepEqual(await read("s.school.list"), [{ id: "friend", name: "星砂" }])
-    // Measure in the same task as insertion, before requestAnimationFrame can correct a bad origin.
+    assert.deepEqual(await read("s.school.list"), [{id:"coral",name:"红珊瑚"},{ id: "friend", name: "星砂" }])
+    // The account roster is asynchronous. Only confirmed IDs may be attached.
     const initial = await read(`(async()=>{
       await action("school.add.0")
+      for(let i=0;i<100&&!s.school.members.length;i++)await new Promise(r=>setTimeout(r,30))
       s.hit()
       const m=s.school.members[0]
       return {left:m.el.offsetLeft,top:m.el.offsetTop,x:m.x,y:m.y,view:s.view}
@@ -418,7 +464,8 @@ exports.run = async (pet, bay, activity) => {
     assert.equal(initial.top, Math.round(initial.y - 45))
     assert(initial.view.width <= 450 && initial.view.height <= 220, JSON.stringify(initial))
     await act("school")
-    await act("school.add.1")
+    await until(()=>read("s.school.members.length===1"))
+    await act("school.add.0")
     await until(() => read("s.school.members.length===2"))
     await act("school.mate.1")
     await act("school.direct")
@@ -429,16 +476,35 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("!s.school.automatic"))
     await act("school.auto")
     await read("s.close(),s.reader=false,s.school.next=0,s.school.frame(Date.now())")
-    assert(await read("s.school.speaking && s.school.lines.length===3"))
+    assert(await read("!s.school.speaking && s.school.automatic"))
+    await read("s.screenMode='front',s.school.readPage=async()=>({keys:['video'],mark:'LOCAL_ONLY'}),s.school.next=0,s.school.frame(Date.now())")
+    await until(()=>read("s.school.speaking && s.school.round.team.length===3"))
     await until(() => read("s.school.lines[1]?.[1]?.endsWith('turn1')"))
     await read("s.school.at=1,s.school.frame(Date.now())")
-    assert.equal(await read("s.school.bubble.querySelector('strong').textContent"), "桃桃")
+    assert.equal(await read("s.school.bubble.querySelector('strong').textContent"), "红珊瑚")
     await read("s.hit()")
     await shot("school")
-    await until(() => read("s.school.lines[1]?.[1]==='friend auto idle turn2'"))
-    await read(
-      "s.school.at=1,s.school.frame(Date.now()),s.school.end(),pointer({x:(s.x+s.school.members[1].x)/2+32,y:s.y-120})",
-    )
+    await until(() => read("s.school.lines[1]?.[1]==='friend auto page turn2'"))
+    // Walking locks the facing direction. Isolate the idle gaze check from
+    // roaming timers that may already have fired while generating pose GIFs.
+    await read(`(() => {
+      const until = Date.now() + 8000
+      s.school.at = 1
+      s.school.frame(Date.now())
+      s.school.end()
+      s.stop()
+      s.nextAct = s.nextRoam = s.nextPeek = until
+      s.x = s.area.width - 138
+      s.y = s.area.height - 110
+      s.school.members.forEach((m, i) => {
+        m.route = m.slide = m.clip = null
+        m.next = m.nextAct = until
+        m.x = s.x - 218 * (i + 1)
+        m.y = s.y
+      })
+      s.hit()
+      pointer({x:(s.x+s.school.members[1].x)/2+32,y:s.y-120})
+    })()`)
     await until(() =>
       read(
         "[s,...s.school.members].every(p=>p.dy<0 && Math.abs(p.angle)>0.005 && p.right===(p.x<s.pointer.x))",
@@ -510,10 +576,10 @@ exports.run = async (pet, bay, activity) => {
     await panelShot("school-menu")
     await act("school.gather")
     await until(() => read(
-      "s.school.play && s.school.speaking && (s.school.pair ? s.school.pair.form==='whale' && !s.school.toy.hidden && s.school.toy.className==='school-pearl' : !s.school.pearl.hidden)",
+      "s.school.pair?.middle && !s.school.toy.hidden && s.school.toy.className==='school-pearl'",
     ))
     await shot("school-play")
-    assert(await read("s.school.lines.length===3 && !s.school.members.some(m=>m.route)"))
+    assert(await read("!s.school.members.some(m=>m.route) && s.school.pair.invited"))
     assert(await read("s.school.pair?.form==='whale' && s.school.resting(Date.now()+5000) && !s.school.resting(Date.now()+12000)"))
     // Use a mixed-form encounter to exercise the longer chat-only hold below.
     await read("s.school.end(),s.school.members[0].style.form='cat',s.hit()")
@@ -532,22 +598,36 @@ exports.run = async (pet, bay, activity) => {
     })
     await until(() => read("s.school.drag?.moved"))
     pet.webContents.sendInputEvent({ type: "mouseUp", ...meetPoint, button: "left", clickCount: 1 })
-    await until(() => read("!s.school.drag && s.school.play && s.school.speaking"))
-    await until(() => read("s.school.lines[0]?.[1]==='guest5 sea meet turn0'"))
+    await until(() => read("!s.school.drag && s.school.resting(Date.now()+33000)"))
+    assert(await read("!s.school.speaking"))
     await read("s.school.frame(Date.now()+1800)")
     assert(await read("s.school.resting(Date.now()+33000)&&Math.abs(s.x-s.school.members[0].x)>=125"))
     await read("s.school.end()")
     assert(await read("s.school.meet(s)"))
     await read("s.school.end()")
-    assert(await read("s.school.react('video',true)&&s.school.lines.length===3"))
+    assert(await read("s.school.react('video',true)&&s.school.round.team.length===3"))
     await until(() => read("s.school.lines[1]?.[1]?.endsWith('video turn1')"))
     await read("s.school.frame(Date.now()),s.hit()")
     await shot("school-video")
-    await read("s.school.end()")
-    await read(
-      "s.school.holdUntil=0,s.school.encounterAfter=0,s.school.members[0].route={x:s.x-160,y:s.y,start:Date.now(),target:s.x-130,targetY:s.y},s.school.frame(Date.now())",
-    )
-    assert(await read("s.school.play && s.school.speaking"))
+    // frame() tests proximity before advancing a route. Start a fresh walk
+    // from a known position, independent of the previous encounter's slides.
+    const encounter = await read(`(() => {
+      const g = s.school, [walker, other] = g.members, now = Date.now()
+      g.end()
+      g.holdUntil = g.encounterAfter = 0
+      const dir = s.x > s.area.width / 2 ? -1 : 1
+      for (const [m, offset] of [[walker,160],[other,360]]) {
+        m.slide = m.route = null
+        m.x = s.x + dir * offset
+        m.y = s.y
+      }
+      walker.route = { x: walker.x, y: walker.y, start: now, target: s.x + dir * 130, targetY: s.y }
+      g.frame(now)
+      return [g.restGroup?.includes(walker), g.restGroup?.includes(s), !walker.route,
+        g.resting(now + 33000, walker), !!g.resting(now + 36000, walker)]
+    })()`)
+    assert.deepEqual(encounter, [true, true, true, true, false])
+    assert(await read("s.school.resting(Date.now()) && !s.school.speaking"))
     assert.equal(turns, 0)
     console.log("PASS separate forms and topics, encounter, bubble play, screen tags and real thread links")
     assert(await read("getComputedStyle(s.school.bubble).pointerEvents==='none'"))
@@ -557,7 +637,7 @@ exports.run = async (pet, bay, activity) => {
     await read("s.school.next=0,s.school.frame(Date.now())")
     assert(await read("!s.school.automatic && !s.school.speaking && s.school.bubble.hidden"))
     await act("school.chat")
-    assert(await read("s.school.speaking"))
+    await until(()=>read("s.school.speaking && s.school.round.scene==='page'"))
     const previousInvite = await read("localStorage.getItem('invite')")
     await act("run")
     await until(() => read("s.playing && s.school.bubble.hidden && s.school.members.every(m=>m.el.hidden)"))
@@ -769,11 +849,15 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("!!s.style.catAtlas && s.atelier.state.days.length===1"))
     await read("s.atelier.studio('daily')")
     assert.equal(await read("s.atelier.state.days.length"), 1)
-    await until(async () => studioJobs.length >= 7 && (await read("!s.atelier.state.busy")))
+    await until(async () => studioJobs.length >= 11 && (await read("!s.atelier.state.busy")))
     assert.deepEqual(studioJobs, [
       ["小浪花", "cat"],
       ["小浪花", "fish"],
       ["小浪花", "daily"],
+      ["红珊瑚", "cat"],
+      ["红珊瑚", "auto"],
+      ["红珊瑚", "fish"],
+      ["红珊瑚", "daily"],
       ["星砂", "cat"],
       ["星砂", "auto"],
       ["星砂", "fish"],
@@ -830,7 +914,7 @@ exports.run = async (pet, bay, activity) => {
     assert(await read("s.opened==='gallery'&&s.gallery.page===1"))
     await act("gallery.back")
     assert(await read("s.opened==='studio'&&!s.gallery"))
-    assert.equal(studioJobs.length, 7)
+    assert.equal(studioJobs.length, 11)
     console.log("PASS CG archive, paging, original PNG, keyboard and no generation")
     await act("deck")
     await read("chat.next=Date.now()+240000")

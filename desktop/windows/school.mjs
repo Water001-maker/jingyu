@@ -1,4 +1,6 @@
 import { press, track, contact, zone, reply } from "./touch.mjs"
+import { dispositionKeys } from "./dispositions.mjs"
+import { stateFor, stageLines, feelingPose, comfortPath, beatDuration } from "./together.mjs"
 import { advanceStride } from "./stride.mjs"
 import { clamp, ease } from "./games.mjs"
 import { distinctDesign, chooseIdle } from "./identity.mjs"
@@ -16,12 +18,8 @@ import {
   swims,
   whaleCoat,
 } from "./behavior.mjs"
-import { canPair, encounter, interests, distance, gaze, follow, spaceApart } from "./school-play.mjs"
+import { catWalk, catBounds, catSpeechTop, canPair, encounter, interests, distance, gaze, follow, spaceApart } from "./school-play.mjs"
 
-const guests = [
-  { id: "guest5", name: "桃桃", temperament: "lively", src: "assets/buddy5.svg" },
-  { id: "guest6", name: "小橘", temperament: "curious", src: "assets/buddy6.svg" },
-]
 const awake = (pet) => pet && pet.status !== "在家睡觉"
 const bayKey = (id) => "bay:" + id
 
@@ -32,31 +30,105 @@ function positionMember(m, { width, height }) {
   m.el.style.top = Math.round(m.y - 45) + "px"
 }
 
+export function pictureDuration(text){
+  // Count readable characters so a kaomoji doesn't add seconds of silence.
+  const units=(text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[A-Za-z0-9]+/gu)||[]).length
+  return clamp(1050+units*135,3000,8500)
+}
+
+// The page observer may only supply text-derived labels. A reviewer can
+// miss an unsupported first-person observation, so discard it before
+// showing or remembering the draft. Conditional proposals remain valid.
+export function unsupportedObservation(text) {
+  return /(?:我|咱|刚才|明明).{0,6}(?:听见|听到|闻到|摸到)|(?:提示音|铃声|背景音|脚步声|音效|说话声|耳机里|鼠标指针|光标位置)/u.test(text)
+    && !/如果|要是|假如|不妨|可以加|建议|应该加/u.test(text)
+}
+
+// Compare locally, without putting a previous screenshot or its dialogue into the next prompt.
+export function repeatsPictureLine(text,history){
+  const clean=s=>s.normalize("NFKC").replace(/[^\p{Script=Han}A-Za-z0-9]/gu,"").toLowerCase()
+  const line=clean(text)
+  if(line.length<5)return false
+  const chunks=new Set(Array.from({length:line.length-3},(_,i)=>line.slice(i,i+4)))
+  const prior=[...(history.archive??[]).slice(-16),...history.dialogue.slice(-5)]
+  return prior.some(({text})=>{
+    const old=clean(text)
+    if(line===old || line.length>=9 && old.startsWith(line.slice(0,9)))return true
+    if(Math.min(line.length,old.length)<10)return false
+    let hits=0
+    for(const chunk of chunks)if(old.includes(chunk))hits++
+    return hits>=Math.max(5,chunks.size*.52)
+  })
+}
+
 export function recallTeam(owner, team, storage) {
   const key = "school.memory." + JSON.stringify([owner, ...[...team].sort()])
-  let past = []
+  let archive = []
   try {
     const saved = JSON.parse(storage.getItem(key))
     if (Array.isArray(saved))
-      past = saved
+      archive = saved
         .filter((row) => team.includes(row?.id) && typeof row.text === "string" && row.text.length <= 120)
-        .slice(-6)
+        .slice(-60)
   } catch {
     /* corrupt or disabled local storage */
   }
   const dialogue = []
+  // Photo and foreground lines belong to the local transcript only. An old
+  // truncated transcript may start in the middle of an unidentified scene.
+  let localOnly=true
+  const reusable=archive.filter(row=>{
+    if(row.first)localOnly=String(row.origin?.key||"").startsWith("page.")
+    return !(row.localOnly??localOnly)
+  })
+  const past = reusable.slice(-6).map(({id,text})=>({id,text}))
   return {
+    archive,
     past,
+    recent: reusable.filter(row=>row.first && typeof row.origin?.key==="string")
+      .slice(-8).reverse().map(row=>row.origin.key),
     dialogue,
-    heard(id, text) {
+    heard(id, text, moment, origin, mood) {
+      if (!team.includes(id) || !text?.trim()) return
+      const at = Date.now()
+      const first = dialogue.length === 0
       dialogue.push({ id, text })
+      if(first)localOnly=String(origin?.key||"").startsWith("page.")
+      archive.push({ id, text, at, first, moment, localOnly, ...(mood?{mood}:{}), ...(first&&origin?{origin}:{}) })
+      if(archive.length>60)archive.shift()
       try {
-        storage.setItem(key, JSON.stringify([...past, ...dialogue].slice(-6)))
+        storage.setItem(key, JSON.stringify(archive))
       } catch {
         /* storage full */
       }
     },
   }
+}
+
+export function playMoment(pair, actor, time) {
+  if (!pair || ![pair.left,pair.middle,pair.right].some(p=>p?.pet?.id===actor)) return
+  if (pair.stage==="done") return "done"
+  if (!pair.stage) return pair.form+".ready"
+  if (pair.stage==="yarn" && pair.pass) {
+    if (pair.pass.sender.pet.id===actor) return "cat.pass"
+    if (pair.pass.receiver.pet.id===actor) return "cat.receive"
+    return "cat.watch"
+  }
+  if (pair.form==="whale" && pair.stage==="play" && time-pair.start>=3400 && time-pair.start<5800)
+    return "whale.touch"
+  return pair.form+"."+pair.stage
+}
+
+// Ask each listener at most once per *heard* line. A declined turn is
+// private and does not advance the conversation or reset this list.
+export function listeners(team, dialogue, to) {
+  const order=dialogue.map(row=>row.id)
+  const speaker=order.at(-1)
+  // A long two-way exchange should leave room for the third listener.
+  // They can decline, in which case the addressed pet still gets the turn.
+  const waiting=id=>order.length>=3 && !order.slice(-3).includes(id)
+  return team.filter(id=>id!==speaker).sort((a,b)=>
+    Number(waiting(b))-Number(waiting(a)) || Number(b===to)-Number(a===to) || order.lastIndexOf(a)-order.lastIndexOf(b))
 }
 
 export class School {
@@ -78,7 +150,10 @@ export class School {
     if(s.quiet || s.chat.snoozed)return "已开 · 免打扰中"
     if(!this.visibleMembers.length)return "已开 · 等待同屏"
     if([s,...this.visibleMembers].filter(m=>awake(m.pet)).length<2)return "已开 · 等待醒来"
+    if(this.photoMode)return this.pageStatus||"已开 · 自动看图"
+    if(!s.screenMode)return "待开启页面识别"
     if(this.error)return "已开 · 等待重试"
+    if(this.pageStatus)return this.pageStatus
     return "已开 · 收起后约"+Math.max(2,Math.ceil((this.next-Date.now())/1000))+"秒"
   }
   get automatic() {
@@ -110,6 +185,10 @@ export class School {
   get speaking() {
     return this.lines.length > 0
   }
+  get deferReminder() {
+    return !!(this.pair || this.speaking || this.trio || this.drag ||
+      this.members.some(m=>m.clip?.manual))
+  }
   get free() {
     const s = this.ui
     return (
@@ -125,26 +204,19 @@ export class School {
   get pets() {
     return [this.ui.pet, ...this.members.map((m) => m.pet)]
   }
-  // A preview fills empty seats for this session only. Keep saved companions and settings intact.
+  get transcript() {
+    const pets = [this.ui,...this.visibleMembers].map(p=>p.pet).filter(Boolean)
+    if(!this.owner || pets.length<2 || this.localVisit)return []
+    return recallTeam(this.owner,pets.map(p=>p.id),localStorage).archive.map(row=>({
+      ...row,name:pets.find(p=>p.id===row.id).name
+    }))
+  }
   preview() {
-    if (!this.owner || !this.free) return false
-    for (const guest of guests) {
-      if (this.keys.length >= 2) break
-      if (!this.keys.includes(guest.id)) {
-        this.keys.push(guest.id)
-        this.attach(guest.id, guest)
-      }
-    }
-    if (this.members.length !== 2) return false
-    this.end()
-    if (this.ui.asleep || !this.gather()) this.start(this.ui.asleep ? undefined : this.owner)
-    return true
+    return this.visibleMembers.length>0 && this.gather()
   }
   get choices() {
-    return [
-      ...guests.map((p) => ({ key: p.id, name: p.name + " · 本地访客" })),
-      ...this.list.map((p) => ({ key: bayKey(p.id), name: p.name })),
-    ].filter((p) => !this.keys.includes(p.key))
+    if(this.linked)return []
+    return this.list.map(p=>({key:bayKey(p.id),name:p.name})).filter(p=>!this.keys.includes(p.key))
   }
   save() {
     if(this.linked){
@@ -189,8 +261,7 @@ export class School {
             .filter(
               (k) =>
                 typeof k === "string" &&
-                (guests.some((g) => g.id === k) ||
-                  (k.startsWith("bay:") && k.length > 4 && k !== bayKey(owner))),
+                k.startsWith("bay:") && k.length > 4 && k !== bayKey(owner),
             )
             .slice(0, 2)
         : []
@@ -212,9 +283,7 @@ export class School {
       }
     this.members = this.members.filter((m) => this.keys.includes(m.key))
     for (const key of this.keys) {
-      const guest = guests.find((g) => g.id === key)
-      if (guest) this.attach(key, guest)
-      else this.load(key, version)
+      this.load(key, version)
     }
   }
   disconnect(){
@@ -223,6 +292,7 @@ export class School {
     this.drag=null
     this.ui.close()
     this.selected=null
+    this.photoMode=this.photoKey=""
     this.linked=null
     this.forumRows=null
     this.revision++
@@ -250,16 +320,18 @@ export class School {
         m.style.fishAtlas=card.fishAtlas
         if(card.human)m.base={...m.base,atlas:card.human,name:"专属人形",theme:"专属"}
         m.chat=new Conversation(s,m)
-        m.next=Date.now()+60000
+        m.next=Date.now()+3000+this.members.length*2100
       }
       this.refreshLooks()
     }
     this.linked=team
+    void this.refreshScope()
     for(const m of this.members){
       const next=team.peers.find(p=>p.id===m.pet.id)
       if(next.revision!==m.pet.revision){this.end();m.chat.reset()}
       m.atelier?.refreshSheets()
       m.pet=next
+      if(next.connection)m.chat.configure(next.connection)
       m.el.title=next.name+" · "+next.status
       if(!awake(next) && !m.slide?.manual && !m.clip?.manual && !this.playingTogether(m))m.route=m.slide=m.clip=null
     }
@@ -458,7 +530,12 @@ export class School {
     const value = localStorage.getItem(this.topicKey(m))
     return Object.hasOwn(interests, value) ? value : "auto"
   }
-  resting(time) {
+  inPair(p) {
+    return !!this.pair && [this.pair.left,this.pair.right,this.pair.middle].includes(p)
+  }
+  resting(time, p) {
+    if (p && this.round?.listening?.has(p) && time < this.at) return true
+    if (p && this.restGroup && !this.restGroup.includes(p)) return false
     return this.members.length && time < this.holdUntil
   }
   around(source) {
@@ -474,7 +551,7 @@ export class School {
     const s = this.ui
     if (!this.visibleMembers.length || !s.pet || s.reduced || (!invited && (!this.free || s.asleep))) return false
     const group = [s, ...this.visibleMembers.filter(m=>invited||awake(m.pet))]
-    return group.includes(source) && this.meet(source,true,group,invited)
+    return group.includes(source) && this.meet(source,invited,group,invited)
   }
   meet(source, manual = true, all = null, invited = false) {
     const s = this.ui,
@@ -482,10 +559,10 @@ export class School {
     if (invited ? !s.unoccupied : !this.free || (source===s ? s.asleep : !awake(source.pet))) return false
     const others = this.around(source)
     if (!all && (!others.length || distance(source, others[0]) > 195)) return false
-    const group = all || [
+    const group = all || (!manual && isCat(source.style.form) ? [source,others[0]] : [
       source,
       ...others.filter((p) => distance(p, source) <= 295 || distance(p, others[0]) <= 235),
-    ]
+    ])
     if (group.length < 2) return false
     // Keep the main pet fixed. Move the dragged visitor last so it does not displace its playmate.
     const rank = (p) => (p === s ? 0 : p === source ? 2 : 1)
@@ -518,13 +595,15 @@ export class School {
         ) || valid[0]
       if (target) points[order.indexOf(mobile)] = target
     }
-    this.end()
+    if (!this.round?.page || manual) this.end()
+    this.restGroup=group
     this.holdUntil = now + (friend ? (source.style.form==="cat"?18500:11500) : 35000)
-    this.next = Math.max(this.next, this.holdUntil)
-    s.stop()
-    s.nextRoam = Math.max(s.nextRoam, this.holdUntil)
+    if (group.includes(s)) {
+      s.stop()
+      s.nextRoam = Math.max(s.nextRoam, this.holdUntil)
+    }
     for (const [i, p] of order.entries()) {
-      p.right = p.x < (p === source ? group[1] : source).x
+      p.right = p.x < (p === source ? group.find(q=>q!==source) : source).x
       if (p === s) continue
       p.route = null
       p.next = this.holdUntil + Math.random() * 9000
@@ -535,11 +614,6 @@ export class School {
         start: now,
         ms: clamp(distance(p, points[i]) * 3, 420, 1800),
       }
-    }
-    if ((!invited && !friend && manual) || (this.automatic && this.free && !s.chat.snoozed && group.every(m=>awake(m.pet))))
-      this.begin(group, "meet", manual && !friend)
-    if (invited && !friend && !this.speaking) {
-      for (const p of group) this.perform(p,isCat(p.style.form)?"yarn":"hello")
     }
     if (friend) {
       const players = (trio ? [...group] : [source, friend]).sort(
@@ -557,8 +631,13 @@ export class School {
         start: now + Math.max(...players.map((p) => p.slide?.ms || 0)),
         form: source.style.form,
       }
+      if(this.pair.form==="cat") this.pair.bounds=catBounds(this.pair,s.area)
       this.toy.className = this.pair.form === "cat" ? "shared-yarn" : this.pair.form === "whale" ? "school-pearl" : "shared-heart"
-      this.encounterAfter = now + 45000
+      this.encounterAfter = now + 30000 + Math.random()*9000
+      this.lastDuo = players.length===2 ? players : null
+    }
+    if (invited && !friend && !this.speaking) {
+      for (const p of group) this.perform(p,isCat(p.style.form)?"yarn":"hello")
     }
     return true
   }
@@ -566,10 +645,124 @@ export class School {
     if (!manual && (!this.automatic || this.ui.chat.snoozed)) return false
     return this.start(undefined, manual, scene)
   }
-  begin(group, scene, manual) {
+  photoInfo(members=[this.ui,...this.visibleMembers]){
+    const s=this.ui
+    const masks=members.map(({x,y})=>({x,y}))
+    if(!this.bubble.hidden)masks.push({x:this.bubble.offsetLeft+100,y:this.bubble.offsetTop+100})
+    return {whale:this.owner,revision:s.chat.model.revision,team:members.map(m=>m.pet?.id),x:s.x,y:s.y,masks}
+  }
+  async refreshScope(){
+    if(!this.ui.canCapture||this.localVisit||!this.owner||!this.visibleMembers.length)return
+    const info=this.photoInfo()
+    const key=JSON.stringify([info.whale,info.revision,info.team])
+    if(key===this.photoKey)return
+    this.photoKey=key
+    this.photoMode=""
+    const mode=await window.desktop.ask("vision",{...info,op:"scope"}).catch(()=>"")
+    if(this.photoKey===key&&typeof mode==="string")this.photoMode=mode
+  }
+  // Return events never consult the current screen. Discard stale events
+  // when the user hides the team again or switches accounts.
+  welcome({ids,match,reunion}){
+    if(!this.automatic||this.localVisit||this.ui.chat.snoozed||this.ui.quiet)return
+    this.returning={ids,match,reunion,until:Date.now()+45000}
+  }
+  greet(time){
+    const event=this.returning
+    if(!event)return
+    const group=[this.ui,...this.visibleMembers]
+    if(time>event.until||!this.automatic||this.ui.chat.snoozed||this.ui.quiet||this.ui.hidden||
+       event.ids[0]!==this.owner||JSON.stringify([...event.ids].sort())!==JSON.stringify(group.map(p=>p.pet?.id).sort())){
+      this.returning=null
+      return
+    }
+    if(!this.free||this.speaking||this.checking||!this.ui.chat.model.revision)return
+    this.returning=null
+    const offset=this.turn++%group.length
+    this.begin([...group.slice(offset),...group.slice(0,offset)],"page",false,{returning:true,match:event.match,reunion:event.reunion})
+  }
+  async sharePhoto(bytes){
+    const manual=!!bytes,s=this.ui
+    if(this.localVisit||this.checking||!this.free||this.speaking)return
+    const all=[s,...this.visibleMembers]
+    const members=all.filter(m=>m.pet&&(manual||awake(m.pet)))
+    if(members.length<2||!this.owner||!s.chat.model.revision){
+      if(manual)s.notice("请先连接至少两位同屏伙伴。")
+      return
+    }
+    if(!manual&&(!this.automatic||!this.photoMode||s.chat.snoozed||members.length!==all.length))return
+    const info=this.photoInfo(members)
+    const epoch=this.pageEpoch
+    this.checking=true
+    this.next=Date.now()+30000
+    const result=await window.desktop.ask("vision",{op:manual?"share":"auto",...info,bytes}).catch(()=>({error:"图片分享失败，请重试。"}))
+    this.checking=false
+    if(this.pageEpoch!==epoch||!this.free||this.speaking||info.revision!==s.chat.model.revision||
+       JSON.stringify(info.team)!==JSON.stringify(this.photoInfo().team)||(!manual&&(!this.automatic||!this.photoMode||s.chat.snoozed))){
+      if(result?.photo)void window.desktop.ask("vision",{op:"end",photo:result.photo})
+      return
+    }
+    if(!result?.photo){
+      this.pageStatus=result?.error||(result?.unchanged?"等待画面变化":"等待授权的前台应用")
+      if(manual)s.notice(this.pageStatus)
+      return
+    }
+    const i=this.turn++%members.length
+    this.begin([...members.slice(i),...members.slice(0,i)],"page",manual,{photo:result.photo,automatic:!manual})
+  }
+  async readPage() {
+    const s=this.ui
+    const page=this.round?.page
+    if(page?.returning)return page
+    if(page?.photo){
+      if(!page.automatic)return page
+      if(!this.photoMode||!this.free)return
+      const current=await window.desktop.ask("vision",{...this.photoInfo(),op:"check",photo:page.photo}).catch(()=>null)
+      return current?.same?page:undefined
+    }
+    if(!s.screenMode || !this.free)return
+    // Mask the pets and their bubble as well as the primary avatar.
+    const masks=[s,...this.visibleMembers].map(({x,y})=>({x,y}))
+    if(!this.bubble.hidden)masks.push({x:this.bubble.offsetLeft+100,y:this.bubble.offsetTop+100})
+    return window.desktop.ask("page",{x:s.x,y:s.y,masks}).catch(()=>"capture")
+  }
+  async discussPage(manual=false,first) {
+    const s=this.ui
+    if(!s.screenMode || !this.free || this.speaking || this.checking || this.localVisit)return
+    const team=[s,...this.visibleMembers].filter(m=>awake(m.pet))
+    if(team.length<2)return manual ? s.notice("等两只伙伴都醒了再聊。") : undefined
+    const generation=this.pageEpoch
+    const revision=s.chat.model.revision
+    this.checking=true
+    this.next=Date.now()+15000
+    const page=await this.readPage()
+    this.checking=false
+    if(generation!==this.pageEpoch || !s.screenMode || !this.free || this.speaking ||
+       revision!==s.chat.model.revision || (!manual && (!this.automatic || s.chat.snoozed)) ||
+       team.some(m=>!awake(m.pet) || (m!==s && !this.visibleMembers.includes(m))))return
+    if(!page?.keys?.length) {
+      this.pageStatus=({skip:"已跳过敏感窗口",ocr:"文字识别不可用",capture:"无法读取窗口"})[page] || "等可识别的页面"
+      if(manual)s.notice(this.pageStatus+"，这次先不聊。")
+      return
+    }
+    const key=JSON.stringify(page)
+    this.pageCooldowns??=new Map()
+    for(const [k,deadline] of this.pageCooldowns)if(Date.now()>=deadline)this.pageCooldowns.delete(k)
+    if(!manual && (key===this.lastPage || this.pageCooldowns.has(key))){
+      this.pageStatus="等待页面更新"
+      return
+    }
+    this.pageStatus=""
+    const i=first ? team.findIndex(m=>m.pet.id===first) : this.turn % team.length
+    if(i<0)return
+    this.pageCooldowns.set(key,Date.now()+90000)
+    this.turn++
+    this.begin([...team.slice(i), ...team.slice(0,i)],"page",manual,page)
+  }
+  begin(group, scene, manual, page) {
     if(this.localVisit)return
-    this.end()
-    this.ui.stop()
+    this.end(scene==="meet" || !!page)
+    if(!page)this.ui.stop()
     const revision = this.ui.chat.model.revision
     if (!revision) {
       if (manual) this.ui.notice(this.ui.chat.model.error || "请等海湾同步好模型后再聊。")
@@ -577,51 +770,181 @@ export class School {
     }
     const team = group.map((p) => p.pet.id)
     this.play = scene === "meet"
-    this.lines = Array.from({ length: 3 }, (_, i) => [team[i % team.length], ""])
+    this.lines = []
     this.at = this.spokenAt = 0
     this.error = ""
-    this.round = { team, scene, manual, revision, history: recallTeam(this.owner, team, localStorage) }
-    this.generate(this.round, this.lines[0])
+    this.round = { team, scene, manual, revision, page, pair:page?null:this.pair, history: recallTeam(this.owner, team, localStorage), candidates:[...team] }
+    if(page && group.includes(this.ui) && (page.returning || page.photo || group.every(p=>p.chat?.model?.model==="deepseek-flash"))){
+      this.round.ensemble=true
+      this.round.dispositions=team.map(id=>dispositionKeys(localStorage.getItem("persona.fish."+id)||""))
+      this.round.feelings=group.map(p=>stateFor(p,this.inPair(p)))
+    }
+    this.queueTurn()
   }
-  async generate(round, line) {
+  queueTurn() {
+    const round=this.round
+    const next=round.candidates.shift()
+    if(!next)return
+    const line=[next,""]
+    this.lines.push(line)
+    // Only the opener needs to wait for the first frame of the game.
+    if (round.pair && !round.pair.stage && !round.history.dialogue.length) {
+      round.pending={line,at:round.pair.start}
+    } else return this.generate(round,line)
+  }
+  async generate(round, line, retry = false) {
     const { team, scene, revision, history } = round
-    const actor = line[0]
+    const cue=round.cue
+    const actor = round.ensemble ? team[0] : line[0]
     const member = [this.ui, ...this.members].find((p) => p.pet.id === actor)
-    const data = await window.desktop
+    const moment = scene==="meet" ? playMoment(round.pair,actor,Date.now()) : undefined
+    let data = await window.desktop
       .ask("schoolTurn", {
         whale: this.owner,
         revision,
         actor,
         team,
-        topic: this.topic(member),
+        ensemble:round.ensemble,
+        live:round.ensemble,
+        cue,
+        feelings:round.feelings,
+        dispositions:round.dispositions,
+        page:round.page?.keys,
+        photo:round.page?.photo,
+        evidence:round.page?.evidence,
+        match:round.page?.match,reunion:round.page?.reunion,
+        topic: round.page ? "auto" : round.topic ?? this.topic(member),
+        recent: round.page || history.dialogue.length ? undefined : history.recent,
+        originKey: round.page ? undefined : round.origin?.key,
         scene,
-        dialogue: [...history.dialogue],
-        memory: history.past,
+        moment,
+        retry,
+        // In a live session the server holds the delivered exchange. Never
+        // echo the page, private history or any unspoken line back as evidence.
+        dialogue: round.ensemble ? [] : round.page && history.dialogue.length>10 ? [...history.dialogue.slice(0,3),...history.dialogue.slice(-7)] : history.dialogue.slice(-10),
+        memory: round.page ? [] : history.past,
       })
-      .catch(() => null)
+      .catch(() => ({ retry:true }))
     if (this.round !== round) return
-    if (!this.free || revision !== this.ui.chat.model.revision) return this.end()
-    if (!data?.text) {
-      if (!round.manual) this.next=Date.now()+180000
-      this.error = data?.error || "没有收到小队回复，稍后再试。"
-      // Keep the preceding bubble visible for its normal duration.
-      if (this.at) {
-        this.lines.length = 1
+    if(round.ensemble){
+      if(!this.free || revision!==this.ui.chat.model.revision)return this.end()
+      const lines=!cue&&(data?.pass||data?.skip) ? [] : stageLines(data,team,cue)
+      if(!lines?.length&&(!cue||lines===null||data?.stop==="invalid")){
+        round.stop=lines===null?"error":data?.stop
+        round.waiting=false
+        if(cue){
+          this.pageStatus=data?.error||"小队暂时没接上，稍后再试。"
+          if(!round.manual)this.retryAt=Date.now()+180000
+          return
+        }
+        const error=lines===null||round.stop==="invalid" ? data?.error||"这次没能接上小队对话，请稍后再试。" : ""
+        if(error&&!round.manual)this.retryAt=Date.now()+180000
+        this.pageStatus=error||"这会儿安静地一起看。"
+        this.end(true)
+        if(round.manual)this.ui.notice(this.pageStatus)
         return
       }
-      this.end(true)
-      if (round.manual) this.ui.notice(this.error)
+      const current=await this.readPage()
+      if(this.round!==round)return
+      if(!this.free || revision!==this.ui.chat.model.revision)return this.end()
+      if((!round.page.returning&&!round.page.photo&&!this.ui.screenMode)||JSON.stringify(current)!==JSON.stringify(round.page)){
+        this.end(true)
+        this.next=Date.now()+2400
+        this.pageStatus="页面已切换"
+        return
+      }
+      this.retryAt=0
+      this.error=""
+      round.waiting=false
+      round.cue=data.live?data.cue:undefined
+      round.stop=data.live?data.stop:"batch"
+      lines.forEach((entry,i)=>entry.checked=i?0:Date.now())
+      if(cue)this.lines.push(...lines)
+      else this.lines=lines
+      round.candidates=[]
       return
     }
+    if(round.page && data?.text && (unsupportedObservation(data.text)||round.page.photo&&repeatsPictureLine(data.text,history)))data=retry?{skip:true}:{retry:true}
+    if (round.page && data?.text) {
+      const current=await this.readPage()
+      if(this.round!==round)return
+      if((!round.page.returning&&!round.page.photo&&!this.ui.screenMode) || JSON.stringify(current)!==JSON.stringify(round.page)){
+        this.end(true)
+        this.next=Date.now()+2400
+        this.pageStatus="页面已切换"
+        return
+      }
+      line.checked=Date.now()
+    }
+    if (!this.free || revision !== this.ui.chat.model.revision) return this.end()
+    const silent=data?.pass || data?.skip
+    if (silent || !data?.text?.trim()) {
+      if (!silent && !retry && data?.retry) {
+        await new Promise(resolve=>setTimeout(resolve,450))
+        if (this.round===round && this.free && revision===this.ui.chat.model.revision)
+          return this.generate(round,line,true)
+        return
+      }
+      if(!silent && !history.dialogue.length)this.error = data?.error || "没有收到小队回复，稍后再试。"
+      // A failed actor must not erase the next actor, replay a line or
+      // shorten an already visible bubble. Only heard text enters history.
+      const index=this.lines.indexOf(line)
+      if(index<0)return
+      this.lines.splice(index,1)
+      if(!index)this.bubble.hidden=true
+      if(round.candidates.length)return this.queueTurn()
+      if(this.lines.length)return
+      if (this.error && !round.manual && !history.dialogue.length) this.retryAt=Date.now()+180000
+      this.end(true)
+      if (round.manual && this.error) this.ui.notice(this.error)
+      return
+    }
+    this.retryAt=0
+    this.error=""
     line[1] = data.text
+    if(data.freeChat)line[2]={to:data.to,origin:data.origin,topic:this.topic(member)}
+  }
+  respond(speaker,listener,mood,time) {
+    const s=this.ui
+    if(!listener || speaker===listener || this.pair || this.trio || s.pin || s.reduced ||
+        s.tour || s.drag || this.drag || s.quiet || s.playing || !this.free)return
+    const pair=[speaker,listener]
+    if(pair.some(p=>p.asleep||!awake(p.pet)||p.clip?.manual||p.slide?.manual||
+        (p.trip && p.trip.kind!=="roam")))return
+    this.round.listening=new Set(pair)
+    for(const p of pair){
+      if(p.trip?.kind==="roam"&&!p.trip.comfort)p.trip=null
+      if(p.route)p.route=null
+      if(!p.slide && !p.trip)p.clip=null
+    }
+    if(!["怕","哄","暖"].includes(mood) || pair.some(p=>p.slide||p.trip))return
+    const path=comfortPath(speaker,listener,[s,...this.visibleMembers],s.area)
+    if(!path)return
+    const dest=path.dest,ms=Math.min(path.ms,Math.max(650,(this.at||time+3000)-time-240))
+    if(speaker===s){
+      s.swimTo(dest,ms/1000,"roam")
+      s.trip.comfort=true
+    }else {
+      speaker.slide={x:speaker.x,y:speaker.y,to:dest,start:time,ms,comfort:true}
+    }
   }
   gesture(p, pose, time) {
     if(p.clip?.manual)return
     const step=this.trio?.poses.get(p) || this.pair?.poses?.get(p)
     if(step){Object.assign(pose,step);return}
-    if (!this.at || !this.speaking || this.ui.reduced || !awake(p.pet)) return
+    if (pose.running || !this.at || !this.speaking || this.ui.reduced || !awake(p.pet)) return
     const speaker = this.lines[0][0] === p.pet.id
     const age = time - this.spokenAt
+    const beat=this.lines[0][2]
+    if(beat?.mood){
+      if(pose.touch || pose.staticPose || this.ui.quiet || (!speaker && (beat.to ? beat.to!==p.pet.id : !this.round.team.includes(p.pet.id))))return
+      const reaction=feelingPose(p.style.form,beat.mood,!speaker,age,this.at-this.spokenAt)
+      if(reaction){
+        pose.feeling=reaction
+        if(reaction.act){pose.act=reaction.act;pose.progress=reaction.progress}
+      }
+      return
+    }
     const cat = isCat(p.style.form)
     const reaction = cat && catReply(this.lines[0][1])
     const duration = reaction ? Math.min(actionDuration(reaction), this.at - this.spokenAt) : 1600
@@ -638,7 +961,7 @@ export class School {
       pose.act = "startle"
       pose.progress = (age - 200) / 900
     }
-    if (this.play && this.lines.some(([id]) => id === p.pet.id)) {
+    if (!cat && this.play && this.lines.some(([id]) => id === p.pet.id)) {
       pose.effort = 0.42
       pose.phase = time / 135
       pose.angle += 0.085 * Math.sin(age / 180) * (speaker ? 1 : -1)
@@ -679,7 +1002,7 @@ export class School {
     if (id === "school") {
       this.list = []
       s.show("school")
-      if (!this.owner || this.keys.length >= 2) return
+      if (this.linked || !this.owner || this.keys.length >= 2) return
       const owner = this.owner
       const data = await window.desktop.ask("school", { owner }).catch(() => null)
       if (this.owner !== owner || s.opened !== "school") return
@@ -703,6 +1026,11 @@ export class School {
       return
     }
     const [op, n] = id.slice(7).split(".")
+    if(op==="history"){
+      this.fromChat=s.opened==="chat"
+      return s.show("history",true,s.panelActor)
+    }
+    if(op==="backToChat")return s.openChat(s.panelActor)
     if (op === "forum") {
       if(this.linked){
         s.show("forum")
@@ -763,7 +1091,7 @@ export class School {
       }
       if (op === "speak") {
         s.close()
-        this.start(m.pet.id)
+        void this.discussPage(true,m.pet.id)
         return
       }
       if (op === "profile") {
@@ -775,14 +1103,16 @@ export class School {
     }
     if (id === "school.chat") {
       s.close()
-      if (!this.start()) s.notice(this.chatStatus+"，请确保有两只伙伴在场。")
-      return
+      return this.discussPage(true)
     }
     if (id === "school.auto") {
       if(this.localVisit || !s.chat.model.revision)return s.notice(this.chatStatus+"，请在海湾确认模型配置。")
       this.error=""
+      this.retryAt=0
       this.autoKey = this.automatic ? null : this.consentKey
       this.next = Date.now() + 2000
+      this.lastPage=this.pageStatus=""
+      this.pageCooldowns?.clear()
       this.save()
       s.show(s.opened || 'school', false)
       return
@@ -804,15 +1134,24 @@ export class School {
     this.begin([...group.slice(i), ...group.slice(0, i)], scene, manual)
     return true
   }
-  end(keepPair = false) {
+  pageEpoch=0
+  end(keepPair = false, finished = false) {
+    if(this.round?.ensemble){
+      if(this.linked&&this.round.page?.automatic&&this.photoMode==="desktop"){
+        const why=!finished&&this.round.history.dialogue.length?"interrupted":this.round.stop||"interrupted"
+        this.ui.reportViewEnd?.(this.round.history.dialogue.length,finished&&["quiet","spent","batch"].includes(why),why)
+      }
+      if(this.ui.trip?.comfort)this.ui.trip=null
+      for(const m of this.members)if(m.slide?.comfort)m.slide=null
+    }
+    if(this.round?.page?.photo)void window.desktop.ask("vision",{op:"end",photo:this.round.page.photo}).catch(()=>{})
+    this.pageEpoch++
     if (!keepPair) {
       this.pair = null
       this.toy.hidden = true
     }
     if (this.speaking) {
-      this.holdUntil=Math.max(this.holdUntil,Date.now()+3200)
-      this.next = Date.now() + 95000 + Math.random() * 55000
-      this.encounterAfter = Date.now() + 60000
+      this.next = Math.max(this.retryAt||0,Date.now()+(this.round?.page?15000:35000+Math.random()*20000))
     }
     this.bubble.hidden = this.pearl.hidden = true
     this.round = null
@@ -827,7 +1166,6 @@ export class School {
     m.lastAct = act
     m.nextAct = time + delay
     m.next = Math.max(m.next, time + duration + 800)
-    this.encounterAfter = Math.max(this.encounterAfter, time + duration)
     m.route = m.slide = null
   }
   frame(time, dt = 1 / 60) {
@@ -837,10 +1175,10 @@ export class School {
     if (
       (!this.free && !(this.pair?.invited && s.unoccupied)) ||
       (this.round &&
-        (this.round.revision !== s.chat.model.revision ||
+        (this.round.revision !== s.chat.model.revision || (this.round.page && !this.round.page.returning && !this.round.page.photo && !s.screenMode) ||
           (!this.round.manual && (!this.automatic || s.chat.snoozed)))) ||
-      this.lines.some(([id]) => !this.pets.some((p) => p.id === id && (awake(p) ||
-        (this.linked && this.round?.manual && this.round.scene==="idle"))))
+      this.lines.some(([id]) => !this.pets.some((p) => p.id === id && (awake(p) || this.round?.page?.returning ||
+        (this.round?.manual && (this.round.page?.photo || this.linked && this.round.scene==="idle")))))
     )
       this.end()
     if (this.pair) {
@@ -857,7 +1195,7 @@ export class School {
     const motion = this.trio?.heart || (this.pair && encounter(this.pair,time,s.area,s.pin?s:null))
     if(this.pair?.form==="whale")this.toy.className=motion?.heart?"shared-heart":"school-pearl"
     if(this.pair?.form==="cat"){
-      const toyClass=this.pair.stage==="nuzzle"?"shared-heart":"shared-yarn"
+      const toyClass=motion?.affection?"shared-heart":"shared-yarn"
       if(this.toy.className!==toyClass)this.toy.className=toyClass
     }
     this.toy.hidden = !motion
@@ -867,26 +1205,25 @@ export class School {
       this.toy.style.transform = "rotate(" + motion.spin + "rad)"
       this.toy.style.opacity = motion.cuddle ?? 1
     }
-    if (
-      !this.pair &&
-      !this.speaking &&
-      this.automatic &&
-      time >= this.next &&
-      this.free &&
-      !s.chat.snoozed &&
-      !s.trip &&
-      !this.members.some((m) => m.clip) &&
-      !s.clip
-    ) {
-      this.next = time + 25000
-      this.start(undefined, false)
+    if(this.returning)this.greet(time)
+    if (!this.returning && (s.screenMode || this.photoMode) && this.automatic && !s.chat.snoozed && !this.speaking &&
+        time>=this.next && !this.trio && !s.tour && !s.clip?.manual &&
+        !this.visibleMembers.some(m=>m.clip?.manual) && this.free) {
+      this.next=time+15000
+      if(this.photoMode)void this.sharePhoto()
+      else void this.discussPage()
     }
-    if (!this.speaking && this.free && !s.reduced && !this.resting(time) && time >= this.encounterAfter) {
+    // Gathering starts by ending the current interaction. While an image is
+    // being shared there isn't a round yet, so that would invalidate its epoch.
+    if (!this.checking && !this.pair && (!this.speaking || this.round?.page && !this.round.ensemble) && this.free && !s.pin && !s.tour && !s.reduced && !this.resting(time) && time >= this.encounterAfter) {
       const movers = [...this.visibleMembers.filter((m) => m.route), ...(s.trip?.kind === "roam" ? [s] : [])]
       for (const p of movers) {
         const near = this.around(p)[0]
         if (
-          near &&
+          near && !near.clip?.manual && !near.slide && !near.recent &&
+          !(near===s && s.trip && s.trip.kind!=="roam") &&
+          !(this.lastDuo?.includes(p) && this.lastDuo.includes(near) &&
+            time < this.encounterAfter+20000 && this.around(p).some(q=>q!==near && canPair(p,q))) &&
           (canPair(p, near) || (this.automatic && !s.chat.snoozed)) &&
           distance(p, near) <= 175 &&
           this.meet(p, false)
@@ -894,9 +1231,19 @@ export class School {
           break
       }
     }
+    const pending=this.round?.pending
+    if(pending && time>=pending.at){
+      delete this.round.pending
+      this.generate(this.round,pending.line)
+    }
     if (this.speaking && this.at && time >= this.at) {
-      if (this.lines.length === 1) this.end(true)
+      if(this.round.waiting){
+        // The speaker has finished. Allow a thoughtful pause without
+        // replaying the bubble or ending the round on a slow response.
+        this.bubble.hidden=true
+      } else if (this.lines.length === 1) this.end(true,true)
       else {
+        this.round.listening=null
         this.previous = [s, ...this.members].find((p) => p.pet.id === this.lines[0][0])
         this.lines.shift()
         this.bubble.hidden = true
@@ -905,30 +1252,69 @@ export class School {
     }
     const actor = (id) => this.members.find((m) => m.pet.id === id) || s
     const speaker = this.speaking && actor(this.lines[0][0])
-    const listener =
-      speaker && (this.lines[1] ? actor(this.lines[1][0]) : this.previous || this.around(speaker)[0])
+    const addressed=this.lines[0]?.[2]?.to
+    const listener = speaker && (addressed ? actor(addressed) :
+      this.lines[1] && this.lines[1][0]!==speaker.pet.id ? actor(this.lines[1][0]) :
+      this.previous && this.previous!==speaker ? this.previous : this.around(speaker)[0])
     this.pearl.hidden = true
     if (speaker) {
       const other = speaker === s ? listener : speaker
-      if (other && !s.asleep) s.right = s.x < other.x
-      if (!this.at && this.bubble.hidden && !this.lines[0][1]) {
-        const name = document.createElement("strong")
-        name.textContent = speaker.pet.name
-        this.bubble.replaceChildren(name, document.createTextNode("…"))
-        this.bubble.hidden = false
-      }
-      if (!this.at && this.lines[0][1]) {
+      if (other && !this.pair && !s.asleep && !s.trip) s.right = s.x < other.x
+      if (!this.at && this.lines[0][1] && this.round.page && time-this.lines[0].checked>1200) {
+        // A prefetched answer can wait behind a long bubble. Validate again
+        // at display time, without letting an old request cancel a new round.
+        const round=this.round,line=this.lines[0]
+        if(!line.checking){
+          line.checking=true
+          this.readPage().then(current=>{
+            if(this.round!==round)return
+            if((!round.page.returning&&!round.page.photo&&!s.screenMode) || JSON.stringify(current)!==JSON.stringify(round.page)){
+              this.end(true)
+              this.next=Date.now()+2400
+              this.pageStatus="页面已切换"
+            }else {line.checked=Date.now();line.checking=false}
+          })
+        }
+      } else if (!this.at && this.lines[0][1]) {
         const name = document.createElement("strong")
         name.textContent = speaker.pet.name
         this.bubble.replaceChildren(name, document.createTextNode(this.lines[0][1]))
         this.bubble.hidden = false
         this.spokenAt = time
-        this.round.history.heard(...this.lines[0])
+        const [id,text,reply]=this.lines[0]
+        // The ball can change paws during inference. Label the visible
+        // activity, not the earlier sender/receiver, in the transcript.
+        const phase=playMoment(this.round.pair || this.pair,id,time)
+        if(!this.round.history.dialogue.length && reply){
+          this.round.topic=reply.topic
+          this.round.origin=reply.origin
+          if(this.round.page){
+            if(!this.round.page.photo){
+              this.lastPage=JSON.stringify(this.round.page)
+              this.pageCooldowns??=new Map()
+              this.pageCooldowns.set(this.lastPage,time+240000)
+            }
+            this.pageStatus=reply.origin?.label || "正在聊当前页面"
+          }
+        }
+        this.round.history.heard(id,text,["cat.pass","cat.receive","cat.watch"].includes(phase)?"cat.yarn":phase,reply?.origin,reply?.mood)
+        if(this.round.page?.returning)window.desktop.command("match-report",{name:speaker.pet.name,text,origin:this.round.origin?.key})
         if(this.linked)this.ui.reportTeam?.("speaking")
-        if (this.lines[1]) this.generate(this.round, this.lines[1])
-        this.at = time + Math.max(3400, this.lines[0][1].length * 220)
+        if(this.round.cue){
+          // Only ask for another voice once this one was actually heard.
+          this.round.waiting=true
+          void this.generate(this.round,this.lines[0])
+        } else if (reply && !this.round.ensemble) {
+          this.round.candidates=listeners(this.round.team,this.round.history.dialogue,reply.to)
+          // All participants already inspected the picture. Respect who was addressed.
+          this.queueTurn()
+        }
+        const ms=this.round.ensemble ? beatDuration(text,!!reply.origin,this.lines[1]?.[0]===id)
+          : this.round.page?.photo ? pictureDuration(text) : Math.max(3400,text.length*220)
+        this.at=time+ms
+        if(reply?.mood)this.respond(speaker,listener,reply.mood,time)
       }
-      if (!this.pair && this.at && this.play && listener && !s.reduced) {
+      if (!this.round.pair && !this.pair && this.at && this.play && listener && !s.reduced) {
         const t = clamp((time - this.spokenAt - 500) / (this.at - this.spokenAt - 550), 0, 1)
         const bounce = Math.abs(Math.sin(t * Math.PI * 2))
         this.pearl.style.left = clamp(speaker.x + (listener.x - speaker.x) * t - 8, 2, width - 19) + "px"
@@ -938,8 +1324,10 @@ export class School {
       }
       const h = this.bubble.offsetHeight
       this.bubble.style.left = clamp(speaker.x - 101, 4, width - 206) + "px"
-      this.bubble.style.top =
-        clamp(speaker.y > h + 88 ? speaker.y - h - 80 : speaker.y + 68, 4, height - h - 4) + "px"
+      const top = this.pair?.form==="cat" && this.inPair(speaker)
+        ? catSpeechTop(this.pair,h,height)
+        : clamp(speaker.y > h + 88 ? speaker.y - h - 80 : speaker.y + 68, 4, height - h - 4)
+      this.bubble.style.top = Math.round(top) + "px"
     }
     for (const m of this.members) {
       m.el.hidden = s.playing || !m.shown
@@ -955,12 +1343,13 @@ export class School {
         continue
       }
       const drag = this.drag?.m === m ? this.drag : null
+      const occupied = this.inPair(m) || this.round?.listening?.has(m) || (speaker && !this.round?.page)
       const manual = m.slide?.manual || this.playingTogether(m) || (m.clip?.manual && time < m.clip.start + m.clip.duration)
       const reaction = contact(m, drag, time, dt, !manual && !awake(m.pet), s.reduced)
       const animate = !s.reduced && (manual || (awake(m.pet) && !s.quiet)) && !reaction.touch
       if (
         !animate ||
-        (!manual && speaker) ||
+        (!manual && occupied) ||
         this.drag?.m === m ||
         (!manual && !isCat(m.style.form) && m.style.form !== "sailor") ||
         time >= m.clip?.start + m.clip?.duration
@@ -969,11 +1358,11 @@ export class School {
       if (
         this.free &&
         animate &&
-        !speaker &&
+        !occupied &&
         !m.route &&
         !m.slide &&
         !m.clip &&
-        !this.pair &&
+        (!isCat(m.style.form) || time < m.next || s.pin) &&
         time >= m.nextAct &&
         (isCat(m.style.form) || m.style.form === "sailor")
       ) {
@@ -985,7 +1374,9 @@ export class School {
         [s, ...this.members].some((p) => p !== m && Math.abs(p.x - x) < 145 && Math.abs(p.y - y) < 100)
       if (m.slide) {
         const r = m.slide,
+          facing = r.to.x > r.x,
           t = s.reduced ? 1 : clamp((time - r.start) / r.ms, 0, 1)
+        if (Math.abs(r.to.x-r.x)>5)m.right=facing
         m.x = r.x + (r.to.x - r.x) * ease(t)
         m.y = r.y + (r.to.y - r.y) * ease(t) - Math.sin(t * Math.PI) * (swims(m.style.form) ? 13 : 0)
         if (t >= 1) m.slide = null
@@ -995,12 +1386,21 @@ export class School {
         !animate ||
         m.clip ||
         s.pin ||
-        speaker ||
+        occupied ||
         m.slide ||
-        this.resting(time) ||
+        this.resting(time,m) ||
         Math.hypot(m.x - s.pointer.x, m.y - s.pointer.y) < 80
       )
         m.route = null
+      else if (!m.route && time >= m.next && isCat(m.style.form)) {
+        m.next = time + 2200
+        const point = catWalk(m,s.area,this.around(m),s.pointer)
+        if (point) {
+          const ms = clamp(distance(m,point)/.14,1500,7200)
+          m.route = { start:time, x:m.x, y:m.y, target:point.x, targetY:point.y, ms }
+          m.right = point.x > m.x
+        }
+      }
       else if (!m.route && time >= m.next) {
         m.next = time + 3000
         const x = clamp(m.x + (Math.random() < 0.5 ? -1 : 1) * (165 + Math.random() * 200), 68, width - 68)
@@ -1027,19 +1427,19 @@ export class School {
       }
       if (m.route) {
         const r = m.route,
-          t = clamp((time - r.start) / 3500, 0, 1)
+          t = clamp((time - r.start) / (r.ms || 3500), 0, 1)
         m.x = r.x + (r.target - r.x) * ease(t)
         m.y = r.y + (r.targetY - r.y) * ease(t) - (swims(m.style.form) ? 20 : 0) * Math.sin(Math.PI * t)
         if (t >= 1) {
           m.route = null
-          m.next = time + 14000 + Math.random() * 18000
+          m.next = time + (isCat(m.style.form) ? 4800 + Math.random()*6400 : 14000 + Math.random() * 18000)
         }
       }
-      if (speaker && awake(m.pet)) m.right = m.x < (m === speaker ? listener || s : speaker).x
+      if (speaker && !this.pair && !m.slide && !m.route && awake(m.pet)) m.right = m.x < (m === speaker ? listener || s : speaker).x
       positionMember(m, s.area)
       const moving = !!(m.route || m.slide)
       m.stride = moving && animate ? advanceStride(m.stride, Math.hypot(m.x-oldX,m.y-oldY), dt) : null
-      const look = animate && gaze(m, s, time)
+      const look = animate && !this.pair && gaze(m, s, time)
       follow(m, look?.dx || 0, look?.dy || 0, m.y - oldY, moving, !animate || this.drag?.m === m)
       const pose = {
         form: m.style.form,
@@ -1062,13 +1462,17 @@ export class School {
       const c = m.ctx
       c.setTransform(1, 0, 0, 1, 0, 0)
       c.clearRect(0, 0, 360, 320)
-      c.setTransform(1.8, 0, 0, 1.8, 180, 160)
+      c.setTransform(1.8, 0, 0, 1.8, 180+2*(m.x-Math.round(m.x)), 160+2*(m.y-Math.round(m.y)))
       if (m.style.avatarRig || m.style.form !== "whale") this.art.portrait(c, m.style, pose)
       this.art.effects?.(c,pose)
     }
   }
   bounds(box) {
     if (!this.members.length || this.ui.playing) return box
+    const stable=this.pair?.bounds
+    if(stable && !this.drag && !this.ui.drag && !this.ui.opened &&
+        this.visibleMembers.every(m=>[this.pair.left,this.pair.middle,this.pair.right].includes(m)) &&
+        [this.pair.left,this.pair.middle,this.pair.right].includes(this.ui))return stable
     let { x, y, width, height } = box
     let right = x + width,
       bottom = y + height

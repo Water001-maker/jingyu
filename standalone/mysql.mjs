@@ -84,6 +84,7 @@ function translate(statement, bindings) {
     .replace("m.title||' '||m.body","CONCAT(m.title,' ',m.body)")
     .replace("'visit:'||r.id","CONCAT('visit:',r.id)")
     .replace("'news:'||c.author||':'||c.created","CONCAT('news:',c.author,':',c.created)")
+    .replace("'presence:'||p.whale","CONCAT('presence:',p.whale)")
     .replace("?||w.id","CONCAT(?,w.id)")
     .replace("FROM (SELECT 1) LEFT JOIN","FROM (SELECT 1) AS seed LEFT JOIN")
     .replace(/\)\s+GROUP BY board ORDER BY count\(\*\)/,") AS interests GROUP BY board ORDER BY count(*)")

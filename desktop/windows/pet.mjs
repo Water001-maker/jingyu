@@ -21,7 +21,7 @@ import {
 } from "./behavior.mjs"
 import { panelHTML, previews } from "./panels.mjs"
 import { Conversation } from "./conversation.mjs"
-import { gaze, follow } from "./school-play.mjs"
+import { catWalk, gaze, follow } from "./school-play.mjs"
 import { School } from "./school.mjs"
 import { Stage } from "./stage.mjs"
 import { viewport } from "./viewport.mjs"
@@ -43,6 +43,7 @@ const inside = (el, p) => {
 }
 const names = Object.fromEntries(Object.entries(games).map(([id, [name]]) => [id, name]))
 const settings = await ask("init")
+if(settings.managed)buddy.hidden=true
 let area = settings.area
 let view = { x: 0, y: 0 }
 function layoutWindow() {
@@ -95,6 +96,7 @@ const s = {
   quiet: localStorage.quiet === "1",
   reader: settings.reader,
   screenMode: settings.screenMode,
+  canCapture: settings.canCapture,
   displays: [],
   pointer: { x: -300, y: -300 },
   idle: 0,
@@ -168,6 +170,7 @@ const s = {
     return this.chatTarget?.chat || this.chat
   },
   reportTeam: reportRound,
+  reportViewEnd: settings.reportView ? (count,complete,why)=>command("view-end",{count,complete,why}) : undefined,
   openChat(actor) {
     this.close()
     this.chatTarget=actor===this?null:actor
@@ -210,6 +213,8 @@ const s = {
     this.screenTime = now() + 3000
   },
   close() {
+    this.picture=this.crop=null
+    this.imageError=""
     if (this.opened && this.opened !== "bubble") command("focus", false)
     if (this.opened === "chat") this.currentChat.draft = panel.querySelector("input").value
     this.chatTarget=null
@@ -245,6 +250,7 @@ const s = {
     }
     if (key === "deck" && this.pet && !this.hints) command("design", this.pet.id)
     if (key !== "gallery" && key !== "illustration") this.gallery = null
+    if(key!=="vision"){this.picture=this.crop=null;this.imageError=""}
     this.opened = key
     this.until = 0
     panel.className = key==="wardrobe" ? "closet" : key
@@ -260,6 +266,11 @@ const s = {
     })
     if(focus)panel.scrollTop=0
     panel.hidden = false
+    if(key==="vision")picturePreview()
+    if(key==="history"){
+      const log=panel.querySelector(".school-log")
+      if(log)log.scrollTop=log.scrollHeight
+    }
     if (this.gallery) {
       panel.scrollTop = 0
       for (const image of panel.querySelectorAll("img[data-day]"))
@@ -497,7 +508,7 @@ function refreshIdentity() {
   school.refreshLooks()
 }
 
-function snapshot({ pet, ack, team, teamError }) {
+function snapshot({ pet, ack, team, teamError, empty }) {
   const changed = s.pet?.id !== pet?.id,
     first = s.connecting,
     avatar = s.pet?.avatar !== pet?.avatar
@@ -516,11 +527,28 @@ function snapshot({ pet, ack, team, teamError }) {
     s.lastAct = ""
     s.nextAct = now() + 6000
   }
+  if(settings.managed){
+    buddy.hidden=!pet
+    if(!pet)dots.hidden=true
+    if(!pet){
+      s.close()
+      s.stop()
+      scenePending=false
+      visitors=null
+      if(empty)command("party-status",{stage:"empty",players:[]})
+    }
+  }
   s.pet = pet
   s.team=team
   if(settings.bayTeam){
-    if(school.linked && (!team||changed))school.disconnect()
-    if(team && !school.linked){scenePending=true;useTeamFaces()}
+    const different=school.linked && (!team || changed || team.peers.length!==school.members.length ||
+      team.peers.some((p,i)=>p.id!==school.members[i].pet.id))
+    if(different)school.disconnect()
+    if(team && !school.linked){
+      scenePending=true
+      if(settings.managed)loadManagedCards(team)
+      else useTeamFaces()
+    }
     if(team && school.linked){
       school.connect(team,visitors)
       if(s.opened==="forum"||s.opened==="menu"||s.opened==="school"||s.message?.kind==="forms")s.show(s.opened,false)
@@ -529,7 +557,7 @@ function snapshot({ pet, ack, team, teamError }) {
     if(teamError)command("party-status",{stage:"unavailable",error:teamError})
   }
   if (!changed) atelier.refreshSheets()
-  school.sync()
+  if(!settings.managed)school.sync()
   if(settings.smoke) atelier.roster()
   refreshIdentity()
   s.connecting = false
@@ -543,7 +571,7 @@ function snapshot({ pet, ack, team, teamError }) {
   if (ack && pet?.returned) s.notice("提醒尚未确认，请稍后重试。")
   else if (seen && s.message?.kind === "status") s.close()
   else if (s.message?.kind === "status") s.status(s.until ? 10000 : 0)
-  else if (!s.opened && !s.playing && !s.quiet && !pet && (changed || first)) s.status(10000)
+  else if (!empty && !s.opened && !s.playing && !s.quiet && !pet && (changed || first)) s.status(10000)
   if (!startCourier()) checkReturn()
   if (pet && (atelier.state.series || s.style.form === "sailor" || s.opened === "deck"))
     command("design", pet.id)
@@ -605,7 +633,9 @@ function startCourier() {
   return true
 }
 function checkReturn() {
-  if (s.clip?.manual || school.members.some(m=>m.clip?.manual) || !s.pet?.returned || s.presented === s.pet.returned.at || s.opened || !s.free || s.offline) return
+  // Periodic bay snapshots also call this during play. Leave the delivery
+  // pending until the idle loop can present it without closing the group.
+  if (s.clip?.manual || school.deferReminder || !s.pet?.returned || s.presented === s.pet.returned.at || s.opened || !s.free || s.offline) return
   s.presented = s.pet.returned.at
   s.status(35000)
 }
@@ -670,8 +700,99 @@ function browseGallery(op) {
   g.index = index
   s.show("illustration", false)
 }
+function picturePreview(){
+  const frame=panel.querySelector(".viewfinder")
+  if(!frame || !s.picture)return
+  const img=frame.querySelector("img"),box=frame.querySelector("div")
+  img.onload=()=>{if(s.opened==="vision"){s.position();s.hit()}}
+  img.src=s.picture
+  s.crop=null
+  let start
+  const point=e=>{
+    const r=img.getBoundingClientRect()
+    return [clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)]
+  }
+  frame.onpointerdown=e=>{
+    e.preventDefault()
+    frame.setPointerCapture(e.pointerId)
+    start=point(e);box.hidden=true;s.crop=null
+  }
+  frame.onpointermove=e=>{
+    if(!start)return
+    const p=point(e),x=Math.min(p[0],start[0]),y=Math.min(p[1],start[1])
+    const w=Math.abs(p[0]-start[0]),h=Math.abs(p[1]-start[1])
+    box.hidden=w<0.015||h<0.015
+    s.crop=box.hidden?null:[x,y,w,h]
+    Object.assign(box.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"})
+  }
+  frame.onpointerup=frame.onpointercancel=()=>{start=null}
+}
+async function pictureAction(mode,file){
+  if(s.busy)return
+  if(!school.visibleMembers.length||school.localVisit)return s.notice("请先选择自己的同屏伙伴。")
+  if(mode==="share"){
+    if(!s.picture||s.opened!=="vision")return
+    if(school.checking)return s.notice("请等本次识别完成再分享。")
+    const img=panel.querySelector(".viewfinder img")
+    if(!img?.naturalWidth)return
+    let url=s.picture
+    if(s.crop){
+      const [x,y,w,h]=s.crop.map((v,i)=>Math.round(v*(i%2?img.naturalHeight:img.naturalWidth)))
+      if(!w||!h)return
+      const canvas=document.createElement("canvas")
+      canvas.width=w;canvas.height=h
+      canvas.getContext("2d").drawImage(img,x,y,w,h,0,0,w,h)
+      url=canvas.toDataURL()
+    }
+    const binary=atob(url.split(",")[1]),bytes=new Uint8Array(binary.length)
+    for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i)
+    s.close()
+    await new Promise(resolve=>setTimeout(resolve,350))
+    if(!school.free)return s.notice("暂时无法分享，请退出游戏或免打扰后重试。")
+    return school.sharePhoto(bytes)
+  }
+  if(mode==="cancel"){s.picture=null;s.imageError="";return s.show("vision",false)}
+  s.busy=true
+  const info=school.photoInfo()
+  try{
+    if(["off","desktop","browser","editor","office"].includes(mode)){
+      const chosen=await ask("vision",{...info,op:"consent",mode:mode==="off"||mode===school.photoMode?"":mode})
+      if(typeof chosen==="string"){
+        school.photoMode=chosen
+        school.next=now()+2600
+        school.pageStatus=""
+        s.imageError=""
+      }else s.imageError=chosen.error
+    }else{
+      if(mode==="capture"){
+        s.close()
+        await new Promise(resolve=>setTimeout(resolve,450))
+      }
+      if(file?.size>8*1024*1024)throw Error()
+      const result=await ask("vision",{...info,op:"preview",mode,bytes:await file?.arrayBuffer()})
+      if(s.hidden||s.pet?.id!==info.whale)return
+      s.imageError=result.error||""
+      s.picture=result.url||null
+    }
+  }catch{s.imageError="请选择一张 8 MB 以内的图片。"}
+  finally{s.busy=false}
+  if(!s.hidden&&s.pet?.id===info.whale)s.show("vision",true)
+}
+document.addEventListener("dragover",e=>e.preventDefault())
+document.addEventListener("drop",e=>{
+  e.preventDefault()
+  const file=e.dataTransfer?.files[0]
+  if(file?.type.startsWith("image/"))void pictureAction("drop",file)
+})
+document.addEventListener("paste",e=>{
+  if(s.opened!=="vision")return
+  const file=e.clipboardData?.files[0]
+  if(file){e.preventDefault();void pictureAction("drop",file)}
+})
 async function action(id) {
   if (!id || s.busy) return
+  if(id==="vision"){await school.refreshScope();return s.show("vision")}
+  if(id.startsWith("picture."))return pictureAction(id.slice(8))
   if (id==="back") {
     const prior=s.trail.pop()
     if(!prior)return s.show("menu",false,s.panelActor)
@@ -880,6 +1001,9 @@ async function action(id) {
         chat.scene = chat.observed = null
         chat.screenStatus = ""
         chat.nextLook = now() + 60000
+        school.pageStatus=school.lastPage=""
+        school.pageCooldowns?.clear()
+        school.next=now()+1800
       }
     } finally {
       s.busy = false
@@ -891,7 +1015,11 @@ async function action(id) {
   }
   if (id === "look") {
     s.close()
-    await chat.look(true)
+    if(school.visibleMembers.length && !school.localVisit){
+      await new Promise(resolve=>setTimeout(resolve,320))
+      await school.discussPage(true)
+    }
+    else await chat.look(true)
     return
   }
   if (["menu", "chat", "deck", "talk", "more", "acts", "letter", "clear", "monitors", "mode"].includes(id))
@@ -901,8 +1029,8 @@ async function action(id) {
 // the pet window above the game or changing the saved display mode.
 let scenePending=settings.localCats, visitors, lastWait=""
 let roundForm="sailor", roundDelay=0
-async function loadCards(cards) {
-  visitors=await Promise.all(cards.map(async ({id,name,cat,human,face,fishSheet})=>{
+async function loadCards(cards,team) {
+  const loaded=await Promise.all(cards.map(async ({id,name,cat,human,face,fishSheet})=>{
     const card={id,name}
     if(fishSheet)card.fishAtlas=await prepareSet(fishSheet,false,false,true)
     if(cat)card.cat=await prepareSet(cat,true)
@@ -916,7 +1044,20 @@ async function loadCards(cards) {
     }
     return card
   }))
-  command("party-status","ready")
+  if(team&&s.team!==team)return
+  visitors=loaded
+  if(!team)command("party-status","ready")
+}
+async function loadManagedCards(team){
+  visitors=null
+  const members=[s.pet,...team.peers]
+  const local=await ask("local-cats").catch(()=>null)
+  if(team!==s.team)return
+  const base=members.map(({id,name,face})=>({id,name,face:Number.isInteger(face)?face:0}))
+  const cards=base.map(p=>({...local?.find(c=>c.id===p.id),...p}))
+  try{await loadCards(cards,team)}catch{
+    if(team===s.team)await loadCards(base,team)
+  }
 }
 // A new computer may have the team selection but no local sprite library.
 // Only the authorized server snapshot can supply peers in this case.
@@ -936,7 +1077,12 @@ function reportRound(stage){
   const players=[s,...school.members].map((p,i)=>[p.pet.name,
     roundForm==="whale"?!!p.style.avatarRig:p.style.design.atlas===visitors[i].human,Math.round(p.x),Math.round(p.y)])
   if(settings.localFish){
-    command("party-status",{stage,players,linked:!!school.linked,
+    if(settings.reportView&&stage==="speaking"&&school.round?.page?.automatic&&school.photoMode==="desktop"){
+      const row=school.round.history.archive.at(-1)
+      if(row?.localOnly)command("view-speech",{name:school.pets.find(p=>p.id===row.id)?.name,text:row.text,first:row.first})
+    }
+    command("party-status",{stage,players,linked:!!school.linked,automatic:school.automatic,pageEnabled:!!s.screenMode,
+      pair:school.pair && [school.pair.left,school.pair.middle,school.pair.right].filter(Boolean).map(p=>p.pet.name), play:school.pair?.stage,
       speakers:school.round?.history.dialogue.map(line=>school.pets.find(p=>p.id===line.id)?.name),
       forms:[s,...school.members].map(p=>({
       form:p.style.form,cat:!!p.style.catAtlas,human:!!p.style.design.atlas,
@@ -948,7 +1094,7 @@ function reportRound(stage){
 }
 function localPlay(time) {
   if(!visitors || !scenePending)return false
-  if(settings.bayTeam && (!s.team || s.connecting || s.pet?.id!==visitors[0].id))return false
+  if(settings.bayTeam && (!s.team || s.connecting || s.pet?.id!==visitors[0].id || s.team.peers.some((p,i)=>p.id!==visitors[i+1]?.id)))return false
   if(s.opened==="bubble" && s.message?.kind==="status")s.close()
   // Sync the live team even while game mode hides the window. Scripted
   // demonstrations still wait for an ordinary desktop before playing.
@@ -969,12 +1115,12 @@ function localPlay(time) {
     // Keep each actor's saved selection in a free-play session.
     if(settings.bayTeam){
       school.connect(s.team,visitors)
-      for(const m of school.members)m.chat.configure(chat.model)
+      for(const m of school.members)m.chat.configure(m.pet.connection||chat.model)
     }else school.visitCats(visitors.slice(1),null)
     const group=[s,...school.members]
     group.forEach((p,i)=>{
       p.style.avatarRig=visitors[i].fish
-      p.next=p.nextRoam=time+60000
+      p.next=p.nextRoam=time+2800+i*2300
     })
     refreshIdentity()
     reportRound("ready")
@@ -1084,14 +1230,22 @@ function activity() {
   }
   const time = now()
   if (s.until && time > s.until) s.close()
-  if (school.trio || localPlay(time) || catParty() || school.pair) return
-  if (s.hidden) return
+  if (school.trio || localPlay(time) || catParty() || school.inPair(s)) return
+  if (s.hidden || (settings.managed && !s.pet)) return
   if (atelier.state.series) atelier.check()
   if (previewSchool() || startCourier() || s.trip?.kind === "lap") return
-  if (school.speaking || school.drag) return
+  if ((school.speaking && !school.round?.page) || school.drag) return
   checkReturn()
-  chat.tick(time, s.idle, s.canSpeak())
-  if (school.resting(time)) return
+  if (!settings.smoke && !s.screenMode && school.automatic && school.visibleMembers.length &&
+      !localStorage.pageHintShown && !school.pair && school.free && s.canSpeak() && !s.reduced) {
+    localStorage.pageHintShown="1"
+    s.bubble({title:"小队闲聊",kind:"pageHint",line:"开启前台窗口识别后，我们只聊当前页面。看不清时就安静玩。",
+      buttons:[["look","开启识别…"],["close","稍后"]]},14000)
+    return
+  }
+  if (!school.pair && !school.speaking && !(school.visibleMembers.length && school.automatic))
+    chat.tick(time, s.idle, s.canSpeak())
+  if (school.resting(time,s)) return
   if (!s.free || s.connecting || s.trip || s.clip || chat.busy || chat.sending) return
   const following = s.opened === "chat" && !s.chatTarget && !chat.draft && !inside(panel, s.pointer)
   if (s.opened && !following) return
@@ -1099,6 +1253,7 @@ function activity() {
   if (
     !following &&
     home &&
+    !school.pair && !school.speaking &&
     !chat.snoozed &&
     time >= s.firstOffer &&
     time >= Number(localStorage.invite || 0)
@@ -1119,10 +1274,19 @@ function activity() {
     return
   }
   if (s.reduced || (s.near && time - s.moved < 2400)) return
-  if (!s.pin && !following && home && time >= s.nextPeek) {
+  if (!s.pin && !following && home && !isCat(s.style.form) && time >= s.nextPeek) {
     s.nextPeek = time + random(540000, 900000)
     s.swimTo({ x: s.x < area.width / 2 ? 31 : area.width - 31, y: area.height - 58 }, 2.2, "corner")
   } else if (!s.pin && time >= s.nextRoam) {
+    if (isCat(s.style.form)) {
+      const target=catWalk(s,area,school.visibleMembers,s.pointer)
+      s.nextRoam=time+2500
+      if (!target) return
+      const duration=clamp(Math.hypot(target.x-s.x,target.y-s.y)/135,1.6,7)
+      s.swimTo(target,duration,"roam")
+      s.nextRoam=time+duration*1000+random(5000,10500)
+      return
+    }
     const distance = random(240, 540)
     let target,
       cost = Infinity
@@ -1198,7 +1362,9 @@ let lastFrame = 0,
   oldY = s.y
 function frame(ms) {
   requestAnimationFrame(frame)
-  const interval = s.clip?.manual || school.members.some(m=>m.clip?.manual) || s.recent || school.members.some(m => m.recent) || school.trio || school.pair || school.drag || (s.trip && s.style.form === "sailor") ? 9 : s.playing || s.drag || s.trip ? 14 : 38
+  const animating = s.clip || s.recent || school.members.some(m => m.shown && (m.clip || m.recent || m.slide || m.route)) ||
+    school.trio || school.pair || school.drag || school.speaking || s.trip
+  const interval = animating ? 9 : s.playing || s.drag ? 14 : 38
   if (s.hidden || ms - lastFrame < interval) return
   const dt = Math.min(0.1, (ms - lastFrame) / 1000)
   lastFrame = ms
@@ -1229,6 +1395,10 @@ function frame(ms) {
   if (s.tour) advanceTour()
   school.trio?.tick(dt,time)
   school.frame(time, dt)
+  if (settings.bayTeam && school.linked && school.pair?.stage && school.pair.stage!==school.pair.reported) {
+    school.pair.reported=school.pair.stage
+    reportRound("play")
+  }
   if (school.drag) {
     // Keep the primary actor's last painted frame (including its gaze).
     dots.hidden = true
@@ -1322,7 +1492,8 @@ function frame(ms) {
   c.clearRect(0, 0, 400, 368)
   c.scale(2, 2)
   // Keep the small fractional displacement inside the 2x canvas.
-  c.translate(walking ? 100 + (s.x - Math.round(s.x)) : 100, walking ? 92 + (s.y - Math.round(s.y)) : 92)
+  const moving = walking || school.pair
+  c.translate(moving ? 100 + (s.x - Math.round(s.x)) : 100, moving ? 92 + (s.y - Math.round(s.y)) : 92)
   c.globalAlpha = stage.game?.flash > 0.1 ? 0.55 : 1
   school.gesture(s, pose, time)
   portrait(c, activeStyle, pose)
@@ -1334,7 +1505,7 @@ function frame(ms) {
   buddy.style.left = Math.round(s.x - w / 2) + "px"
   buddy.style.top = Math.round(s.y - h / 2) + "px"
   buddy.firstElementChild.style.transform = "scale(" + s.size + ")"
-  dots.hidden = s.playing || !!s.drag || !!s.opened || Math.hypot(s.pointer.x - s.x, s.pointer.y - s.y) > 107
+  dots.hidden = (settings.managed && !s.pet) || s.playing || !!s.drag || !!s.opened || Math.hypot(s.pointer.x - s.x, s.pointer.y - s.y) > 107
   const effectAtRight = (s.asleep || act) && !s.right
   dots.style.left = clamp(s.x + (effectAtRight ? -78 : 47), 4, area.width - 35) + "px"
   dots.style.top = clamp(s.y - 59, 4, area.height - 30) + "px"
@@ -1455,6 +1626,7 @@ document.oninput = (e) => {
 }
 document.onkeydown = (e) => {
   if (e.isComposing) return
+  if (s.opened==="vision" && (e.ctrlKey||e.metaKey) && e.code==="KeyV"){e.preventDefault();return pictureAction("paste")}
   if (s.opened === "looks" && (e.ctrlKey || e.metaKey) && e.code === "KeyO") {
     e.preventDefault()
     return action("studio.importSet")
@@ -1475,7 +1647,40 @@ document.onkeydown = (e) => {
   }
   if (e.key === "Enter" && e.target.tagName === "INPUT") s.currentChat.send()
 }
+// This overlay is non-focusable and never steals a click from another app.
+async function notifyDesktopFrame(ticket){
+  const label=document.createElement("div")
+  label.className="desktop-countdown"
+  label.setAttribute("role","status")
+  let ready=false
+  const epoch=school.pageEpoch
+  const valid=()=>epoch===school.pageEpoch&&!s.hidden&&!document.hidden&&school.checking&&school.free&&school.automatic&&
+    school.photoMode==="desktop"&&!s.chat.snoozed&&!school.speaking
+  try{
+    if(!valid())return
+    document.body.append(label)
+    for(let i=5;i>0;i--){
+      if(!valid())return
+      label.textContent=i+" 秒后分享整个桌面给小队 · 点任意伙伴取消"
+      await new Promise(resolve=>setTimeout(resolve,1000))
+    }
+    ready=valid()&&label.getBoundingClientRect().width>0
+  }finally{
+    label.remove()
+    await new Promise(resolve=>setTimeout(resolve,200))
+    command("desktop-ready",{ticket,ready:ready&&valid(),masks:school.photoInfo().masks})
+  }
+}
 on((type, value) => {
+  if(type==="return-chat")return school.welcome(value)
+  if(type==="desktop-notice")return void notifyDesktopFrame(value)
+  if(type==="reload-vision"){
+    school.end(true)
+    school.photoKey=""
+    school.next=Date.now()+1800
+    void school.refreshScope()
+    return
+  }
   switch (type) {
     case "pointer":
       pointer(value)
@@ -1503,7 +1708,7 @@ on((type, value) => {
       if (school.free && school.members.length) school.gather()
       break
     case "school-chat":
-      if(school.linked && school.free)school.start()
+      if(school.linked && school.free)void school.discussPage(true)
       break
     case "school-demo":
       settings.schoolDemo = true
@@ -1533,7 +1738,8 @@ on((type, value) => {
       break
     case "model":
       chat.configure(value)
-      if(school.linked)for(const m of school.members)m.chat.configure(value)
+      if(school.linked)void school.refreshScope()
+      if(school.linked)for(const m of school.members)m.chat.configure(m.pet.connection||value)
       s.currentChat.render()
       if (s.opened === "talk") s.show("talk", false)
       break
@@ -1609,7 +1815,7 @@ on((type, value) => {
   }
 })
 s.nativeMenu()
-if (!s.quiet) s.status(10000)
+if (!s.quiet && !settings.managed) s.status(10000)
 if (settings.smoke)
   window.fixture = {
     identity,

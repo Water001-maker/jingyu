@@ -1,6 +1,8 @@
 const { mac, atlasRoot } = require("./platform.cjs")
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS Electron main process.
-const { BrowserWindow, session } = require("electron")
+const { session } = require("electron")
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { createBayWindow } = require("./window-frame.cjs")
 
 // Only the dedicated site partition sees membership cookies. Neither remote
 // window gets a preload, Node access or an IPC bridge to the desktop.
@@ -8,7 +10,7 @@ const { BrowserWindow, session } = require("electron")
 const profileHints = require("./profile.cjs")
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { character } = require("./generation.cjs")
-module.exports = function connect(origin, send, smoke, teamIds) {
+module.exports = function connect(origin, send, smoke, teamIds, managed = false) {
   const sea = session.fromPartition(smoke ? "fixture" : "persist:jingyu-bay")
   sea.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   sea.setPermissionCheckHandler(() => false)
@@ -29,7 +31,11 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     linked = null,
     queue = Promise.resolve(),
     logout = false
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { shareImage,releaseImage,sendTurn,forgetFrame }=require("./vision.cjs").createPhotoRelay(
+    api,()=>serial,(whale,revision)=>!logout&&!stopping&&active?.id===whale&&activeRevision===revision)
   const reset = () => {
+    forgetFrame()
     cachedDesign = null
     activeRevision = undefined
     serial++
@@ -38,7 +44,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
     send("snapshot", { pet: null })
   }
   function window(visible) {
-    const w = new BrowserWindow({
+    const w = createBayWindow(visible, {
       show: false,
       width: 1060,
       height: 730,
@@ -168,21 +174,39 @@ module.exports = function connect(origin, send, smoke, teamIds) {
           await channel.loadURL(origin + "/?companion=1")
         }
         if (!same(channel.webContents.getURL())) throw Error()
+        if(managed){
+          const roster=await api({action:"presence"})
+          if(version!==serial||logout||stopping)return
+          if(roster.expired)return reset()
+          if(!Array.isArray(roster.members))throw Error("无法核对伙伴名单")
+          teamIds=roster.members.filter(m=>m.desktop===true).map(m=>m.id).slice(0,3)
+          if(!teamIds.length){
+            active=null
+            activeRevision=undefined
+            linked=null
+            send("snapshot",{pet:null,empty:true})
+            return
+          }
+          if(ack && ack.id!==teamIds[0])ack=null
+        }
         const json = await channel.webContents.executeJavaScript(`(async()=>{
         for(let i=0;i<50&&typeof window.jingyuCompanion!=='function';i++)await new Promise(r=>setTimeout(r,100))
         const args=${JSON.stringify(ack ? [ack.id, ack.at] : [teamIds?.[0]||""])}
-        const result=await window.jingyuCompanion(...args)
-        if(args.length===1&&args[0]&&!JSON.parse(result).pet)return window.jingyuCompanion("")
+        const managed=${JSON.stringify(managed)}
+        const result=await window.jingyuCompanion(args[0],args[1],managed)
+        if(!managed&&args.length===1&&args[0]&&!JSON.parse(result).pet)return window.jingyuCompanion("")
         return result
       })()`)
         if (version !== serial) return
         const { pet = null } = JSON.parse(json)
         if (pet && (!pet.id || typeof pet.name !== "string" || typeof pet.avatar !== "string")) throw Error()
-        const team = pet && teamIds?.[0]===pet.id
+        const team = pet && teamIds?.length>1 && teamIds[0]===pet.id
           ? await api({action:"desktopTeam",whale:pet.id,members:teamIds.slice(1)}) : null
         if(version!==serial||logout||stopping)return
         if(team?.expired)return reset()
-        linked = teamIds && team?.peers?.length===2 && team.peers.every((p,i)=>p.id===teamIds[i+1] && p.revision && p.status) ? team : null
+        linked = teamIds && team?.peers?.length===teamIds.length-1 && team.peers.every((p,i)=>p.id===teamIds[i+1] && p.revision && p.status) ? team : null
+        if(managed && pet && pet.id!==teamIds[0])return reset()
+        if(managed && pet && !linked)linked={peers:[],topics:[]}
         if(active?.id!==pet?.id)activeRevision = undefined
         active = pet
         send("snapshot", { pet, ack: !!ack, team:linked, teamError:team&&!linked ? team.error||"小队同步失败" : "" })
@@ -209,7 +233,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       if(actor && linked && !linked.peers.some(p=>p.id===actor&&p.revision===actorRevision))return {error:"请重新同步小队。"}
       // Ordinary roster members authenticate as their own whale. Only a delegated
       // crew uses the host as an authorization bridge.
-      const target=actor&&!linked ? {whale:actor,revision:actorRevision} : {whale,revision,actor,actorRevision}
+      const target=actor&&!linked ? {whale:actor,revision:actorRevision} : {whale,revision:actor&&linked?activeRevision:revision,actor,actorRevision}
       const data = await api({ action:"desktopTalk",...target,question,scene,cues,history })
       if (version !== serial || active?.id !== whale) return {}
       if (data.expired) {
@@ -221,7 +245,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       return { error: "连接超时或网络不可用，请稍后再试。" }
     }
   }
-  async function schoolTurn({ whale, revision, actor, team, scene, topic, dialogue, memory }) {
+  async function schoolTurn({ whale, revision, actor, team, ensemble, live, cue, feelings, dispositions, scene, moment, page, evidence, match, reunion, photo, topic, dialogue, memory, retry, recent, originKey }) {
     const version = serial
     const valid = () => !logout && !stopping && version === serial && active?.id === whale
     try {
@@ -230,7 +254,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       let actorRevision = revision
       const peer=linked?.peers.find(p=>p.id===actor)
       if(peer)actorRevision=peer.revision
-      else if (actor !== whale && !["guest5", "guest6"].includes(actor)) {
+      else if (actor !== whale) {
         const status = await api({ action: "desktopStatus", whale: actor })
         if (!valid()) return {}
         if (status.expired) {
@@ -240,15 +264,42 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         if (!status.hasKey || !status.revision) return { error: status.error || "请先为这位伙伴配置模型。" }
         actorRevision = status.revision
       }
-      const data = await api({
+      const revisions = ensemble ? await Promise.all(team.map(async id => {
+        if (id === whale) return revision
+        if (id === actor) return actorRevision
+        const member = linked?.peers.find(p => p.id === id)
+        if (member) return member.revision
+        if (linked) return
+        const status = await api({ action: "desktopStatus", whale: id })
+        return status.hasKey ? status.revision : undefined
+      })) : undefined
+      if (!valid() || activeRevision !== revision || revisions?.some(r => !r))
+        return { error: "请重新同步小队。" }
+      const data = await sendTurn({
         action: "desktopSchool",
+        ensemble,
+        live,
+        cue,
+        feelings,
+        dispositions,
+        revisions,
+        freeChat: true,
         whale,
         revision,
         actor,
         actorRevision,
         team,
         scene,
+        moment,
+        photo,
+        page,
+        evidence,
+        match,
+        reunion,
+        retry,
         topic,
+        recent,
+        originKey,
         dialogue,
         memory,
       })
@@ -257,9 +308,10 @@ module.exports = function connect(origin, send, smoke, teamIds) {
         reset()
         return {}
       }
-      return { text: data.text, error: data.error }
+      return { ensemble: data.ensemble === true, live: data.live === true, cue: data.cue, stop: data.stop, lines: data.lines, text: data.text, error: data.error, retry: data.retry === true, origin:data.origin,
+        freeChat: data.freeChat === true, pass: data.pass === true, skip: data.skip === true, to: data.to }
     } catch {
-      return { error: "小队暂时连不上海湾。" }
+      return { error: "小队暂时连不上海湾。", retry: true }
     }
   }
   async function open(forum) {
@@ -345,6 +397,7 @@ module.exports = function connect(origin, send, smoke, teamIds) {
   }
   function stop() {
     if (stopping) return
+    forgetFrame()
     stopping = true
     serial++
     for (const w of [bay, channel]) if (w && !w.isDestroyed()) w.destroy()
@@ -434,5 +487,5 @@ module.exports = function connect(origin, send, smoke, teamIds) {
       signal.removeEventListener("abort",abort)
     }
   }
-  return { sync, talk, open, requestDesign, brief, portraits, school, schoolTurn, atlas, stop, leaveTeam }
+  return { shareImage,releaseImage,sync, talk, open, requestDesign, brief, portraits, school, schoolTurn, atlas, stop, leaveTeam }
 }

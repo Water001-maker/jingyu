@@ -1,4 +1,5 @@
 // Run from the project root with node scripts/test-chat-api.mjs.
+import * as dispositions from "../app/dispositions.mjs"
 import assert from "node:assert/strict"
 import {once} from "node:events"
 import {readFileSync,readdirSync} from "node:fs"
@@ -85,7 +86,7 @@ console.log("PASS · file updates, directory additions, JSON, JSONL, redaction, 
 
 const data={...load("app/data.ts"),...load("app/whale-look.ts")}
 const bayLife=load("app/bay-life.ts")
-const engine=load("app/engine.ts",{...data,...load("app/life.ts",data),...load("app/journal.ts",{...data,...bayLife}),
+const engine=load("app/engine.ts",{...load("app/shared-view.ts"),...dispositions,windowEvidence:JSON.parse(readFileSync("app/window-evidence.json","utf8")),windowTopics:JSON.parse(readFileSync("app/window-topics.json","utf8")),...data,...load("app/life.ts",data),...load("app/journal.ts",{...data,...bayLife}),
  ...load("app/social.ts"),bayForChat:(...args)=>bayStore.bayForChat(...args),bayForJournal:(...args)=>bayStore.bayForJournal(...args),
  ...load("app/discussion.ts",{...data,markdown:readFileSync("docs/jingyu.md","utf8")})},"export {seal}")
 let userId="test-owner"

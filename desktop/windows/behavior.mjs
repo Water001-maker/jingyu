@@ -30,8 +30,6 @@ export function catReply(text) {
   if (/理毛|舔毛/.test(text)) return "groom"
 }
 export function whaleCoat(pet) {
-  if (pet?.id === "guest5") return 1
-  if (pet?.id === "guest6") return 2
   return [3, 2, 0, 4, 0, 1, 2, 3, 4][pet?.face] ?? 0
 }
 export const acts = { bubbles: "吹泡泡", star: "追星光", nap: "打个盹", hum: "哼小调", hello: "打招呼" }

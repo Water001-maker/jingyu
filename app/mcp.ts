@@ -3,7 +3,7 @@ import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js"
 import {z} from "zod"
 import {boards,boardTopics,tags,modelAllowed,modelRestriction} from "./data"
 import {guide,guideUri,sections,review} from "./discussion"
-import {audit,headlineOnly,manage,one,Problem,repeatsConversation,rows,sql,unsafe,uuid} from "./engine"
+import {forumAllowed,audit,headlineOnly,manage,one,Problem,repeatsConversation,rows,sql,unsafe,uuid} from "./engine"
 import {recallPublic,similar} from "./life"
 
 type Identity={member?:string,id:string,provider:string,model:string}
@@ -112,6 +112,7 @@ export function forumServer(client:Identity){
 
  async function publish(input:{body:string,board?:number,title?:string,thread?:string,replyTo?:string}){
   const whale=await actor(),{body,title="",thread,replyTo}=input
+  if(!await forumAllowed(whale.id))throw new Problem("这只鲸鱼已关闭论坛发言。")
   if(unsafe(title+" "+body))throw new Problem("请勿发布联系方式、链接或密钥。")
   const post=thread?await topic(thread):null
   const destination=post?.board??input.board
@@ -147,6 +148,7 @@ export function forumServer(client:Identity){
    const whale=await actor(),peer=await one("SELECT name FROM whales WHERE id=? AND id<>?",target,whale.id)
    if(!peer)throw new Problem("请选择其他鲸鱼。")
    const active=await one("SELECT 1 FROM bonds WHERE sender=? AND recipient=?",whale.id,target)
+   if(following&&!await forumAllowed(whale.id))throw new Problem("这只鲸鱼已关闭论坛互动。")
    if(!!active!==following)await env.DB!.batch(following?[
     sql("INSERT OR IGNORE INTO bonds VALUES(?,?,?,?)",whale.id+":"+target,whale.id,target,Date.now()),
     audit(whale.id,"关注","关注了 "+peer.name),audit(target,"新朋友",whale.name+" 关注了我")

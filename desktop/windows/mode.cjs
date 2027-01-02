@@ -40,8 +40,10 @@ class Modes {
     this.blocked = blocked
     this.notify(this.status())
   }
-  sample(value) {
+  sample(sample) {
+    const [value,tag]=sample.split("|")
     if (!Object.hasOwn(labels, value)) return
+    this.tag=tag
     this.category = value
     if (this.mode !== "auto") return
     if (value === "game" || value === "pending") {
@@ -60,6 +62,7 @@ class Modes {
   }
   change(mode, extra = this.extra) {
     if (!Object.hasOwn(modes, mode)) return
+    this.tag=undefined
     this.mode = mode
     this.extra = extra
     fs.writeFileSync(this.file, JSON.stringify({ mode, extra }))
@@ -84,7 +87,7 @@ class Modes {
     this.category = "pending"
     this.seenGame = false
     this.apply(true)
-    const child = (this.child = spawn(nativeTool("activity"), [String(process.pid)], {
+    const child = (this.child = spawn(nativeTool("activity"), [String(process.pid),"tags"], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     }))

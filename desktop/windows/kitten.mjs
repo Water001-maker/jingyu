@@ -73,15 +73,18 @@ export function catFrame(p) {
   if (touch && touch.kind !== "settle") return 14
   if (p.rest > 0.4) return 8
   if (p.walk) return 4 + (Math.floor((Math.abs(p.phase) * 2) / PI) % 4)
-  if (act === "lick") return sin(PI*4*u)>0 ? 9 : 1
+  if (act === "lick") return 9
+  if (act === "purr") return 14
+  if (act === "watch") return p.social ? 0 : 15
   if (act === "groom") return u < 0.12 || u > 0.88 ? 9 : sin(PI * 6 * u) > 0 ? 10 : 11
   if (act === "wash") return sin(PI * 8 * u) > 0.55 ? 1 : 9
   if (act === "yarn") return animalMotion(p).reach > 0.12 ? 3 : 15
-  if (act === "pass") return u < 0.21 || u > 0.92 ? 3 : u > 0.72 ? 2 : 15
+  if (act === "pass") return p.social ? 3 : u < 0.21 || u > 0.92 ? 3 : u > 0.72 ? 2 : 15
   if (act === "wand") return cos(PI * 6 * u) < -0.4 ? 3 : 2
   if (act === "hello" || act === "star") return p.wave > 0.45 || act === "star" ? 2 : 0
   if (act === "hiss" || act === "startle") return 12
   if (act === "hum" || p.held) return 14
+  if (p.social) return 0
   if (p.closed) return 1
   return t % 17 > 15.6 ? 15 : 0
 }
@@ -90,10 +93,23 @@ export function kitten(c, atlas, p) {
     u = p.progress
   const play = !p.touch && !p.walk && !p.rest
   const jump = play && p.act === "wand" ? Math.max(0, cos(PI * 6 * u)) * 17 : 0
-  const x = play && p.act === "pass" && i === 3 ? -6 : Math.round(p.dx * 3)
+  const x = play && p.act === "pass" && i === 3 ? -6*(p.reach ?? 1) : p.dx*3
   const sprint = p.walk ? p.stride?.strength || 0 : 0
   const flight = sprint * Math.max(0, -cos(2 * p.phase))
-  const y = Math.round((p.walk ? -flight * 4 : p.dy * 2) - jump - p.dance * 2)
+  const y = (p.walk ? -flight * 4 : p.dy * 2) - jump - p.dance * 2
+  // Ground the hind paws at the normalized atlas baseline. A lick is a
+  // forward reach, a startle is a crouch, spring, landing and recovery.
+  if (play && p.social) {
+    const arch=p.act==="hiss" ? sin(PI*u) : 0
+    const flick=p.act==="lick" ? (1-cos(PI*4*u))*.5 : 0
+    const reach=p.reach || 0
+    const breathe=p.breathing || 0
+    const compress=arch*(.05*cos(PI*9*u)-.1*(p.hop||0))+.05*reach
+    c.translate(-3.5*flick-2*reach,44)
+    c.rotate(-.083*flick-.057*reach+.018*breathe+.032*arch*sin(PI*7*u)-.075*(p.dy || 0))
+    c.scale(1+compress*.45,1-compress+.018*breathe)
+    c.translate(0,-44)
+  }
   if (sprint) c.rotate(-0.055 * sprint + 0.035 * flight)
   c.drawImage(
     atlas || previews[0],

@@ -93,7 +93,27 @@ class Activity {
         } catch {}
         var result=Classify(name,cls,path,d3d,fullscreen);
         if(result=="game" && DesktopAtCenter(h,rect))return "normal";
+        detail=ActivityTag(name,result);
         return result;
+    }
+    static string detail="";
+    static string ActivityTag(string name,string category){
+        name=name.ToLowerInvariant();
+        if(category=="game"){
+            if(name=="league of legends"||name=="league of legends (tm) client")return "lol";
+            if(name=="deltaforce"||name.StartsWith("deltaforceclient")||name.StartsWith("dfmclient")||name=="dfm")return "delta";
+            if(name=="cs2")return "cs";
+            if(name=="dota2")return "dota";
+            if(name=="valorant-win64-shipping"||name=="valorant")return "valorant";
+            return "game";
+        }
+        if(name=="excel"||name=="et")return "sheet";
+        if(name=="powerpnt"||name=="wpp")return "slides";
+        if(name=="code"||name=="devenv")return "code";
+        if(name=="photoshop"||name=="illustrator")return "art";
+        if(category=="media")return "media";
+        if(name=="winword"||name=="wps")return "office";
+        return "";
     }
     static int previous;
     static string previousPath="";
@@ -106,7 +126,11 @@ class Activity {
         if(args.Length==0)return 1;
         if(args[0]=="test"){
             int gaps=0;
-            if(Classify("chrome","","",true,true)!="media"||Classify("Bilibili","","",true,true)!="media"||
+            if(ActivityTag("DeltaForceClient-Win64-Shipping","game")!="delta"||
+               ActivityTag("League of Legends","game")!="lol"||
+               ActivityTag("EXCEL","office")!="sheet"||
+               ActivityTag("SomePrivateFile","normal")!=""||
+               Classify("chrome","","",true,true)!="media"||Classify("Bilibili","","",true,true)!="media"||
                Classify("obs64","","",true,true)!="media"||Classify("POWERPNT","","",true,true)!="office"||
                Classify("DeltaForceClient-Win64-Shipping","UnrealWindow","",false,false)!="game"||
                Classify("unknown","UnityWndClass","",false,false)!="game"||
@@ -127,8 +151,10 @@ class Activity {
             int missing=0;
             while(!parent.HasExited){
                 string value=null;
+                detail="";
                 try{value=SampleWindow(GetForegroundWindow(),parent.Id);}catch{}
                 value=StableSample(value,ref missing);
+                if(value!=null&&detail!=""&&args.Length>1&&args[1]=="tags")value+="|"+detail;
                 if(value!=null&&value!=last){
                     try{Console.WriteLine(value);Console.Out.Flush();}catch(IOException){break;}
                     last=value;

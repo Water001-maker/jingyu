@@ -3,7 +3,7 @@ const assert = require("node:assert/strict")
 const { setTimeout: wait } = require("node:timers/promises")
 
 // Real pointer events in the hidden Electron window, with a separate test profile.
-exports.check = async (pet, read, until, shot) => {
+exports.check = async (pet, read, until, shot, activity) => {
   const team = "[s,...s.school.members]"
   const arg = process.argv.find(a=>/^--(local-fish|bay-team)=/.test(a))
   const live=arg.startsWith("--bay-team=")
@@ -11,6 +11,7 @@ exports.check = async (pet, read, until, shot) => {
   await until(() => read((live?"s.school.linked && !s.school.localVisit":"s.school.localVisit")+" && s.school.members.length===2"))
   assert.deepEqual(await read(team + ".map(p=>p.pet.id)"), ids)
   await read("s.close(),s.school.encounterAfter=chat.next=chat.nextLook=Date.now()+120000")
+  if (live && process.env.PET_CHECK_AUTO) return checkAuto(read,until,ids,activity)
   const click = async selector => {
     await until(() => read("innerWidth===s.view.width && innerHeight===s.view.height"))
     const point = await read(`(()=>{
@@ -46,7 +47,7 @@ exports.check = async (pet, read, until, shot) => {
     await read("s.close()")
     assert(await read("s.school.start(s.school.members[0].pet.id)"))
     await until(()=>read("s.school.lines[1]?.[1]?.endsWith('turn1')"))
-    assert.deepEqual(await read("s.school.lines.map(line=>line[0])"),[ids[1],ids[2],ids[0]])
+    assert.deepEqual(await read("s.school.round.team"),[ids[1],ids[2],ids[0]])
     await read("s.school.end()")
     await read("action('menu')")
     await click('[data-id="school"]')
@@ -180,4 +181,88 @@ exports.check = async (pet, read, until, shot) => {
     }
     console.log("PASS",form,"3 distinct previews, independent left clicks, saved forms")
   }
+  if(live) await checkAuto(read,until,ids)
+}
+
+async function checkAuto(read,until,ids,activity){
+  await read(`(()=>{
+    s.close();s.stop()
+    s.presented=s.pet.returned?.at
+    chat.next=chat.nextLook=Date.now()+90000
+    const g=s.school
+    g.end()
+    for(const p of [s,...g.members]){
+      p.style.form="cat"
+      p.recent=p.clip=p.slide=p.route=null
+      p.pet.status="在家休息"
+      p.next=p.nextAct=Date.now()+60000
+    }
+    if(!g.automatic) action("school.auto")
+    s.close()
+    g.holdUntil=g.next=0
+    s.screenMode="front"
+    g.readPage=async()=>({keys:["coffee"],mark:"LOCAL_ONLY"})
+    g.encounterAfter=Date.now()+60000
+    s.quiet=true
+    g.frame(Date.now())
+    return true
+  })()`)
+  assert(await read("s.school.automatic && !s.school.pair && !s.school.speaking"))
+  if(activity && process.env.PET_CHECK_AUTO==="natural"){
+    activity.sample("game")
+    await until(()=>read("s.hidden"))
+    await read("s.quiet=false")
+    await wait(2400)
+    assert(await read("!s.school.pair && !s.school.speaking"))
+    activity.sample("office")
+    await until(()=>read("!s.hidden"))
+    const start=Date.now(),xmin=[Infinity,Infinity,Infinity],xmax=[0,0,0],pairs=new Set()
+    await read("s.pin=false,s.nextRoam=0,s.school.encounterAfter=Date.now()+8000,s.school.members.forEach(m=>m.next=0)")
+    while(Date.now()-start<90000){
+      const [xs,duo]=await read("[[s,...s.school.members].map(p=>p.x),s.school.pair && !s.school.pair.middle && [s.school.pair.left,s.school.pair.right].map(p=>p.pet.id).sort().join(',')]")
+      xs.forEach((x,i)=>{xmin[i]=Math.min(xmin[i],x);xmax[i]=Math.max(xmax[i],x)})
+      if(duo)pairs.add(duo)
+      const spans=xmax.map((x,i)=>Math.round(x-xmin[i]))
+      if(pairs.size>=2 && spans.every(x=>x>320)){
+        console.log("PASS natural travel after game, spans",spans,"distinct pairs",pairs.size)
+        return
+      }
+      await wait(160)
+    }
+    throw Error("Automatic play did not resume twice")
+  }
+  await read("s.quiet=false")
+  const openers=[]
+  for(let i=0;i<2;i++){
+    await until(()=>read("!s.school.pair && s.school.round?.scene==='page' && s.school.lines[1]?.[1]?.endsWith('turn1')"))
+    const speakers=await read("s.school.round.team")
+    assert.deepEqual([...speakers].sort(),[...ids].sort())
+    openers.push(speakers[0])
+    await read("s.school.at=1")
+    await until(()=>read("s.school.lines[1]?.[1]?.endsWith('turn2')"))
+    await read("s.school.at=1")
+    await until(()=>read("s.school.lines.length===1 && s.school.at>1"))
+    await read("s.school.at=1")
+    await until(()=>read("!s.school.speaking"))
+    assert(await read("!s.school.pair && s.school.next-Date.now()>10000 && s.school.next-Date.now()<=15000"))
+    if(!i) {
+      await read("s.school.next=0,s.school.frame(Date.now())")
+      await until(()=>read("s.school.pageStatus==='等待页面更新' && !s.school.speaking"))
+      await read("s.school.readPage=async()=>({keys:['film'],mark:'LOCAL_ONLY_2'}),s.school.next=0")
+    }
+  }
+  assert.notEqual(openers[0],openers[1])
+  await read(`(()=>{
+    s.stop()
+    const g=s.school
+    s.x=120
+    const [a,b]=g.members
+    a.x=650;b.x=805;a.y=b.y=s.y
+    s.swimTo({x:420,y:s.y},3,"roam")
+    g.encounterAfter=g.holdUntil=0
+    a.route={start:Date.now(),x:a.x,y:a.y,target:820,targetY:a.y}
+    g.frame(Date.now())
+  })()`)
+  assert(await read("s.school.pair && !s.school.pair.middle && !s.school.inPair(s) && s.trip?.kind==='roam'"))
+  console.log("PASS quiet, two page topics, rotating opener, two peers play while primary walks")
 }

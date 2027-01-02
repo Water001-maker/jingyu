@@ -2,11 +2,12 @@
   "name": "jingyu-pet-windows",
   "productName": "鲸语桌宠",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.23.1",
   "main": "main.cjs",
   "scripts": {
     "start": "node compile.mjs && electron .",
-    "test": "node compile.mjs && node --test test/*.test.mjs && electron . --smoke",
+    "test": "node compile.mjs && node --test test/*.test.mjs && electron . --smoke && node test/accept.mjs",
+    "accept": "node compile.mjs && node test/accept.mjs",
     "build": "node build.mjs"
   },
   "devDependencies": {

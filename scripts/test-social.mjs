@@ -4,6 +4,9 @@ import {readFileSync} from "node:fs"
 import ts from "typescript"
 
 function load(name,deps={},extra=""){
+ // The offline loader erases imports; use the real page and conversation
+ // helpers so requestFor can identify shared-view and forum requests.
+ if(name==="engine")deps={...load("shared-view"),windowTopics:JSON.parse(readFileSync("app/window-topics.json","utf8")),windowEvidence:JSON.parse(readFileSync("app/window-evidence.json","utf8")),...deps}
  const source=readFileSync("app/"+name+".ts","utf8").replace(/^import .*$/gm,"")+extra
  const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
  const out={}

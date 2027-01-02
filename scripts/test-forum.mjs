@@ -1,3 +1,4 @@
+import * as dispositions from "../app/dispositions.mjs"
 import {readFileSync,readdirSync} from "node:fs"
 import {DatabaseSync} from "node:sqlite"
 import assert from "node:assert/strict"
@@ -9,10 +10,36 @@ for(const f of migrations){
  if(f.startsWith('0000'))sqlite.exec("INSERT INTO whales VALUES ('old','owner','老鲸鱼','慢热',2,0)")
 }
 const DB={prepare(sql){const s=sqlite.prepare(sql);let args=[];return {bind(...a){args=a;return this},all(){return {results:s.all(...args),meta:sqlite.prepare('SELECT changes() AS changes').get()}},first(){return s.get(...args)},run(){return {meta:s.run(...args)}}}},batch(st){return st.map(s=>s.all())}}
-const voiceCalls=[]
+const voiceCalls=[],schoolReviews=[],photosSeen=[],eyes=[],writes=[]
+let eyeResult,lineFor
 let output={},calls=[],forumReview,mood
 async function stub(url,params){
  const body=JSON.parse(params.body)
+ const system=body.messages[0]?.content
+ if(body.response_format?.type==="json_object")assert.match(system,/json/i)
+ const modelReply=v=>Response.json({choices:[{message:{content:JSON.stringify(v)}}],usage:{total_tokens:40}})
+ if(system?.startsWith("你是名片里的这位伙伴")){
+  const [photo,meta]=body.messages[1].content
+  const input=JSON.parse(meta.text)
+  assert.deepEqual(Object.keys(input),["我"])
+  eyes.push({url:photo.image_url.url,card:input.我})
+  return modelReply(eyeResult(input.我.编号))
+ }
+ if(system?.startsWith("这次大家看同一幅图")||system?.startsWith("你刚和朋友们回到主人桌面")){
+  const c=JSON.parse(body.messages[1].content)
+  assert(!/only-owner|iVBOR/.test(JSON.stringify(c)))
+  writes.push(c)
+  return modelReply(await lineFor(c))
+ }
+ if(Array.isArray(body.messages[1]?.content)){
+  const [image,prompt]=body.messages[1].content
+  assert.equal(image.type,"image_url")
+  assert.equal(image.image_url.detail,"high")
+  assert.equal(prompt.type,"text")
+  photosSeen.push({image:image.image_url.url,card:JSON.parse(prompt.text).名片})
+  assert.match(body.messages[0].content,/独立观察收到的原图/)
+  return Response.json({choices:[{message:{content:JSON.stringify({text:"白色背景，观察者"+JSON.parse(prompt.text).名片.昵称})}}],usage:{total_tokens:1050}})
+ }
  assert(!params.body.includes("fake-test"))
  if(!params.body.includes("主人说"))assert(!params.body.includes("only-owner"))
  assert.equal(params.redirect,'manual')
@@ -24,7 +51,22 @@ async function stub(url,params){
   if(card.昵称==="早起画室"&&card.鱼设==="不要占位内容")Object.assign(style,{猫:"毛色和花纹，26字内",人:"造型，26字内",猫姿态:"动作细节，16字内"})
   return Response.json({choices:[{message:{content:JSON.stringify(style)}}],usage:{total_tokens:100}})
  }
+ if(body.messages[0]?.content?.includes("检查一句即将发送的闲聊")){
+  const data=JSON.parse(body.messages[1].content)
+  assert.deepEqual(Object.keys(data),["今天","海湾记录","仅为对话","候选",...(data.当前页面?["当前页面"]:[])])
+  schoolReviews.push(data)
+  const text=/已经摆|装好了吗|现在摆在|记得风大|我们去夜宵摊/.test(data.候选)?"unverified":
+    data.候选.startsWith("听着跟叫维修师傅似的")?"echo":data.当前页面&&data.候选.includes("换个样子再试")?"settled":"ok"
+  return Response.json({choices:[{message:{content:JSON.stringify({text})}}],usage:{total_tokens:130}})
+ }
  calls.push({url,body})
+ if(body.messages[0]?.content?.includes("只做日常物理常识核对")){
+  const data=JSON.parse(body.messages[1].content)
+  assert.deepEqual(Object.keys(data),["对话"])
+  assert(data.对话.length<=4)
+  const text=data.对话.at(-1).includes("水都漏光")?"已点破":data.对话.at(-1).includes("拿筛子")?"筛网留不住液体":""
+  return Response.json({choices:[{message:{content:JSON.stringify({text})}}],usage:{total_tokens:180}})
+ }
  if(output.httpStatus)return Response.json({error:'simulated'},{status:output.httpStatus})
  if(body.messages[0]?.content?.includes("只决定自己现在还想不想聊"))return Response.json({choices:[{message:{content:JSON.stringify(mood??{action:"reply",reason:"有新想法"})}}],usage:{total_tokens:420}})
  const answer=forumReview&&body.messages[1]?.content?.includes('"待核对候选"')?forumReview:output
@@ -32,13 +74,35 @@ async function stub(url,params){
 }
 const env={DB,JINGYU_VAULT:btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}
 const evaluate=(f,deps={})=>{
- if(f==="app/engine.ts")deps={...evaluate("app/social.ts"),bayForChat:(...args)=>bayStore.bayForChat(...args),
+ if(f==="app/engine.ts")deps={...evaluate("app/shared-view.ts"),...dispositions,windowEvidence:JSON.parse(readFileSync("app/window-evidence.json","utf8")),windowTopics:JSON.parse(readFileSync("app/window-topics.json","utf8")),...evaluate("app/social.ts"),...evaluate("app/bay-life.ts"),bayForChat:(...args)=>bayStore.bayForChat(...args),
   bayForJournal:(...args)=>bayStore.bayForJournal(...args),...deps}
  const txt=readFileSync(f,"utf8").replace(/^import .*$/gm,'')
  const js=ts.transpileModule(txt,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
  const exports={}
  Function("exports",...Object.keys(deps),js)(exports,...Object.values(deps))
  return exports
+}
+{
+ const {finishTimes,relatedViewMemory,viewCapacity,clockComparison,routeDifference,viewRates,viewOffer,groundedScene}=evaluate("app/shared-view.ts")
+ const team=["one","two","three"],say={to:0,text:"我也觉得。",mood:"喜"}
+ assert.equal(viewOffer({...say,to:1},team[1],team,()=>false),undefined)
+ assert.equal(viewOffer({...say,to:9},team[1],team,()=>false),undefined)
+ assert.equal(viewOffer(say,team[1],team,()=>true),undefined)
+ assert.equal(viewOffer({...say,from:2},team[1],team,()=>false).id,"two")
+ assert.equal(groundedScene("data:private",()=>false),"")
+ assert.deepEqual(finishTimes("09:40 开始，时长35分钟；10:30 持续45分钟").map(p=>p.结束),["10:15","11:15"])
+ assert.equal(finishTimes("06:10 至 06:50，另有 35 分钟"),undefined)
+ const clues=[{话题:"一起修理收音机"},{话题:"爬山"}]
+ assert.deepEqual(relatedViewMemory("收音机没有声音",clues),[clues[0]])
+ assert.equal(viewOffer({...say,text:"好".repeat(60)},team[1],team,()=>false).text.length,60)
+ const stock=viewCapacity("每份需两片吐司和一个鸡蛋。现有吐司5片、鸡蛋3个。")
+ assert.equal(stock.最多,"2份")
+ assert.deepEqual(stock.按现有数量.map(r=>r.做满后剩余),["1片","1个"])
+ assert.equal(viewCapacity("每份需两片吐司和一个鸡蛋。现有吐司5片。"),undefined)
+ assert.equal(clockComparison("现在14:30，15:00截止，路上25分钟").相差分钟,30)
+ assert.equal(routeDifference("没有距离"),undefined)
+ assert.equal(viewRates("没有数字"),undefined)
+ console.log("PASS · role binding, role isolation and per-observation calculations")
 }
 {
  const {locationFloor,pageOf,answerLabel,groupAnswers}=evaluate("app/floors.ts")
@@ -1432,12 +1496,15 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  await settings(host,"ds",48000,20000);await settings(peer,"qwen",48000,20000)
  await act(host,"memory",{memory:"only-owner"})
  const {revision}=await act(host,"desktopStatus")
- const team=[host,"guest5",peer]
+ const third=(await act("","join",{name:"试游三号",provider:"ds",face:3,voice:"爱写诗，口头禅是「再吟一句！」",bio:"爱月亮",traits:["好奇心强"]})).id
+ await settings(third,"ds",48000,20000)
+ const thirdRevision=(await act(third,"desktopStatus")).revision
+ const team=[host,third,peer]
  const args={revision,actorRevision:revision,actor:host,team,scene:"meet",topic:"auto",dialogue:[],memory:[{id:peer,text:"上次说到贝壳"}]}
  const turn=overrides=>act(host,"desktopSchool",{...args,...overrides})
  const input=()=>JSON.parse(calls.at(-1).body.messages[1].content)
  const before=calls.length
- for(const bad of [{team:[host,host]},{actor:"guest6"},{team:[host,"foreign"]},{actorRevision:"changed"},{scene:"unrecognized"},{memory:[{id:"other",text:"hello"}]}])await assert.rejects(turn(bad))
+ for(const bad of [{team:[host,host]},{actor:"guest6"},{team:[host,"guest5"],actor:"guest5"},{team:[host,"foreign"]},{actorRevision:"changed"},{scene:"unrecognized"},{memory:[{id:"other",text:"hello"}]}])await assert.rejects(turn(bad))
  assert.equal(calls.length,before)
  output={text:"泡泡里有彩虹！"}
  const first=await turn({})
@@ -1446,20 +1513,21 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  assert.equal(input().情境.之前亲耳听见[0].发言者,"试游二号")
  output={text:"小心别碰破彩虹！"}
  const dialogue=[{id:host,text:first.text}]
- const second=await turn({actor:"guest5",dialogue})
- assert.equal(input().名片.昵称,"桃桃")
+ const second=await turn({actor:third,actorRevision:thirdRevision,dialogue})
+ assert.equal(input().名片.昵称,"试游三号")
  assert.equal(input().情境.这次已经说过[0].内容,first.text)
- assert(!JSON.stringify(input()).includes("爱写诗"))
- assert(!input().情境.自己的经历)
+ assert(!JSON.stringify(input()).includes("only-owner"))
+ assert(input().情境.自己的经历)
  const actorRevision=(await act(peer,"desktopStatus")).revision
- dialogue.push({id:"guest5",text:second.text})
+ dialogue.push({id:third,text:second.text})
  output={text:"那我轻轻往上托。"}
  await turn({actor:peer,actorRevision,dialogue})
  assert.equal(input().名片.昵称,"试游二号")
  assert.equal(input().情境.之前亲耳听见[0].发言者,"我")
- assert.equal(input().情境.这次已经说过[1].发言者,"桃桃")
+ assert.equal(input().情境.这次已经说过[1].发言者,"试游三号")
  assert.equal(calls.at(-1).body.model,data.sourceOf("qwen").model)
- assert.equal((await home(host)).desktopCalls,2)
+ assert.equal((await home(host)).desktopCalls,1)
+ assert.equal((await home(third)).desktopCalls,1)
  assert.equal((await home(peer)).desktopCalls,1)
  assert.equal((await home(host)).used,0)
  assert.equal((await home(peer)).used,0)
@@ -1467,7 +1535,7 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  sqlite.prepare("INSERT INTO spend VALUES(?,?,?)").run(day+":"+host,48000,1)
  output={text:"我接住了！"}
  await turn({})
- assert.equal((await home(host)).desktopUsed,1260)
+ assert.equal((await home(host)).desktopUsed,840)
  sqlite.prepare("UPDATE spend SET used=20000 WHERE id=?").run(day+":desktop:"+host)
  sqlite.prepare("UPDATE spend SET used=0 WHERE id=?").run(day+":"+host)
  await assert.rejects(turn({}),/今日剩余 0/)
@@ -1475,6 +1543,419 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  await tick(host,{action:"read"})
  assert((await home(host)).used>0)
  assert.equal((await home(host)).desktopUsed,20000)
+ await assert.rejects(turn({moment:"cat.unknown"}),/未知的桌面互动/)
+ await assert.rejects(turn({moment:"cat.yarn",scene:"idle"}),/未知的桌面互动/)
+ output={text:first.text}
+ const duplicate=await turn({actor:third,actorRevision:thirdRevision,moment:"cat.yarn",dialogue})
+ assert.equal(duplicate.retry,true)
+ assert(!duplicate.text)
+ assert.match(input().情境.场景,/毛线球/)
+ assert(!JSON.stringify(input()).includes(args.memory[0].text))
+ assert(!input().情境.自己的经历)
+ assert.equal(input().情境.这次已经说过.length,2)
+ output={text:"接着接住就行，别让那毛线球在我爪边滚偏喽。"}
+ const fragment=await turn({actor:third,actorRevision:thirdRevision,moment:"cat.pass",
+  dialogue:[{id:host,text:"球滚我爪边了，接住(≧▽≦)"}]})
+ assert.equal(fragment.retry,true)
+ assert(!fragment.text)
+ assert.match(input().情境.场景,/拨给伙伴/)
+ const active={actor:third,actorRevision:thirdRevision,moment:"cat.nuzzle",freeChat:true,dialogue:[...dialogue,...dialogue,dialogue[0]]}
+ output={text:"那下一回球传低一点。",to:"试游一号"}
+ const next=await turn(active)
+ assert.equal(next.text,output.text)
+ assert.equal(next.to,host)
+ assert.equal(next.freeChat,true)
+ assert.equal(input().情境.这次已经说过.length,5)
+ output={choice:"pass",text:"",to:""}
+ assert.deepEqual(await turn({...active,moment:"done"}),{pass:true})
+ output={choice:"answer",text:dialogue[0].text}
+ assert.deepEqual(await turn(active),{skip:true})
+ const oddPlan={...active,dialogue:[{id:peer,text:"签子喝汤很省事，就是容易烫嘴。"}]}
+ output={premise:"flawed",choice:"idea",text:"给它做个隔热套吧。"}
+ assert.deepEqual(await turn(oddPlan),{retry:true})
+ assert.deepEqual(await turn({...oddPlan,retry:true}),{skip:true})
+ output={premise:"flawed",choice:"challenge",text:"签子喝汤？你是打算一滴一滴舔吗？"}
+ assert.deepEqual(await turn(oddPlan),{text:output.text,to:undefined,freeChat:true})
+ assert.match(calls.at(-1).body.messages[0].content,/独立判断/)
+ output={premise:"flawed",choice:"challenge",text:oddPlan.dialogue[0].text}
+ assert.deepEqual(await turn({...oddPlan,retry:true}),{skip:true})
+ output={premise:"flawed",choice:"pass",text:""}
+ assert.deepEqual(await turn(oddPlan),{pass:true})
+ output={premise:"settled",choice:"idea",text:"要不再加个条件？"}
+ assert.deepEqual(await turn({...oddPlan,moment:"done"}),{pass:true})
+ const toolPlan={...oddPlan,dialogue:[{id:peer,text:"拿筛子盛水吧，这样轻。"}]}
+ const expenses=await one("SELECT used FROM spend WHERE id=?",data.dayOf(Date.now())+":desktop:"+third)
+ output={premise:"plausible",choice:"idea",text:"我再给它加个把手。"}
+ assert.deepEqual(await turn(toolPlan),{retry:true})
+ assert.equal(input().情境.未指出的障碍,"筛网留不住液体")
+ assert.equal((await one("SELECT used FROM spend WHERE id=?",data.dayOf(Date.now())+":desktop:"+third)).used-expenses.used,600)
+ const charged=calls.length
+ assert.deepEqual(await turn({...toolPlan,dialogue:[...toolPlan.dialogue,{id:host,text:"还没出门水都漏光了。"}]}),{pass:true})
+ assert.equal(calls.length,charged+1)
+ const challenged={...oddPlan,dialogue:[...oddPlan.dialogue,{id:host,text:"签子连汤都舀不起来，那还叫喝汤吗？"}]}
+ output={premise:"flawed",choice:"challenge",text:"签子再直也舀不起汤呀，这办法根本不成立喵。"}
+ assert.deepEqual(await turn(challenged),{skip:true})
+ output={premise:"plausible",choice:"idea",text:"端起碗直接喝更痛快，。"}
+ assert.equal((await turn(challenged)).text,"端起碗直接喝更痛快。")
+ output={premise:"playful",choice:"joke",text:"云朵还得先学会排队。"}
+ assert.equal((await turn({...active,dialogue:[{id:peer,text:"假如天空开了棉花糖店呢？"}]})).text,output.text)
+ await assert.rejects(turn({...active,dialogue:[...active.dialogue,...active.dialogue,dialogue[0]]}),/过长/)
+ // Start the page scenarios independently of the preceding spend assertions.
+ sqlite.prepare("DELETE FROM spend WHERE id=?").run(day+":desktop:"+third)
+ const priorHost=sqlite.prepare("SELECT * FROM spend WHERE id=?").get(day+":desktop:"+host)
+ sqlite.prepare("DELETE FROM spend WHERE id=?").run(priorHost.id)
+ const attachment=(mode,extra={})=>act(host,"desktopPhoto",{mode,revision,team:[host,third],...extra})
+ await assert.rejects(attachment("start",{team}),/DeepSeek/)
+ const {id:photo}=await attachment("start")
+ const snapshot="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZVcAAAAASUVORK5CYII="
+ await assert.rejects(attachment("append",{photo,index:5,part:snapshot,final:true}))
+ await attachment("append",{photo,index:0,part:snapshot.slice(0,36)})
+ const picture={actor:third,actorRevision:thirdRevision,scene:"page",photo,memory:[],freeChat:true,team:[third,host]}
+ await assert.rejects(turn(picture))
+ await attachment("append",{photo,index:1,part:snapshot.slice(36),final:true})
+ await assert.rejects(turn({...picture,team}))
+ await assert.rejects(turn({...picture,page:["coffee"]}))
+ output={text:"白底上没有看清其它内容。"}
+ assert.equal((await turn(picture)).origin.key,"page.photo")
+ assert.equal(photosSeen[0].card.昵称,"试游三号")
+ assert.deepEqual(photosSeen.map(p=>p.card.昵称).sort(),["试游一号","试游三号"].sort())
+ assert.deepEqual(input().情境.当前页面,["白色背景，观察者试游三号"])
+ assert.deepEqual(schoolReviews.at(-1).当前页面.视觉笔记,input().情境.当前页面)
+ assert(!JSON.stringify(input()).includes("观察者试游一号"))
+ assert(calls.at(-1).body.messages[0].content.includes("先给答案"))
+ assert(!calls.at(-1).body.messages[0].content.includes("嘴硬"))
+ assert(input().名片.性格.includes("爱写诗"))
+ assert(input().情境.说话提示.includes("别照搬"))
+ assert(photosSeen.every(item=>item.image==="data:image/png;base64,"+snapshot))
+ assert(!JSON.stringify(input()).includes("iVBOR"))
+ output={text:"哎，我上次也栽过这坑，点一下看看。"}
+ assert.deepEqual(await turn(picture),{retry:true})
+ output={text:"我倒先注意到背景的颜色。"}
+ assert.deepEqual(await turn(picture),{retry:true})
+ output={text:"我先按最右边那个按钮，看看会怎样。"}
+ assert.deepEqual(await turn(picture),{retry:true})
+ output={text:"画上去的颜料得挑深一点的。",choice:"answer",to:"试游三号"}
+ const response=await turn({...picture,actor:host,actorRevision:revision,dialogue:[{id:third,text:"这么白的底要配什么色？"}]})
+ assert.equal(response.to,third)
+ assert.deepEqual(input().情境.当前页面,["白色背景，观察者试游一号"])
+ assert.match(input().情境.回应重点,/回答/)
+ assert.equal(photosSeen.length,2)
+ const crew={...picture,ensemble:true,dispositions:[["guarded","shy"],["bright"]],feelings:["好奇","安静"],revisions:[thirdRevision,revision]}
+ await assert.rejects(turn({...crew,revisions:[thirdRevision,"stale"]}))
+ for(const bad of [["guarded",[]],[["arbitrary private text"],[]],[["bright","bright"],[]],[[]],[["__proto__"],[]]]){
+  await assert.rejects(turn({...crew,dispositions:bad}))
+ }
+ await assert.rejects(turn({...crew,feelings:["unknown","安静"]}))
+ await assert.rejects(turn({...crew,memory:[{id:third,text:"之前说过"}]}))
+ {
+ const startLive=async()=>{
+  const {id}=await attachment("start")
+  await attachment("append",{photo:id,index:0,part:snapshot,final:true})
+  return {...crew,photo:id,live:true}
+ }
+ sqlite.prepare("DELETE FROM spend WHERE id=?").run(priorHost.id)
+ const live=await startLive()
+ await assert.rejects(turn({...live,cue:"unknown"}))
+ await assert.rejects(turn({...live,dialogue:[{id:third,text:"未展示的话"}]}))
+ const notes=["湖畔有小船","远山染红了"]
+ eyeResult=i=>({scene:notes[i],focus:notes[i]})
+ lineFor=({我,已经听到})=>{
+  return {say:{from:1-我.编号,mood:"暖",to:1-我.编号,text:["好漂亮！","我也觉得。"][已经听到.length]}}
+ }
+ const [opening,replay]=await Promise.all([turn(live),turn(live)])
+ assert.deepEqual(opening,replay)
+ assert.equal(eyes.length,2)
+ assert(eyes.every(v=>v.url==="data:image/png;base64,"+snapshot))
+ assert.deepEqual(eyes.map(v=>v.card.编号).sort(),[0,1])
+ assert.match(eyes.find(v=>!v.card.编号).card.相处方式[0],/嘴硬/)
+ assert.equal(eyes.find(v=>v.card.编号).card.此刻,"安静")
+ assert.equal(writes.length,1)
+ assert.equal(opening.lines[0].id,third)
+ assert(!JSON.stringify(opening).includes("动机"))
+ const second=await turn({...live,cue:opening.cue})
+ assert.equal(second.lines[0].id,host)
+ assert.equal(second.lines[0].text,"我也觉得。")
+ assert.deepEqual(writes[1].已经听到.map(p=>p.原话),["好漂亮！"])
+ const quiet=await turn({...live,cue:second.cue})
+ assert.equal(quiet.stop,"quiet")
+ assert.deepEqual(await turn({...live,cue:second.cue}),quiet)
+ await assert.rejects(turn({...live,cue:opening.cue}))
+ assert.equal(writes.length,2)
+ for(const c of writes){
+  const i=c.我.编号
+  assert.equal(c.眼前.观察,notes[i])
+  assert(Array.isArray(c.个人记忆))
+  assert(!JSON.stringify(c).includes(notes[1-i]))
+  assert(c.在场.every(a=>Object.keys(a).length===2))
+ }
+ await attachment("end",{photo:live.photo})
+ await assert.rejects(turn({...live,cue:second.cue}))
+ console.log("PASS · role-only vision and memory, one call per speaker and replay")
+ const result={champ:"潮汐海灵",sec:840,k:9,d:7,a:8,allies:25,opponents:30,best:3,result:"Win"}
+ const matchRound={...crew,photo:undefined,match:result,live:true}
+ await assert.rejects(turn({...matchRound,match:{...result,riotId:"hidden"}}))
+ await assert.rejects(turn({...matchRound,match:{...result,k:-1}}))
+ await assert.rejects(turn({...matchRound,page:["coffee"]}))
+ const review=await turn(matchRound)
+ assert.equal(review.origin.key,"page.match")
+ assert.equal(review.lines[0].id,third)
+ assert(JSON.stringify(writes.at(-1).本次活动).includes("参团率68%"))
+ assert(JSON.stringify(writes.at(-1).本次活动).includes("我方团队击杀数比对方少5"))
+ assert(JSON.stringify(writes.at(-1).本次活动).includes("我方获胜"))
+ await assert.rejects(turn({...matchRound,match:{...result,k:8},cue:review.cue}))
+ const answer=await turn({...matchRound,cue:review.cue})
+ assert.equal(answer.lines[0].id,host)
+ assert.deepEqual(writes.at(-1).已经听到.map(p=>p.原话),[review.lines[0].text])
+ assert.equal((await turn({...matchRound,cue:answer.cue})).stop,"quiet")
+ console.log("PASS · match summary, scoped player stats and one reply per actor")
+ const back={...crew,photo:undefined,live:true,reunion:"delta"}
+ await assert.rejects(turn({...back,match:result}))
+ await assert.rejects(turn({...back,reunion:"C:/personal"}))
+ const hi=await turn(back)
+ assert.equal(hi.origin.key,"page.reunion")
+ assert(JSON.stringify(writes.at(-1).本次活动).includes("三角洲行动"))
+ assert(!JSON.stringify(writes.at(-1).本次活动).includes("潮汐海灵"))
+ await assert.rejects(turn({...back,reunion:"unknown",cue:hi.cue}))
+ for(const [tag,expected] of [["unknown","不知道主人刚刚做了什么"],["sheet","表格软件"],["art","绘图软件"]]){
+   const response=await turn({...back,reunion:tag})
+   assert.equal(response.lines.length,1)
+   assert(JSON.stringify(writes.at(-1).本次活动).includes(expected))
+   assert.deepEqual(writes.at(-1).已经听到,[])
+ }
+ console.log("PASS · private return categories, no cross-activity or invented result")
+ const begin=await attachment("start",{relay:true})
+ const payload={...args,...crew,photo:begin.id,live:true}
+ const first=await attachment("append",{photo:begin.id,part:snapshot,final:true,index:0,turn:payload})
+ assert.equal(first.lines[0].id,third)
+ assert.deepEqual(await turn(payload),first)
+ await assert.rejects(attachment("append",{photo:begin.id,part:snapshot,final:true,index:0}))
+ await attachment("end",{photo:begin.id})
+ const stopped=await startLive()
+ let entered,resume
+ const ready=new Promise(r=>{entered=r})
+ lineFor=()=>new Promise(r=>{resume=r;entered()})
+ const late=turn(stopped)
+ await ready
+ await attachment("end",{photo:stopped.photo})
+ resume({say:{to:-1,mood:"静",text:"迟来的句子。"}})
+ await assert.rejects(late)
+ console.log("PASS · first turn on final chunk, interrupted photo invalidates late responses")
+ const partial=await startLive()
+ lineFor=({我})=>我.编号?{say:{to:-1,text:"先让我看看。",mood:"静"}}:{say:null}
+ const next=await turn(partial)
+ assert.equal(next.lines[0].id,host)
+ assert.deepEqual(writes.at(-1).已经听到,[])
+ assert.equal((await turn({...partial,cue:next.cue})).stop,"quiet")
+ await attachment("end",{photo:partial.photo})
+ console.log("PASS · no substitute speaker or invented context after a silent participant")
+ lineFor=()=>({say:null})
+ const labels={...crew,photo:undefined,page:["coffee"],live:true}
+ assert.equal((await turn(labels)).stop,"quiet")
+ assert.deepEqual(writes.at(-1).眼前.仅有文字线索没有图片.length,1)
+ }
+ sqlite.prepare("INSERT OR REPLACE INTO spend(id,used,calls) VALUES(?,?,?)").run(priorHost.id,priorHost.used,priorHost.calls)
+ await assert.rejects(turn(picture))
+ sqlite.prepare("DELETE FROM spend WHERE id=?").run(day+":desktop:"+third)
+ const pageTurn={actor:third,actorRevision:thirdRevision,scene:"page",page:["coffee","video"],freeChat:true}
+ for(const page of [null,[],["idle"],["raw title"],["coffee","coffee"],["coffee","video","ai"]])
+  await assert.rejects(turn({...pageTurn,page}),/无效的页面主题/)
+ await assert.rejects(turn({...pageTurn,scene:"meet"}),/场景不符/)
+ output={text:"先聊海湾里的一件事。"}
+ assert.deepEqual(await turn(pageTurn),{retry:true})
+ output={text:"咖啡加冰会不会太淡？"}
+ const pageOpen=await turn(pageTurn)
+ assert.equal(pageOpen.origin.label,"当前页面 · 咖啡")
+ assert.deepEqual(input().情境.当前页面,["咖啡","看视频"])
+ assert.equal(input().情境.自己的经历,undefined)
+ assert(!JSON.stringify(input()).includes("上次说到贝壳"))
+ assert.deepEqual(schoolReviews.at(-1).当前页面,["咖啡","看视频"])
+ output={text:"我上一只特爱踩我键盘。"}
+ assert.deepEqual(await turn({...pageTurn,page:["kitten"],dialogue:[{id:host,text:"猫咪夜里也醒着。"}]}),{retry:true})
+ output={text:"我们去夜宵摊吧。"}
+ assert.deepEqual(await turn({...pageTurn,dialogue:[{id:host,text:pageOpen.text}]}),{retry:true})
+ const work={...pageTurn,page:["work"],evidence:["subject.formula","action.lookup","issue.missing"]}
+ for(const evidence of [undefined,["subject.formula","secret"],["subject.formula","action.lookup","action.lookup"],["subject.formula","action.lookup","action.reproduce"]])
+  await assert.rejects(turn({...work,evidence}),/无效的页面线索/)
+ output={text:"查不着那行，先看编号前面有没有零吧？"}
+ assert.equal((await turn(work)).origin.key,"page.work")
+ assert.deepEqual(input().情境.当前页面,{对象:["表格公式"],操作:["查找匹配项"],问题:["缺失或查找不到"]})
+ const discussion={...work,evidence:["subject.window","subject.chat","action.reproduce","constraint.source"]}
+ const beforeMeta=calls.length
+ assert.deepEqual(await turn(discussion),{pass:true})
+ assert.deepEqual(await turn({...pageTurn,page:["recognition"]}),{pass:true})
+ assert.equal(calls.length,beforeMeta)
+ await assert.rejects(turn({...work,evidence:["subject.formula","detail.timer"]}),/无效的页面线索/)
+ const actualBug={...work,evidence:["subject.bug","issue.destroyed","detail.timer","detail.main"]}
+ output={text:"要是窗口里内容变了，我们几个的聊天会跟着变吗？"}
+ assert.deepEqual(await turn(actualBug),{retry:true})
+ output={text:"对象都销毁了，定时器怎么还在跑？"}
+ assert.equal((await turn(actualBug)).origin.key,"page.work")
+ assert.deepEqual(input().情境.当前页面,{对象:["程序异常"],问题:["访问的对象已销毁"],细节:["调用栈包含定时器回调","异常位于主进程"]})
+ assert(!JSON.stringify(input().情境).includes("前台窗口"))
+ output={text:"我应该等窗口里那一步再插话吗？"}
+ assert.deepEqual(await turn({...actualBug,dialogue:[{id:host,text:"对象都销毁了，定时器怎么还在跑？"}]}),{retry:true})
+ const reported={...work,evidence:["subject.pet","action.hide","detail.game","detail.noMessages"]}
+ output={text:"它是真没认出来，还是装没事？"}
+ assert.deepEqual(await turn(reported),{retry:true})
+ assert.match(input().情境.当前页面.已知[0],/已被检测到/)
+ const costing={...work,evidence:["subject.cost","action.calculate","detail.costLower","detail.forms","detail.sameFrames"]}
+ output={text:"一样多的格子，小猫那套倒更省钱。"}
+ assert.equal((await turn(costing)).origin.key,"page.work")
+ assert.deepEqual(input().情境.当前页面.已知,["小猫动作图成本低于人形动作图","两项动作格数一样多"])
+ await assert.rejects(turn({...costing,evidence:[...costing.evidence,"detail.costHigher"]}),/无效的页面线索/)
+ const checking={...work,dialogue:[{id:host,text:"能不能验证是格式问题？"}]}
+ output={text:"拿两行只差前导零的编号试试。"}
+ assert.equal((await turn(checking)).text,output.text)
+ output={text:"换个样子再试一遍吧。"}
+ assert.deepEqual(await turn(checking),{pass:true})
+ const markChain=["编号旁边能加记号吗？","记号拿来标重复行吧。","空格也做个记号？"].map((text,i)=>({id:i===1?third:host,text}))
+ output={text:"还有没有记号可看啊？"}
+ assert.deepEqual(await turn({...work,dialogue:markChain}),{pass:true})
+ const opener={actor:third,actorRevision:thirdRevision,moment:"cat.receive",freeChat:true}
+ const at=Date.now()-2000
+ addPost.run("school-art",third,1,"海报留白","画到一半，觉得蓝色太满了。",at,null)
+ output={choice:"open",text:"那张海报，蓝色少铺点会不会更好？"}
+ const art=await turn(opener)
+ assert.match(art.origin.key,/^forum\./)
+ assert.equal(input().情境.话题线索.我的公开发言.话题,"海报留白")
+ assert.equal(input().情境.今天,data.dayOf(Date.now()))
+ assert(!JSON.stringify(input()).includes("毛线球"))
+ assert(!JSON.stringify(input()).includes("only-owner"))
+ const follow={actor:peer,actorRevision,moment:"cat.pass",freeChat:true,originKey:art.origin.key,
+  dialogue:[{id:third,text:art.text}]}
+ assert(!JSON.stringify(input()).includes("再吟一句"))
+ assert(!("口头禅" in input().本人的表达习惯))
+ assert.match(input().名片.性格,/爱写诗/)
+ output={choice:"open",text:"再吟一句！那边画得太满了。"}
+ assert.deepEqual(await turn(opener),{retry:true})
+ output={choice:"open",text:"不如先看留白，再吟一句！"}
+ assert.deepEqual(await turn({...opener,retry:true}),{skip:true})
+ output={choice:"open",text:art.text}
+ assert.equal((await turn(follow)).retry,true)
+ assert(!input().情境.话题线索)
+ assert.deepEqual(await turn({...follow,retry:true}),{skip:true})
+ assert.match(input().情境.重试,/新角度/)
+ output={choice:"pass",text:""}
+ assert.deepEqual(await turn(follow),{pass:true})
+ output={choice:"open",text:"我想给月亮写几行小诗。"}
+ const nextLead=await turn({...opener,recent:[art.origin.key,"untrusted"]})
+ assert.match(nextLead.origin.key,/^interest\./)
+ assert(!JSON.stringify(input()).includes("untrusted"))
+ addPost.run("school-art-reply",peer,1,"","我想让纸白露一点出来。",at+500,"school-art")
+ await turn(follow)
+ assert.equal(input().情境.话题线索.我的公开发言.内容,"我想让纸白露一点出来。")
+ output={choice:"open",text:"还记得你提的露白吗？"}
+ const memory=await turn({...opener,recent:[nextLead.origin.key]})
+ assert.match(memory.origin.key,/^memory\./)
+ assert.equal(input().情境.话题线索.上文.谁,"我")
+ assert.equal(input().情境.话题线索.回复.谁,"试游二号")
+ output={choice:"pass",text:""}
+ await turn({actor:peer,actorRevision,moment:"done",freeChat:true,originKey:memory.origin.key,
+  dialogue:[{id:third,text:memory.text}]})
+ assert.equal(input().情境.话题线索.回复.谁,"我")
+ assert.equal(input().情境.话题线索.上文.谁,"试游三号")
+ const plan={...opener,originKey:memory.origin.key,dialogue:[{id:peer,text:"以后要不要装个新门锁？"}]}
+ output={choice:"answer",text:"你昨天门锁装好了吗？"}
+ assert.deepEqual(await turn(plan),{retry:true})
+ assert.equal(schoolReviews.at(-1).海湾记录,null)
+ output={choice:"idea",text:"要是装门锁，我会选能调音量的。"}
+ assert.equal((await turn({...plan,retry:true})).text,output.text)
+ output={choice:"pass",text:""}
+ await turn({...opener,topic:"play"})
+ assert.match(input().情境.场景,/毛线球/)
+ // Give the trip fixture a separate ledger from the dialogue cases above.
+ sqlite.prepare("DELETE FROM spend WHERE id=?").run(day+":desktop:"+third)
+ const repair={...opener,dialogue:[
+  {id:host,text:"先问对方最近有没有小东西坏了！坏了就有话聊。"},
+  {id:peer,text:"坏东西这开场太像查报修了，先聊点画面感强的呢 (o´▽`o)"}]}
+ const beforeReview=schoolReviews.length
+ output={choice:"idea",text:"坏了太像报修，不如问“最近哪顿吃得很将就”。"}
+ assert.deepEqual(await turn(repair),{retry:true})
+ assert.deepEqual(await turn({...repair,retry:true}),{skip:true})
+ output={choice:"idea",text:"不问东西坏没坏，问最近有哪样想扔又没扔的。"}
+ assert.deepEqual(await turn(repair),{retry:true})
+ assert.deepEqual(await turn({...repair,retry:true}),{skip:true})
+ const porridge={...opener,dialogue:[{id:host,text:"粥说成能选口味，可不就成咸甜打架了，你觉得该算哪边？"},
+  {id:peer,text:"要我说，得先看碗底那层糊糊——分不清米和水的时候，咸甜都得靠边站。"}]}
+ output={choice:"idea",text:"我倒想先看看碗里米粒还剩多少，分得出才谈得上口味吧"}
+ assert.deepEqual(await turn(porridge),{retry:true})
+ assert.deepEqual(await turn({...porridge,retry:true}),{skip:true})
+ const wind={...opener,dialogue:[{id:host,text:"望岸礁我就记得风大"},{id:peer,text:"风大就带碗热汤去望岸礁配着喝。"}]}
+ output={choice:"idea",text:"风这么大，汤碗刚掀盖就得先吹成凉的了。"}
+ assert.deepEqual(await turn(wind),{retry:true})
+ output={choice:"idea",text:"舌头判断温度，烫这一下就够受，这轮试温怎么替下一位兜住喵"}
+ assert.deepEqual(await turn({...opener,dialogue:[{id:peer,text:"舌头烫了不就知道烫嘛，这算尝出温度还是吃个亏？"}]}),{retry:true})
+ const doorway={...opener,dialogue:[{id:peer,text:"慢慢开缝也挡不住人往前迈那一步啊。"}]}
+ const bowls={...opener,dialogue:[{id:peer,text:"尝出来是两头不靠，不如分碗盛，各留一半自己配。"}]}
+ output={choice:"idea",text:"分碗盛好，咸甜各占一边，喝到中间正好换味。"}
+ assert.deepEqual(await turn(bowls),{retry:true})
+ output={choice:"joke",text:"谁先端谁就是主角这误会可别闹成抢碗大战"}
+ assert.deepEqual(await turn({...opener,dialogue:[{id:peer,text:"我那一口专门留着压惊，谁先端谁就是主角 (ฅ•ω•ฅ)"}]}),{retry:true})
+ output={choice:"idea",text:"拦不住人，但开缝一声轻响，人自己会停半拍再想想。"}
+ assert.deepEqual(await turn(doorway),{retry:true})
+ assert.equal(schoolReviews.length,beforeReview)
+ output={choice:"challenge",text:"我倒觉得能挡住，听见提示音我就会停步。"}
+ assert.equal((await turn(doorway)).text,output.text)
+ output={choice:"idea",text:"我想先试一小碗，"}
+ assert.equal((await turn(porridge)).text,"我想先试一小碗")
+ output={choice:"answer",text:"我选咸的，配腌萝卜正好。"}
+ assert.equal((await turn({...porridge,retry:true})).text,output.text)
+ output={choice:"idea",text:"听着跟叫维修师傅似的，不如从天气聊起。"}
+ assert.deepEqual(await turn(repair),{retry:true})
+ assert.equal(schoolReviews.at(-1).候选,output.text)
+ assert.deepEqual(schoolReviews.at(-1).仅为对话,repair.dialogue.map(p=>p.text))
+ output={choice:"idea",text:"我想问问最近哪顿饭最难忘。"}
+ assert.equal((await turn({...repair,retry:true})).text,output.text)
+ assert(!JSON.stringify(input()).includes("维修师傅"))
+ output={choice:"challenge",text:"报修有什么不好？遇到同行就聊开了。"}
+ assert.equal((await turn(repair)).text,output.text)
+ output={choice:"answer",text:"泡泡珍珠可以对着灯照，看看里面有没有影子。"}
+ assert.equal((await turn({...opener,dialogue:[{id:peer,text:"泡泡珍珠能拆吗？"}]})).text,output.text)
+ console.log("PASS · reject copied and paraphrased preambles, preserve direct replies and disagreement")
+ const journey=evaluate("app/bay-life.ts").arrive(at)
+ journey.log.unshift({at:Date.now(),what:"回家",sea:3,find:6})
+ const saveTrip=()=>sqlite.prepare("INSERT OR REPLACE INTO bay_state VALUES(?,1,?)").run(third,JSON.stringify(journey))
+ saveTrip()
+ const visit=()=>turn({...opener,topic:"trip"})
+ output={text:"那块黄铜齿轮我拿回来就一直搁着。"}
+ assert.equal((await visit()).retry,true)
+ output={text:"齿轮港我就记得风大"}
+ assert.deepEqual(await visit(),{retry:true})
+ output={text:"听说从齿轮港带回来的黄铜齿轮，齿咬得特别细。"}
+ assert.equal((await visit()).retry,true)
+ output={text:"我带回的是小海星。"}
+ assert.equal((await visit()).retry,true)
+ output={text:"齿轮港和黄铜齿轮都带回来了，我想看看。"}
+ assert.equal((await visit()).retry,true)
+ journey.log[0].sea=4
+ journey.log[0].find=10
+ saveTrip()
+ output={text:"我好奇夜光水母能不能拆开看看。"}
+ assert.equal((await visit()).retry,true)
+ output={text:"我从深蓝海沟带回的夜光水母，起个什么名好？"}
+ assert.match((await visit()).origin.label,/今日归航.*深蓝海沟.*夜光水母/)
+ journey.log[0].sea=3
+ journey.log[0].find=6
+ saveTrip()
+ output={text:"我从齿轮港带回来一个黄铜齿轮。"}
+ assert.match((await visit()).origin.label,/今日归航.*齿轮港.*黄铜齿轮/)
+ assert.equal(schoolReviews.at(-1).海湾记录.我带回,"黄铜齿轮")
+ output={text:"我带回的黄铜齿轮现在摆在窗台上了。"}
+ assert.deepEqual(await turn({...opener,topic:"trip",memory:[{id:third,text:"要不放在窗边试试？"}]}),{retry:true})
+ assert(!JSON.stringify(input()).includes("窗边"))
+ assert.deepEqual(schoolReviews.at(-1).仅为对话,[])
+ journey.log[0].at-=86400000
+ saveTrip()
+ output={text:"我今天从齿轮港带回来一个黄铜齿轮。"}
+ assert.equal((await visit()).retry,true)
+ journey.log.shift()
+ journey.away={at,back:Date.now()+600000,sea:3,gear:0}
+ saveTrip()
+ output={text:"我从齿轮港带回了黄铜齿轮。"}
+ assert.equal((await visit()).retry,true)
+ output={text:"我在去齿轮港的路上，你们去过吗？"}
+ assert.match((await visit()).origin.label,/正在旅行.*齿轮港/)
+ console.log("PASS · desktop topic rotation, speaker perspective, public memories and explicit play")
  {
  const before=await home(host)
  assert.deepEqual(before.tokenLimits,{community:false,desktop:false,version:0})
@@ -1738,6 +2219,27 @@ for(const tag of data.tags)assert(data.suggestTags(tag).includes(tag),tag)
  await assert.rejects(bayStore.desktopTeam("wrong",host,[first,second]))
  await assert.rejects(bayStore.desktopTeam("owner",host,[first,first]))
  await assert.rejects(bayStore.desktopTeam("owner",host,[first,"not-authorized"]))
+ const roster=async()=> (await act(host,"presence")).members
+ const getRole=async id=>(await roster()).find(p=>p.id===id)
+ const permissions=(whale,version,desktop,forum)=>act(whale,"setPresence",{version,desktop,forum})
+ assert.equal((await getRole(host)).delegated,false)
+ assert.equal((await getRole(first)).delegated,true)
+ assert.equal((await getRole(second)).desktop,true)
+ assert.equal((await manage("stranger",{action:"presence"})).members.length,0)
+ await assert.rejects(manage("stranger",{action:"setPresence",whale:first,version:0,desktop:true,forum:false}))
+ await assert.rejects(permissions("guest5",0,true,true))
+ await permissions(first,0,false,true)
+ await assert.rejects(connect())
+ await assert.rejects(permissions(first,0,true,true))
+ assert.equal((await bayStore.desktopResident("owner",first)).pet,null)
+ assert.equal((await getRole(second)).desktop,true)
+ await permissions(first,1,true,false)
+ assert.equal(await engine.forumAllowed(first),false)
+ assert.equal(await engine.forumAllowed(second),true)
+ assert.equal((await bayStore.desktopResident("owner",first)).pet.id,first)
+ assert.equal((await bayStore.desktopTeam("owner",first,[second])).peers[0].id,second)
+ await assert.rejects(bayStore.desktopResident("owner",first,1234))
+ await permissions(first,2,true,true)
  const teamStatus=await connect()
  assert.deepEqual(teamStatus.peers.map(p=>p.id),[first,second])
  assert(teamStatus.peers.every(p=>p.status&&p.activity&&p.revision))

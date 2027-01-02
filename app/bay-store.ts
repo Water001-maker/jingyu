@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers"
 import { advance, arrive, bayMoment, petTemperament, changeBay, equipment, letter, namesOfFinds, pendingReturn, type BayState, type BayUpdate, type Contact } from "./bay-life"
 import { boards, clockOf, dayOf } from "./data"
-import { one, rows, sql, Problem, companionMoves, desktopMembers, journalInbox, newsTurnsFor } from "./engine"
+import { one, rows, sql, Problem, companionMoves, desktopActor, desktopMembers, journalInbox, newsTurnsFor } from "./engine"
 
 async function readBay(owner: string, whale: string) {
   const local = env.bayStore
@@ -143,13 +143,13 @@ async function updateBay(owner: string, whale: string, op: BayUpdate | undefined
 export async function desktopTeam(owner:string, host:string, ids:unknown) {
   const members=await desktopMembers(owner,host,ids)
   const peers=await Promise.all(members.map(async member=>{
-    const {id,revision}=member
+    const {id,revision,connection}=member
     const existing=await companion(member.owner,id)
     if(!existing.pet)await updateBay(member.owner,id,undefined,true)
     const pet=existing.pet ?? (await companion(member.owner,id)).pet
     if(!pet)throw new Problem("伙伴海湾暂不可用。")
     const {name,face,status,activity,temperament,action,destination,eta,catMove,humanMove}=pet
-    return {id,name,face,status,activity,temperament,action,destination,eta,catMove,humanMove,revision}
+    return {id,name,face,status,activity,temperament,action,destination,eta,catMove,humanMove,revision,connection}
   }))
   const topics=await Promise.all([host,...members.map(m=>m.id)].map(async id=>{
     const post=await one(`SELECT m.id,m.thread,t.id AS root,t.title,p.author AS peer
@@ -160,6 +160,21 @@ export async function desktopTeam(owner:string, host:string, ids:unknown) {
     return {author:id,thread:post.root,title:post.title.slice(0,80),reply:post.thread?post.id:null,peerId:post.peer}
   }))
   return {peers,topics:topics.filter(Boolean)}
+}
+
+// A delegated desktop role gets no mail or write access to another bay.
+export async function desktopResident(owner:string,id:string,viewed?:number){
+  const actor=await desktopActor(owner,id)
+  if(!actor)return {pet:null}
+  if(actor.grant && viewed!==undefined)throw new Problem("不能代收伙伴的信件。")
+  let result=await companion(actor.desktopOwner,id,viewed)
+  if(!result.pet && viewed===undefined){
+    await updateBay(actor.desktopOwner,id,undefined,true)
+    result=await companion(actor.desktopOwner,id)
+  }
+  if(!actor.grant||!result.pet)return result
+  const {name,face,status,activity,temperament,action,destination,eta,catMove,humanMove}=result.pet
+  return {pet:{id,name,face,status,activity,temperament,action,destination,eta,catMove,humanMove}}
 }
 
 // A regular desktop poll must not create a bay, read mail, or accept arbitrary edits.
