@@ -23,7 +23,7 @@ const { character, catConcept } = require("./generation.cjs")
 let peers = new Set()
 let selected = null,
   painting
-const { Modes, modes } = require("./mode.cjs")
+const { Modes, modes, reconcileWindow } = require("./mode.cjs")
 const smoke = process.argv.includes("--smoke") && !app.isPackaged
 const { mac, atlasRoot, nativeTool } = require("./platform.cjs")
 const checkBundle = process.argv.includes("--verify-desktop")
@@ -103,6 +103,7 @@ function modeChanged(status) {
       pet.hide()
     }
   } else if (hidden) show()
+  else if(!mac&&!smoke&&!verify)reconcileWindow(pet,false,false,locked)
 }
 async function addGame() {
   const { filePaths } = await dialog.showOpenDialog({
@@ -337,7 +338,10 @@ async function paint(data) {
         const stat = fs.lstatSync(file)
         if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw Error()
         const bundle = JSON.parse(fs.readFileSync(file, "utf8"))
-        if (bundle.format !== "jingyu-1") throw Error()
+        const legacy = bundle.format === "jingyu-1"
+        if (!legacy && bundle.format !== "jingyu-2") throw Error()
+        if (!legacy && (bundle.whale !== id || !Number.isSafeInteger(bundle.at)))
+          return { error: "这套造型属于其他伙伴，请切换到原伙伴后导入。" }
         const sheets = {}
         for (const k of ["cat","human","fish"]) {
           const src = bundle[k]
@@ -347,7 +351,18 @@ async function paint(data) {
           sheets[k] = src
         }
         const personality = typeof bundle.personality === "string" ? bundle.personality.slice(0,240) : ""
-        return { sheets, signature: "import", green: bundle.green === true, personality }
+        if (legacy) {
+          const icon = nativeImage.createFromDataURL(sheets.cat)
+          if (icon.isEmpty()) throw Error()
+          const choice = await dialog.showMessageBox({
+            title: "确认旧套装归属", type: "question",
+            icon: icon.crop({x:0,y:0,width:Math.floor(icon.getSize().width/4),height:Math.floor(icon.getSize().height/4)}).resize({width:128}),
+            message: "旧套装没有伙伴信息，确认给「" + String(data.name || id).slice(0,60) + "」添加这套造型？",
+            buttons: ["取消","确认导入"], defaultId:0, cancelId:0,
+          })
+          if (!allowed() || job.signal.aborted || choice.response !== 1) return { error: "已取消导入。" }
+        }
+        return { sheets, signature: legacy ? "import" : "look."+id+"."+bundle.at, green: bundle.green === true, personality }
       } catch { return { error: "请使用包含三张动作图的鲸语套装。" } }
     }
     if (data.import) {
@@ -638,6 +653,7 @@ async function start() {
     alwaysOnTop: true,
     resizable: false,
     maximizable: false,
+    minimizable: mac,
     fullscreenable: false,
     icon,
     title: "鲸语桌宠",
@@ -805,7 +821,10 @@ async function start() {
     }, 25),
   )
   timers.push(
-    setInterval(update, 1500),
+    setInterval(() => {
+      update()
+      if (!mac) reconcileWindow(pet, activity.blocked || hidden, manualHide, locked)
+    }, 1500),
     setInterval(() => bay.sync(), 60000),
   )
   bay.sync()

@@ -56,7 +56,7 @@ class Modes {
         this.resume = setTimeout(() => {
           this.resume = null
           if (this.mode === "auto" && this.category !== "game") this.apply(false)
-        }, 450)
+        }, 350)
     } else this.apply(false)
     if (value === "game") this.seenGame = true
   }
@@ -109,4 +109,14 @@ class Modes {
     })
   }
 }
-module.exports = { Modes, modes }
+// Win+D and shell restore can change the native window without changing the
+// renderer's hidden flag. Repair only the pet, never activate another window.
+function reconcileWindow(pet, blocked, manual, locked) {
+  if (!pet || pet.isDestroyed() || locked) return
+  if (blocked || manual) {
+    if (pet.isVisible()) pet.hide()
+  } else if (pet.isMinimized() || !pet.isVisible()) {
+    pet.showInactive()
+  }
+}
+module.exports = { Modes, modes, reconcileWindow }

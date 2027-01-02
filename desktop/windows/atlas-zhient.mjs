@@ -28,7 +28,9 @@ export async function drawSet(forms, signal, key, options = {}, request = fetch)
   const result = {}
   const variation = randomUUID().slice(0, 8)
   const order = [first, ...kinds.filter(k => k !== first)]
-  let anchor
+  const target = options.target
+  if (target && (!kinds.includes(target) || (target !== first && !reference))) throw Error("请提供首张形象。")
+  let anchor = target && target !== first ? reference : null
   async function generate(kind) {
     signal.throwIfAborted()
     const cat = kind === "cat"
@@ -76,6 +78,10 @@ export async function drawSet(forms, signal, key, options = {}, request = fetch)
       throw Error("绘制服务返回的 PNG 不符合要求。")
     anchor ??= image
     result[kind] = "data:image/png;base64," + image.toString("base64")
+  }
+  if (target) {
+    await generate(target)
+    return result
   }
   await generate(order[0])
   // Wait for both in-flight requests before allowing another drawing.

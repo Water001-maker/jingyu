@@ -147,10 +147,18 @@ export function syncSheets(id) {
   return downloads.get(id)
 }
 async function importSheets(id) {
-  const info = await window.desktop.ask("atlas", { id })
+  const key = "fish." + id
+  const known = await record(["bayLook", key])
+  const info = await window.desktop.ask("atlas", { id, known })
+  if (info?.look) {
+    const {version, sheets} = info.look
+    if (version === known) return { managed:true }
+    await storeSet(key, sheets, version.split("/")[0], false, () => true, true, version)
+    localStorage.setItem("art." + key, "own")
+    return { managed:true, changed:true, selected:true }
+  }
   if (!info) return { managed: true, waiting: true }
   if (!info.paired) return { managed: false }
-  const key = "fish." + id
   const version = info.atlas?.version
   if (!version || info.atlas.state !== "ready") return { managed: true, waiting: true }
   if (await record(["remote", key]) === version) return { managed: true }
@@ -160,12 +168,13 @@ async function importSheets(id) {
   await storeSet(key, atlas, version, true)
   return { managed: true, changed: true }
 }
-async function storeSet(key, atlas, version, remote, valid = () => true, green = false) {
+async function storeSet(key, atlas, version, remote, valid = () => true, green = false, fromBay = "") {
   const cat = await prepareSet(atlas.cat, true, green)
   const human = await prepareSet(atlas.human, false, green)
   const fish = !remote || atlas.fish ? await prepareSet(atlas.fish, false, green, true) : null
   if (!valid()) return false
   const item = { ...outfit(human, version, remote ? "鱼设造型" : "专属造型"), remote }
+  if (version?.startsWith("look.")) item.id = version
   const png = human.toDataURL()
   const kitten = { id: remote ? version : item.id, png: cat.toDataURL(), thumb: outfit(cat).thumb,
     signature: version, breed: "鱼设小猫", remote }
@@ -181,13 +190,14 @@ async function storeSet(key, atlas, version, remote, valid = () => true, green =
         items.push({ id: active, label: "初始造型", signature: previous.signature, thumb: previous.png })
         store.put(previous.png, ["outfit", key, active])
       }
-      const existing = remote && items.find(it => it.remote && it.signature === version)
+      const existing = items.find(it => it.id === item.id || (remote && it.remote && it.signature === version))
       const target = existing || item
       if (!remote || !active || items.find(it => it.id === active)?.remote) active = target.id
       store.put(png, ["outfit", key, target.id])
       store.put({ items: existing ? items : [item, ...items], active }, key)
     }
     if (remote) store.put(version, ["remote", key])
+    if (fromBay) store.put(fromBay, ["bayLook", key])
   })
   return true
 }
@@ -258,6 +268,7 @@ export class Atelier {
     try {
       if (a.id) {
         const synced = await syncSheets(a.id).catch(() => ({ managed: true, waiting: true }))
+        if (synced.selected) a.mode = "own"
         a.managed = synced.managed
         a.waiting = synced.waiting
         a.missing = synced.missing
@@ -309,6 +320,7 @@ export class Atelier {
       a.waiting = synced.waiting
       a.missing = synced.missing
       if (synced.changed) {
+        if (synced.selected) a.mode = "own"
         a.loading = true
         await this.load(a)
       }
@@ -620,7 +632,8 @@ export class Atelier {
         a.note = importing ? "正在导入三种形态…" : "正在绘制三种形态，共 48 格动作…"
         localStorage.setItem("persona." + a.key, a.personality || "")
         this.redraw()
-        const result = await window.desktop.ask("paint", { id: a.id, kind, expected: a.signature,
+        const name = this.ui.pet?.id === a.id ? this.ui.pet.name : this.ui.school?.members.find(m=>m.pet.id===a.id)?.pet.name
+        const result = await window.desktop.ask("paint", { id: a.id, name, kind, expected: a.signature,
           ...input, first: draft.first, personality: a.personality?.trim() })
         if (result.error) throw Error(result.error)
         const valid = () => a === this.state && !a.cancel && (importing || !a.signature || result.signature === a.signature)

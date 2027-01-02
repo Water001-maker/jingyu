@@ -108,7 +108,11 @@ private final class SchoolPanel: NSPanel {
 }
 
 @MainActor final class School {
+  #if SMOKE
   static let guests = [("guest5", "桃桃", "lively"), ("guest6", "小橘", "curious")]
+  #else
+  static let guests: [(String,String,String)] = []
+  #endif
   static let stories: [[String]] = {
     guard let url = Bundle.main.url(forResource: "school", withExtension: "json"),
       let data = try? Data(contentsOf: url),

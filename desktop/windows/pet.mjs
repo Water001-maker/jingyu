@@ -557,6 +557,7 @@ function snapshot({ pet, ack, team, teamError, empty }) {
     if(teamError)command("party-status",{stage:"unavailable",error:teamError})
   }
   if (!changed) atelier.refreshSheets()
+  for (const member of school.members) member.atelier?.refreshSheets()
   if(!settings.managed)school.sync()
   if(settings.smoke) atelier.roster()
   refreshIdentity()

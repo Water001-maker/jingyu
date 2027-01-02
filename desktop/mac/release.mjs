@@ -17,13 +17,13 @@ const files = ["arm64-" + pkg.version + ".zip", "universal-" + pkg.version + ".d
   .map(name => join(out, "Jingyu-macOS-" + name))
 const revision = read("rev-parse", "HEAD")
 if (process.platform !== "darwin") throw Error("请在 Mac 上运行打包脚本")
-if (read("status", "--porcelain", "--", "desktop/mac", "desktop/windows", "public"))
+if (read("status", "--porcelain", "--", "desktop/mac", "desktop/windows", "app/dispositions.mjs", "public"))
   throw Error("请先提交桌宠源文件，再从对应提交打包")
 if (!["--build", "--publish"].includes(process.argv[2])) throw Error("使用 --build 或 --publish")
 const temp = mkdtempSync(join(tmpdir(), "jingyu-mac-"))
 try {
   run("git", ["archive", "--format=tar", "-o", join(temp,"source.tar"), revision,
-    "desktop/mac", "desktop/windows", "public/blue-spout.png",
+    "desktop/mac", "desktop/windows", "app/dispositions.mjs", "public/blue-spout.png",
     ...Array.from({length:9}, (_, i) => "public/buddy" + i + ".svg")])
   run("tar", ["-xf", "source.tar"], temp)
   run("npm", ["ci", "--include=optional", "--no-audit", "--no-fund"], join(temp,"desktop/mac/runtime"))

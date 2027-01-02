@@ -312,6 +312,14 @@ exports.run = async (pet, bay, activity) => {
         await check([])
         await check(ids)
         console.log("PASS authorized roster 3/2/2/1/0/3, independent revisions, no phantom guests")
+        for (const desktop of ["normal","office|code","media|media","normal","office|sheet"]) {
+          activity.sample("game|lol")
+          await until(()=>read("s.hidden && !s.school.speaking"))
+          activity.sample(desktop)
+          await until(()=>read("!s.hidden && s.school.visibleMembers.length===2"))
+          assert.deepEqual(await read("[s,...s.school.visibleMembers].map(p=>p.pet.id)"),ids)
+        }
+        console.log("PASS five foreground game and desktop switches kept the same three companions")
       }
       else await require("./group-forms.cjs").check(pet, read, until, shot, activity)
       assert.deepEqual(errors, [])

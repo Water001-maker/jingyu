@@ -379,9 +379,34 @@ module.exports = function connect(origin, send, smoke, teamIds, managed = false)
   }
   // The signed-in account grants access to a specific version. Never take a
   // filename, directory or version from the renderer.
-  async function atlas({id,images=false}) {
+  // The site has no native privileges. Poll only its same-origin selection marker.
+  let lastMarker, reading = false
+  const timer = setInterval(async () => {
+    if (!bay || bay.isDestroyed() || reading || stopping || logout || !channel || channel.isDestroyed() || !same(channel.webContents.getURL())) return
+    reading = true
+    try {
+      const marker = await channel.webContents.executeJavaScript('localStorage.getItem("jingyu.wardrobe.sync")')
+      const changed = marker && marker !== lastMarker
+      lastMarker = marker
+      if (changed) await sync()
+    } catch { /* the next normal sync retries after navigation */ }
+    finally { reading = false }
+  }, 3000)
+  timer.unref?.()
+  async function atlas({id,images=false,known=""}) {
     const version=serial
     if (!id || !active || logout || stopping) return
+    if (!images && channel && !channel.isDestroyed() && same(channel.webContents.getURL()) &&
+        (active.id===id || linked?.peers?.some(p=>p.id===id))) {
+      const look=await channel.webContents.executeJavaScript(
+        "window.jingyuLook?.("+JSON.stringify(id)+","+JSON.stringify(known)+")"
+      ).catch(()=>undefined)
+      if (version!==serial || logout || stopping) return
+      if (look?.version?.startsWith("look."+id+".") && (look.version===known ||
+          ["cat","human","fish"].every(k=>typeof look.sheets?.[k]==="string" &&
+          look.sheets[k].length<32*1024*1024 && look.sheets[k].startsWith("data:image/png;base64,"))))
+        return {paired:true,look}
+    }
     const res=await api({action:"atlas",whale:id})
     if (version!==serial || logout || res?.expired || res?.error) return
     if (!images || !res?.paired || res.atlas?.state!=="ready") return res
@@ -398,6 +423,7 @@ module.exports = function connect(origin, send, smoke, teamIds, managed = false)
   function stop() {
     if (stopping) return
     forgetFrame()
+    clearInterval(timer)
     stopping = true
     serial++
     for (const w of [bay, channel]) if (w && !w.isDestroyed()) w.destroy()

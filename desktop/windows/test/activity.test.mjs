@@ -2,21 +2,23 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { mkdtempSync, unlinkSync, rmdirSync } from "node:fs"
+import { copyFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Modes } from "../mode.cjs"
+import { Modes, reconcileWindow } from "../mode.cjs"
 
 test("native foreground rules distinguish games, office and full-screen media", () => {
   const exe = fileURLToPath(new URL("../assets/activity.exe", import.meta.url))
   assert.equal(execFileSync(exe, ["test"], { windowsHide: true, encoding: "utf8" }).trim(), "ok")
 })
-test("a game window on an isolated desktop stops hiding pets when minimized or hidden", (t) => {
+test("a running game on an isolated desktop stops hiding pets under another app, minimized or hidden", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "jingyu-window-"))
   const exe = join(dir, "fixture-win64-shipping.exe")
+  const office=join(dir,"fixture-office.exe")
   t.after(() => {
     try {
       unlinkSync(exe)
+      unlinkSync(office)
     } finally {
       rmdirSync(dir)
     }
@@ -27,7 +29,10 @@ test("a game window on an isolated desktop stops hiding pets when minimized or h
     "/nologo", "/codepage:65001", "/target:exe", "/platform:x64", "/main:WindowTest",
     "/out:" + exe, "activity.cs", "test\\activity-window.cs",
   ], opts)
-  assert.deepEqual(execFileSync(exe, [], opts).trim().split(/\s+/), ["normal", "game", "normal", "game", "normal"])
+  copyFileSync(exe,office)
+  const cycle=["normal","game","game","game","game"]
+  const actual=execFileSync(exe, [], {...opts,timeout:15000}).trim().split(/\s+/)
+  assert.deepEqual(actual, ["normal","game","normal","game",...Array(5).fill(cycle).flat(),"normal"])
 })
 test("leaving a game restores the pet quickly and a focus bounce cancels the restore", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] })
@@ -52,6 +57,43 @@ test("leaving a game restores the pet quickly and a focus bounce cancels the res
   monitor.stop()
   t.mock.timers.tick(1000)
   assert.equal(monitor.blocked, true)
+})
+test("a shell-minimized pet comes back without focus, never over a game or manual hide", () => {
+  let visible=true,minimized=false,shown=0
+  const pet={isDestroyed:()=>false,isVisible:()=>visible,isMinimized:()=>minimized,
+    showInactive(){visible=true;minimized=false;shown++},hide(){visible=false}}
+  for(let n=0;n<5;n++){
+    reconcileWindow(pet,true,false,false)
+    assert(!visible)
+    reconcileWindow(pet,false,false,false)
+    assert(visible)
+    minimized=true
+    reconcileWindow(pet,false,false,false)
+    assert(!minimized)
+    reconcileWindow(pet,false,false,false)
+    reconcileWindow(pet,false,true,false)
+    assert(!visible)
+    reconcileWindow(pet,false,false,true)
+    assert(!visible)
+  }
+  assert.equal(shown,10)
+})
+test("foreground tags repeatedly hide the same running game and restore on desktop",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]})
+  const monitor=new Modes("",()=>{})
+  for(let n=0;n<6;n++){
+    monitor.sample(n%2?"game|delta":"game|lol")
+    assert(monitor.blocked)
+    monitor.sample("normal")
+    t.mock.timers.tick(200)
+    monitor.sample("game|lol")
+    t.mock.timers.tick(400)
+    assert(monitor.blocked)
+    monitor.sample(["office|code","normal","media|media"][n%3])
+    t.mock.timers.tick(350)
+    assert(!monitor.blocked)
+  }
+  monitor.stop()
 })
 test("auto receives only a category from the native process and manual modes persist", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "jingyu-mode-"))

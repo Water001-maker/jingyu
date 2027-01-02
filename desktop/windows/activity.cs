@@ -1,5 +1,5 @@
 // Check the foreground window and whether the desktop covers it. No screenshots, window titles,
-// input hooks or process inventory. Output is one of four fixed categories.
+// input hooks or process inventory. Only a category and an optional fixed tag leave this process.
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -24,6 +24,13 @@ class Activity {
     [DllImport("user32",CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    [DllImport("user32",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr h,int index);
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int size,flags;
+        public IntPtr active,focus,capture,menuOwner,moveSize,caret;
+        public Rect caretRect;
+    }
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint thread,ref GuiInfo info);
     static string WindowClass(IntPtr h) {
         var cls=new StringBuilder(120);
         GetClassName(h,cls,cls.Capacity);
@@ -35,10 +42,51 @@ class Activity {
     static bool CoversMonitor(Rect r,Rect bounds) {
         return r.left<=bounds.left && r.right>=bounds.right && r.top<=bounds.top && r.bottom>=bounds.bottom;
     }
-    static bool DesktopAtCenter(IntPtr h,Rect r) {
-        var center=new Point { x=(r.left+r.right)/2,y=(r.top+r.bottom)/2 };
-        var root=GetAncestor(WindowFromPoint(center),2); // GA_ROOT
-        return root!=IntPtr.Zero && root!=h && Desktop(WindowClass(root));
+    static bool Visible(IntPtr h){
+        int cloak;
+        return IsWindowVisible(h) && !IsIconic(h) &&
+            (DwmGetWindowAttribute(h,14,out cloak,sizeof(int))!=0 || cloak==0);
+    }
+    static bool OtherApp(IntPtr w,int game,int owner){
+        int pid;
+        if(w==IntPtr.Zero || GetWindowThreadProcessId(w,out pid)==0 || pid==game || pid==owner)return false;
+        if(!Visible(w))return false;
+        if(Desktop(WindowClass(w)))return true;
+        // A recording HUD, click-through layer or floating tool isn't a task switch.
+        const int ignore=0x08000000|0x80|0x20; // NOACTIVATE, TOOLWINDOW, TRANSPARENT
+        return (GetWindowLong(w,-20)&ignore)==0;
+    }
+    // Sample only the part of the game on this monitor. A stale foreground
+    // handle can remain visible and unminimized under an ordinary application.
+    static bool Covered(int pid,int owner,Rect game,Rect bounds){
+        int left=Math.Max(game.left,bounds.left), top=Math.Max(game.top,bounds.top);
+        int width=Math.Min(game.right,bounds.right)-left, height=Math.Min(game.bottom,bounds.bottom)-top;
+        if(width<=0 || height<=0)return true;
+        int covered=0;
+        for(int i=0;i<5;i++){
+            int x=i==0?50:(i%2==1?20:80),y=i==0?50:(i<=2?25:75);
+            var point=new Point{x=left+width*x/100,y=top+height*y/100};
+            var root=GetAncestor(WindowFromPoint(point),2);
+            if(OtherApp(root,pid,owner) && (Desktop(WindowClass(root)) || (GetWindowLong(root,-20)&8)==0)){
+                if(++covered>=3)return true;
+            }
+            if(covered+4-i<3)break;
+        }
+        return false;
+    }
+    // Consult the active input queue without attaching to it. Never treat
+    // a child control inside the game as a new foreground application.
+    internal static IntPtr ResolveForeground(IntPtr foreground,IntPtr active,IntPtr focus,int owner){
+        int game;
+        if(foreground==IntPtr.Zero||GetWindowThreadProcessId(foreground,out game)==0)return foreground;
+        if(active!=foreground && OtherApp(active,game,owner) &&
+           (focus==IntPtr.Zero || GetAncestor(focus,2)==active))return active;
+        return foreground;
+    }
+    static IntPtr Foreground(int owner){
+        var h=GetForegroundWindow();
+        var gui=new GuiInfo{size=Marshal.SizeOf(typeof(GuiInfo))};
+        return GetGUIThreadInfo(0,ref gui)?ResolveForeground(h,gui.active,gui.focus,owner):h;
     }
     static readonly HashSet<string> games = new HashSet<string>(
       "deltaforce deltaforceclient-win64-shipping deltaforceclient deltaforceclient-win64-test dfm dfmclient-win64-shipping tgame tgame-win64-shipping valorant-win64-shipping valorant cs2 csgo dota2 r5apex r5apex_dx12 overwatch tslgame rainbow6 rainbow6_dx11 rainbow6_vulkan fortniteclient-win64-shipping gta5 gta5_enhanced rdr2 eldenring cyberpunk2077 blackmythwukong b1-win64-shipping yuanshen genshinimpact starrail zenlesszonezero narakabladepoint naraka wow wowclassic war3 warcraft3 destiny2 cod cod22 bf2042 robloxplayerbeta minecraft.windows javaw_minecraft helldivers2 palworld-win64-shipping ffxiv_dx11 warframe.x64 rocketleague deadbydaylight-win64-shipping monsterhunterwilds".Split(' '),StringComparer.OrdinalIgnoreCase);
@@ -52,6 +100,7 @@ class Activity {
         if(games.Contains(name)||name=="league of legends"||name=="league of legends (tm) client")return "game";
         if(video.Contains(name))return "media";
         if(office.Contains(name))return "office";
+        if(cls.StartsWith("Chrome_WidgetWin_") || name=="leagueclientux" || name=="wegame")return "normal";
         if(cls=="UnityWndClass"||cls=="UnrealWindow"||cls=="Valve001"||cls=="SDL_app"||
             (name=="javaw"&&(cls=="GLFW30"||cls=="LWJGL"))||
             name.EndsWith("-win64-shipping")||name.EndsWith("-win64-shipping-eac")||
@@ -66,9 +115,7 @@ class Activity {
         var cls=WindowClass(h);
         if(pid==owner || Desktop(cls))return "normal";
         // Win+D, minimising, and switching virtual desktops can leave an old HWND in front.
-        int cloak;
-        if(!IsWindowVisible(h) || IsIconic(h) ||
-           (DwmGetWindowAttribute(h,14,out cloak,sizeof(int))==0 && cloak!=0))return "normal";
+        if(!Visible(h))return "normal";
         Rect rect;
         var monitor=MonitorFromWindow(h,0);
         if(monitor==IntPtr.Zero || !GetWindowRect(h,out rect) ||
@@ -76,7 +123,8 @@ class Activity {
         // Notification state is global. A background game must not turn any window into a game.
         var info=new MonitorInfo { size=Marshal.SizeOf(typeof(MonitorInfo)) };
         bool d3d=SHQueryUserNotificationState(out state)==0 && state==3;
-        bool fullscreen=d3d && GetMonitorInfo(monitor,ref info) && CoversMonitor(rect,info.bounds);
+        bool hasBounds=GetMonitorInfo(monitor,ref info);
+        bool fullscreen=d3d && hasBounds && CoversMonitor(rect,info.bounds);
         string name="",path="";
         try {
             using(var p=Process.GetProcessById(pid)){
@@ -92,7 +140,7 @@ class Activity {
             }
         } catch {}
         var result=Classify(name,cls,path,d3d,fullscreen);
-        if(result=="game" && DesktopAtCenter(h,rect))return "normal";
+        if(result=="game" && hasBounds && Covered(pid,owner,rect,info.bounds))return "normal";
         detail=ActivityTag(name,result);
         return result;
     }
@@ -126,7 +174,9 @@ class Activity {
         if(args.Length==0)return 1;
         if(args[0]=="test"){
             int gaps=0;
-            if(ActivityTag("DeltaForceClient-Win64-Shipping","game")!="delta"||
+            if(Classify("LeagueClientUx","RCLIENT","",true,true)!="normal"||
+               Classify("unknown","Chrome_WidgetWin_1","",true,true)!="normal"||
+               ActivityTag("DeltaForceClient-Win64-Shipping","game")!="delta"||
                ActivityTag("League of Legends","game")!="lol"||
                ActivityTag("EXCEL","office")!="sheet"||
                ActivityTag("SomePrivateFile","normal")!=""||
@@ -152,14 +202,14 @@ class Activity {
             while(!parent.HasExited){
                 string value=null;
                 detail="";
-                try{value=SampleWindow(GetForegroundWindow(),parent.Id);}catch{}
+                try{value=SampleWindow(Foreground(parent.Id),parent.Id);}catch{}
                 value=StableSample(value,ref missing);
                 if(value!=null&&detail!=""&&args.Length>1&&args[1]=="tags")value+="|"+detail;
                 if(value!=null&&value!=last){
                     try{Console.WriteLine(value);Console.Out.Flush();}catch(IOException){break;}
                     last=value;
                 }
-                Thread.Sleep(250);
+                Thread.Sleep(100);
             }
         }
         return 0;
