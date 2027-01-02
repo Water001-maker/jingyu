@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useState } from "react"
+import {Cat,UserRound,Fish,Download,RefreshCw,ImagePlus,Plus,Check,Palette} from "lucide-react"
 import { prepareSet } from "../desktop/windows/atlas.mjs"
 
 const names = {cat:"小猫",human:"人形",fish:"小鱼"}
@@ -128,8 +129,8 @@ export function PortraitFields({draft,change,busy}:{draft:Draft,change:(value:Dr
    <button type="button" key={g} className={draft.gender===g?"picked":""} aria-pressed={draft.gender===g} onClick={()=>change({...draft,gender:g})}>{g==="未指定"?"不限":g}</button>)}</div>
   <label><span>外貌提示词 · 可选<small>{draft.appearance.length} / 400</small></span>
    <textarea rows={2} maxLength={400} value={draft.appearance} placeholder="例如，蓝眼睛、奶白色短毛，右耳别一枚红色蝴蝶结。" onChange={e=>change({...draft,appearance:e.target.value})}/></label>
-  <label style={{display:"flex",flexDirection:"row",alignItems:"center",justifyContent:"space-between",cursor:"pointer",background:"var(--sky)",borderRadius:12,padding:"10px 14px"}}>
-   <span>{names[draft.first]}参考图 · 可选</span><span style={{color:"var(--blue)"}}>{draft.reading?"读取中…":draft.reference?"更换图片":"选择 PNG / JPG"}</span>
+  <label className="look-reference">
+   <span>{names[draft.first]}参考图 · 可选</span><span style={{color:"var(--blue)"}}><ImagePlus size={16}/>{draft.reading?"读取中…":draft.reference?"更换图片":"选择 PNG / JPG"}</span>
    <input type="file" accept="image/png,image/jpeg" onChange={async e=>{
    const file=e.target.files?.[0];e.target.value=""
    if(!file)return
@@ -140,7 +141,7 @@ export function PortraitFields({draft,change,busy}:{draft:Draft,change:(value:Dr
   {error&&<small role="alert">{error}</small>}
   {draft.reference&&<div className="pills ideas"><img src={draft.reference} alt="参考图预览" style={{objectFit:"contain",width:76,height:76,borderRadius:10}}/>
    <button type="button" onClick={()=>change({...draft,reference:""})}>移除</button></div>}
-  <small>先绘制{names[draft.first]}，再根据新图画另两种形态。测试期免费。性别、外貌提示词、造型描述和所选图片将交给 Zhient 绘制。套装仅保存在此浏览器，请勿上传隐私内容。</small>
+  <small>先画{names[draft.first]}，再延续它的特征绘制另两种形态。测试期免费。生成设定和参考图将交给 Zhient，成品保存在本机。请勿上传隐私内容。</small>
  </fieldset>
 }
 function Motion({item}:{item:SetData}){
@@ -161,10 +162,11 @@ function Motion({item}:{item:SetData}){
   <div className="look-trio">{kinds.map((k,i)=>{
    const cycle=[[0,0,0,1],[4,5,6,7],[4,5,6,7],[8],k==="cat"?[13]:[12,13],k==="cat"?[9,10,11]:[2,11]][pose]
    const cell=cycle[tick%cycle.length]
-   return <div key={k}>
+   const Icon=[Cat,UserRound,Fish][i]
+   return <div key={k} className={"look-"+k}>
    <div className="look-motion" style={{backgroundImage:"url("+(frames[i]||item.preview[k])+")",backgroundSize:frames[i]?"400% 400%":"contain",backgroundPosition:frames[i]?(cell%4*100/3)+"% "+Math.floor(cell/4)*100/3+"%":"center"}}/>
-   {names[k]}</div>})}</div>
-  <div className="pills ideas">{["待机","走路","跑步","睡觉","拖起","互动"].map((text,index)=>{
+   <span><Icon size={15}/>{names[k]}</span></div>})}</div>
+  <div className="look-options look-poses" role="group" aria-label="预览动作">{["待机","走路","跑步","睡觉","拖起","互动"].map((text,index)=>{
    return <button key={text} aria-pressed={pose===index} className={pose===index?"picked":""} onClick={()=>pick(index)}>{text}</button>
   })}</div>
  </>
@@ -179,7 +181,7 @@ export function PortraitStudio({id,ready,avatar,legacy}:{id:string,ready:boolean
   localStorage.setItem(activeKey(id),String(item.at))
   localStorage.setItem("jingyu.wardrobe.sync",crypto.randomUUID())
   wear(item.at)
-  say("已选用这套形象。应用内会同步给桌宠，外部浏览器请下载后导入。")
+  say("应用内自动同步。使用外部浏览器时，请下载套装后导入桌宠。")
  }
  async function run(next?:Work){
   start(true)
@@ -237,26 +239,26 @@ export function PortraitStudio({id,ready,avatar,legacy}:{id:string,ready:boolean
    }else await run(job)
   }catch(e){say((e as Error).message)}finally{start(false)}
  }
- return <section className="editor profile-fields looks">
-  <strong>形象管理</strong>
+ return <section className="editor profile-fields looks closet-look">
   {current&&<>
-   <Motion key={current.at} item={current}/>
    {times.length>1&&<select aria-label="历史造型" disabled={busy} value={current.at} onChange={e=>openSet(id,Number(e.target.value)).then(set).catch(()=>say("套装读取失败。"))}>
     {times.map(t=><option key={t} value={t}>{new Date(t).toLocaleString()}{wearing===t?" · 已选用":""}</option>)}</select>}
-   <div className="pills ideas">
-    <button disabled={busy} className="picked" onClick={()=>apply(current)}>{wearing===current.at?"已选用 · 重新同步":"选用这套"}</button>
-    <button onClick={()=>avatar(current.preview.fish)}>用小鱼做公开头像</button>
-    <button onClick={()=>downloadPortrait(current)}>下载桌宠套装</button>
+   <Motion key={current.at} item={current}/>
+   <div className="look-actions">
+    <button disabled={busy} className={wearing===current.at?"wearing":"primary"} onClick={()=>apply(current)}>
+     {wearing===current.at?<><Check size={16}/>已选用<RefreshCw size={13}/></>:"选用这套"}</button>
+    <button onClick={()=>avatar(current.preview.fish)}><ImagePlus size={16}/>用小鱼做公开头像</button>
+    <button onClick={()=>downloadPortrait(current)}><Download size={16}/>下载桌宠套装</button>
    </div>
   </>}
   {!ready&&<small>当前账号暂时无法绘制，可使用已有造型。画室开放后从这里继续。</small>}
-  {note&&<p role="status">{note}</p>}
+  {note&&<p role="status">{busy&&<span className="look-spinner"/>}{note}</p>}
   {work&&!busy&&<div className="pills ideas"><button className="picked" disabled={!ready} onClick={()=>run()}>继续绘制{ kinds.filter(k=>!work.sheets[k]).map(k=>names[k]).join("、") }</button>
    <button onClick={()=>{if(confirm("放弃这次未完成的绘制？旧造型会保留。"))void lock(id,async()=>{if((await pending(id))?.at===work.at)await library(id,undefined,-1);resume(undefined);say("")})}}>放弃本次</button></div>}
   {ready&&!work&&!busy&&(opened?<><PortraitFields draft={draft} change={setDraft} busy={busy}/>
    <div className="look-tools"><button onClick={()=>show(false)}>取消</button>
    <button className="primary" disabled={draft.reading} onClick={()=>run({whale:id,at:Date.now(),draft,sheets:{},auto:false})}>开始绘制</button></div>
-   </>:<button onClick={()=>show(true)}>{current?"另做一套":"设计三种形象"}</button>)}
+   </>:<button className="look-new" onClick={()=>show(true)}>{current?<Plus size={16}/>:<Palette size={18}/>}{current?"另做一套":"设计三种形象"}</button>)}
   {legacy&&!busy&&!work&&<details className="bay-optional"><summary>迁移旧造型</summary>{legacy(migrate)}</details>}
  </section>
 }

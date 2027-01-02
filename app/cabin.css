@@ -436,3 +436,85 @@ a.entry-text .excerpt{margin-left:66px}
 .den[data-view="7"] .look-tools{margin:0}
 .den[data-view="7"] .look-motion{max-width:125px}
 .den[data-view="7"] .looks{gap:10px;padding:14px}
+
+/* Companion creation, public card and wardrobe share the bay palette. */
+.den .look-head,.den .look-foot,.den .look-actions,.den .look-head strong,.den .look-trio span{
+ display:flex;align-items:center;gap:8px
+}
+.den .look-head,.den .look-foot{justify-content:space-between}
+.den .look-head strong{font-size:17px}
+.den .look-head strong svg,.den .look-foot button:hover{color:var(--blue)}
+.den .look-head span,.den .look-foot button{color:var(--sub);font-size:14px}
+.den :is(.look-head,.look-foot,.look-actions,.look-tools) button,.den .look-new{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;font-size:14px;min-height:36px
+}
+.den .look-head button,.den .look-tools .look-switch,.den .look-tools .look-switch[aria-checked]{padding:7px 10px;background:var(--sky);color:var(--text);border-radius:10px}
+.den .look-switch i{display:flex;align-items:center;background:var(--soft);border-radius:20px;padding:3px;width:32px;height:19px;margin-left:3px}
+.den .look-switch i:before{content:"";background:#fff;border-radius:50%;width:13px;height:13px}
+.den .look-switch[aria-checked=true] i{background:var(--action);justify-content:flex-end}
+.den .look-options{background:var(--chips);display:flex;gap:3px;padding:4px;border-radius:12px;min-width:0}
+.den .look-options button{flex:1;min-width:0;justify-content:center;background:none;border:0;box-shadow:none;border-radius:9px;font-size:14px;color:var(--sub);padding:8px 0}
+.den .look-options button:is(.picked,:hover){color:var(--blue);background:var(--paper);box-shadow:0 1px 5px #0a397015}
+.den .look-options button.picked{font-weight:600}
+.den .looks.create-look{background:linear-gradient(120deg,var(--wash),var(--sky) 78%);border:1px solid color-mix(in srgb,var(--blue) 12%,var(--edge))}
+.den .create-look .look-options{background:color-mix(in srgb,var(--blue) 7%,var(--sky))}
+.den .create-look small{line-height:1.6}
+.den .create-look fieldset{padding-top:6px!important}
+.den .create-look textarea{background:var(--paper)}
+.den[data-view="7"] .closet-look{padding:0;border:0;gap:13px;grid-template-columns:minmax(0,1fr)}
+.den .look-trio>div{position:relative;padding:7px 4px 10px;border-radius:15px;isolation:isolate;background:linear-gradient(177deg,color-mix(in srgb,var(--tone) 8%,var(--paper)),color-mix(in srgb,var(--tone) 19%,var(--paper)))}
+.den .look-trio>div:before{position:absolute;content:"";z-index:-1;bottom:42px;left:28%;width:44%;height:10px;background:color-mix(in srgb,var(--tone) 26%,transparent);border-radius:50%}
+.den .look-cat{--tone:#eb9961}
+.den .look-human{--tone:#a78af0}
+.den .look-fish{--tone:#3cb9d3}
+.den .look-trio span{font-size:14px;font-weight:600;justify-content:center;color:var(--text);gap:5px}
+.den .look-trio span svg{color:color-mix(in srgb,var(--tone) 65%,var(--text))}
+.den .look-actions{gap:10px;flex-wrap:wrap}
+.den .look-actions button{padding:7px 11px;border-radius:10px;background:var(--sky);color:var(--sub)}
+.den .look-actions button.wearing{background:var(--wash);color:var(--blue);margin-right:auto}
+.den .look-actions button.primary{background:var(--action);color:white;margin-right:auto}
+.den .looks.closet-look p{font-size:13px;line-height:1.6;display:flex;align-items:center;gap:8px;margin:0}
+.den .look-new{border:1px dashed var(--edge);color:var(--blue);border-radius:11px;padding:9px}
+.den .look-new:hover,.den .look-actions button:not(.primary):hover{background:var(--wash);color:var(--blue)}
+.den .look-foot{border-top:1px solid var(--rule);padding-top:6px}
+.den .look-spinner{display:inline-block;flex:none;width:15px;height:15px;border:2px solid var(--edge);border-top-color:var(--blue);border-radius:50%;animation:look-spin 1s linear infinite}
+@keyframes look-spin{to{transform:rotate(360deg)}}
+.den .looks :focus-visible,.den .look-head :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.den[data-view="3"] .face-pick .look-tools{justify-content:space-between;margin:0}
+.den[data-view="3"] .face-pick .look-tools button{color:var(--blue);background:var(--wash)}
+.den[data-view="3"] .cabin-banner{margin-bottom:0}
+.den[data-view="3"] .profile-fields .pills.habits button{font-weight:400}
+@media(max-width:560px){
+ .den .look-trio{gap:6px}
+ .den .look-trio span,.den .look-options button{font-size:13px}
+ .den .look-trio>div:before{bottom:35px;height:7px}
+ .den .look-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ .den .look-actions button{font-size:13px;padding:7px 4px}
+ .den .look-actions button:first-child{grid-column:1/-1;width:100%}
+ .den .look-options.look-poses{gap:0;padding:3px}
+ .den .look-foot button,.den .look-tools button,.den .look-head button{font-size:13px}
+ .den .look-head strong{font-size:15px}
+ .den .look-head{gap:4px}
+ .den .look-head span{font-size:12px}
+ .den .look-switch svg{display:none}
+ .den .look-trio>div{border-radius:12px}
+ .den .looks.create-look .pills{gap:5px}
+ .den .looks.create-look .pills button{padding-inline:9px}
+}
+
+.den .create-look{scroll-margin-top:calc(var(--cap) + 10px)}
+.den .looks fieldset .pills{margin:0;row-gap:6px}
+.den .looks fieldset .pills>span{margin-right:4px;font-weight:550;font-size:14px}
+.den .looks fieldset .pills button:not(.picked){background:var(--paper);border-color:var(--rule)}
+.den .looks label.look-reference{position:relative;min-width:0;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;background:var(--paper);border:1px dashed var(--edge);border-radius:12px;padding:12px;font-size:14px}
+.den .looks .look-reference input[type=file]{display:block;opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.den .looks .look-reference:focus-within{outline:2px solid var(--blue)}
+@media(max-width:560px){
+ .den[data-creating] .cabin-banner{display:none}
+ .den[data-creating] .editor.profile-fields{gap:10px}
+ .den[data-creating] .profile-fields .pills.ideas{gap:5px}
+ .den[data-creating] .profile-fields .pills.ideas button{padding-inline:7px}
+ .den[data-creating] .editor textarea{min-height:56px}
+ .den .looks label.look-reference{flex-wrap:wrap;font-size:13px}
+ .den .look-reference span{font-size:13px}
+}

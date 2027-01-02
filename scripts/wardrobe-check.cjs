@@ -37,10 +37,14 @@ app.whenReady().then(async()=>{
   await js("document.querySelector('.top .connect').click()")
   for(const [i,form] of ["小猫","人形","小鱼"].entries()){
    if(i)await click("添一只")
-   if(i===2)w.setSize(420,690)
+   if(i===2){
+    w.setSize(420,690)
+    await js("document.documentElement.dataset.theme='night'")
+   }
    await wait("!!document.querySelector('input[maxlength=\"18\"]')")
    await js(`(()=>{const el=document.querySelector('input[maxlength="18"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'海风测试${i}');el.dispatchEvent(new Event("input",{bubbles:true}))})()`)
    await click("好奇")
+   if(i===2)await snap("small-start")
    if(i){await click("自定义外貌");await click(form);await click("女")}
    if(i===2){
     await js(`(()=>{
@@ -57,9 +61,10 @@ app.whenReady().then(async()=>{
    if(i===1)await click("继续绘制小猫、小鱼")
    await wait("document.querySelectorAll('.look-motion').length===3")
    await click("在桌面显示")
-   await wait("document.querySelector('.look-tools button[role=switch]')?.getAttribute('aria-checked')==='true'")
+   await wait("document.querySelector('.look-head button[role=switch]')?.getAttribute('aria-checked')==='true'")
    await click("跑步")
    await snap("looks"+i)
+   assert(await js("document.querySelector('.den').scrollWidth<=document.querySelector('.den').clientWidth+1"),"wardrobe horizontal overflow")
    const id=await js("Object.keys(localStorage).find(k=>k.startsWith('jingyu.wear.')&&!window.checked?.includes(k))")
    assert(id)
    await js("(window.checked??=[]).push("+JSON.stringify(id)+")")
