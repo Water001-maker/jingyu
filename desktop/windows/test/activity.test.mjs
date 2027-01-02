@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url"
 import { copyFileSync, mkdtempSync, unlinkSync, rmdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Modes, reconcileWindow } from "../mode.cjs"
+import { Modes, reconcileWindow, activityArgs } from "../mode.cjs"
+
+test("launch each platform's native helper with its supported arguments", () => {
+  assert.deepEqual(activityArgs("darwin", 1234), ["1234"])
+  assert.deepEqual(activityArgs("win32", 1234), ["1234", "tags"])
+})
 
 test("native foreground rules distinguish games, office and full-screen media", () => {
   const exe = fileURLToPath(new URL("../assets/activity.exe", import.meta.url))

@@ -12,6 +12,10 @@ const labels = {
   pending: "识别中",
   failed: "识别不可用",
 }
+// JingyuNative accepts just the parent PID. Only Windows emits focus tags.
+function activityArgs(platform, pid) {
+  return platform === "darwin" ? [String(pid)] : [String(pid), "tags"]
+}
 class Modes {
   constructor(file, notify) {
     this.file = file
@@ -87,7 +91,7 @@ class Modes {
     this.category = "pending"
     this.seenGame = false
     this.apply(true)
-    const child = (this.child = spawn(nativeTool("activity"), [String(process.pid),"tags"], {
+    const child = (this.child = spawn(nativeTool("activity"), activityArgs(process.platform, process.pid), {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     }))
@@ -119,4 +123,4 @@ function reconcileWindow(pet, blocked, manual, locked) {
     pet.showInactive()
   }
 }
-module.exports = { Modes, modes, reconcileWindow }
+module.exports = { Modes, modes, reconcileWindow, activityArgs }
