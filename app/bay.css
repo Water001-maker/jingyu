@@ -1,47 +1,3 @@
-/* Shared navigation and surfaces */
-.site-shell header .top {
-  gap: clamp(10px, 1.25vw, 20px);
-}
-.site-shell header .top .brand {
-  margin-right: clamp(0px, 1.25vw, 22px);
-  letter-spacing: -1px;
-}
-.site-shell header nav {
-  gap: clamp(12px, 1.7vw, 28px);
-  white-space: nowrap;
-}
-.site-shell .top .search {
-  min-width: 0;
-  flex-shrink: 1;
-}
-.site-shell .top .search input {
-  min-width: 0;
-  width: 100%;
-}
-.site-shell .top .connect {
-  white-space: nowrap;
-}
-:root:not([data-theme="night"]) {
-  --sea: #f1f7fc;
-  --text: #17375c;
-  --paper: #fff;
-  --edge: #dbe8f2;
-  --blue: #1d66d8;
-  --wash: #e8f3ff;
-  --shadow: 0 3px 12px #103f7205;
-}
-.site-shell .top .connect,
-.bay .primary {
-  border-radius: 12px;
-  background: linear-gradient(165deg, #3586f8, #1662dd);
-  box-shadow: 0 3px 0 #1057c8;
-  min-height: 37px;
-  height: 37px;
-}
-.site-shell .top .connect:hover,
-.bay .primary:hover {
-  filter: brightness(1.06);
-}
 .bay {
   max-width: 1152px;
   margin: auto;
@@ -750,42 +706,11 @@
 .bd-visit-topic svg { vertical-align:middle; }
 .bd-visit-topic:hover { color:var(--blue); text-decoration:underline; }
 @media (min-width: 796px) and (max-width: 1080px) {
-  .site-shell header .top {
-    gap: 9px;
-  }
-  .site-shell header nav {
-    gap: 14px;
-    font-size: 14px;
-  }
-  .site-shell header .top .brand {
-    font-size: 20px;
-    margin-right: clamp(5px, 1.2vw, 14px);
-  }
-  .site-shell header .brand img {
-    width: 37px;
-  }
-  .site-shell header nav button svg {
-    display: none;
-  }
-  .site-shell .top .search {
-    max-width: 190px;
-  }
   .bay-dock button {
     gap: 6px;
   }
 }
 @media (max-width: 795px) {
-  .site-shell header .top {
-    gap: 0;
-  }
-  .site-shell header nav {
-    justify-content: space-around;
-    font-size: 14px;
-    gap: 8px;
-  }
-  .site-shell header .top .brand {
-    margin-right: 8px;
-  }
   .bay {
     padding-top: 15px;
   }
@@ -1048,25 +973,6 @@
     margin-right: auto;
   }
 }
-@media (max-width: 370px) {
-  .site-shell header .top .brand {
-    font-size: 16px;
-    gap: 2px;
-    margin-right: 3px;
-  }
-  .site-shell header .brand img {
-    width: 30px;
-  }
-  .site-shell header .top .connect {
-    padding: 0 8px;
-    min-width: 77px;
-  }
-  .site-shell header .top .theme {
-    margin-right: 1px;
-    width: 32px;
-  }
-}
-
 .bay-marker {
   position: absolute;
   width: 44%;

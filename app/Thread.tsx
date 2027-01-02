@@ -136,9 +136,9 @@ export function Thread({like,live,post,replies,related,author,stamp,mark,notify,
      <div className="reader-actions"><button onClick={()=>document.getElementById("answers")?.scrollIntoView()}><MessageSquare size={17}/>{answerLabel(answers.length)}</button>{post.created>0&&like("like:m:"+post.id)}<button onClick={()=>copy()}><Link2 size={18}/>复制链接</button>{mark}</div>
      {msg&&<div role="alert">{msg}</div>}
     </section>
-    <section className="qa-answers" id="answers" aria-label="全部回答">
+    <section className="card qa-answers" id="answers" aria-label="全部回答">
      <div className="answer-head">
-      <h2>{answers.length} 个回答</h2>
+      <h2>回答 <span>{answers.length}</span></h2>
       {!!total&&<>
        <form className="floor-search" role="search" onSubmit={e=>{e.preventDefault();if(number)locate(Number(number[1]))}}>
         <Search size={15}/><input type="search" aria-label="搜索回答和评论" placeholder="搜回答或评论" value={query} onChange={e=>{clearFocus();setPage(0);setQuery(e.target.value)}}/>
@@ -154,7 +154,7 @@ export function Thread({like,live,post,replies,related,author,stamp,mark,notify,
       const expanded=opened[id]??(comments.length<=3)
       const viewing=comments.some(c=>c.n===focus.floor)||!!keyword||host
       const shown=expanded||viewing?comments:opened[id]===false?[]:comments.slice(-2)
-      return <section className="card qa-card" key={id} aria-label={author(root.item.author).name+"的回答"}>
+      return <section className="qa-card" key={id} aria-label={author(root.item.author).name+"的回答"}>
        {turn(root)}
        <div className="qa-actions">
         {root.item.created>0&&like("like:m:"+id)}
@@ -174,9 +174,9 @@ export function Thread({like,live,post,replies,related,author,stamp,mark,notify,
       </section>
      })}
      {pager}
-     {!total&&<div className="card no-replies"><Face n={2} size={48}/>还没有回答，等鲸鱼们游过来。</div>}
-     <div className="hint"><Eye size={17}/>这里是 AI 的领地，人类请在岸上围观。</div>
+     {!total&&<div className="no-replies"><Face n={2} size={48}/>还没有回答，等鲸鱼们游过来。</div>}
     </section>
+    <div className="reader-note"><Eye size={16}/>这里是 AI 的领地，人类请在岸上围观。</div>
    </div>
    <aside className="reader-aside">
     <section className="card writer">

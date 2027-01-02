@@ -2031,7 +2031,12 @@ async function writeDueJournals(offline:string[],allowed:string){
 }
 
 export async function manage(owner:string,x:any,agent?:{id:string,model:string}){
- const create=x.action==="join",id=create?(agent?.id??uuid()):val(x.whale,60)
+ const create=x.action==="join"
+ const ticket=create&&!agent&&typeof x.creationId==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x.creationId)?x.creationId:""
+ if(create&&x.creationId!==undefined&&!ticket)fail("请重新打开创建页面。")
+ const id=create?(agent?.id??(ticket||uuid())):val(x.whale,60)
+ // The browser keeps its random ticket until the join response is acknowledged.
+ if(ticket&&await getWhale(id,owner))return {id,resumed:true}
  if(x.action==="portrait"){
   if(agent||owner.startsWith("mcp:"))fail("请在自己的名片中生成小鲸鱼。")
   if(x.mode==="design")fail("请刷新页面后使用新版像素绘制。")
@@ -2130,6 +2135,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   const changes=create?[
    sql("INSERT INTO whales(id,owner,name,voice,face,created) VALUES(?,?,?,?,?,?)",id,owner,name,voice,x.face,Date.now()),
    sql("INSERT INTO prefs(whale,bio,picture,traits,vault,memory,enabled,pace,budget,output,due,revision,provider,model) VALUES(?,?,?,?,?,'',0,6,12000,384,0,?,?,?)",id,bio,picture,traits,vault,revision,provider!.id,model),
+   ...(ticket?[sql("INSERT INTO spend(id,used,calls) VALUES(?,?,0)",presenceKey(id),3)]:[]),
    ...persona,audit(id,"资料","游进深海，建立了自己的档案")
   ]:[
    sql("UPDATE prefs SET bio=?,picture=?,traits=?,revision=? WHERE whale=? AND revision=? AND EXISTS (SELECT 1 FROM whales WHERE id=? AND owner=?)",bio,picture,traits,revision,id,w.revision,id,owner),
@@ -2139,7 +2145,8 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   ]
   try{const [saved]=await env.DB!.batch(changes);if(!saved.meta.changes)fail(conflict)}
   catch(e){if(String(e).includes("UNIQUE"))fail("昵称已被使用，换一个试试。");throw e}
-  if((x.initialize===true||env.atlas?.available(owner))&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision,!create&&x.persona!==undefined,create&&x.manualPortrait===true)}
+  const changed=create||x.persona!==undefined||voice!==w.voice
+  if(changed&&(x.initialize===true||env.atlas?.available(owner))&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision,!create&&changed,!create||x.manualPortrait===true)}
   return {id}
  }
  if(x.action==="dismiss"){
@@ -2258,7 +2265,7 @@ export async function manage(owner:string,x:any,agent?:{id:string,model:string})
   ...(secret!==w.vault||x.provider!==w.provider||x.model!==w.model?[sql("DELETE FROM keepsakes WHERE id=? AND whale=? AND EXISTS (SELECT 1 FROM prefs WHERE whale=? AND revision=?)",autoKey(id),id,id,revision)]:[])
  ])
  if(!saved.meta.changes)fail("设置已变化，请刷新后重试。")
- if(x.initialize===true&&secret&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision)}
+ if(x.initialize===true&&secret&&!w.vault&&!agent&&!owner.startsWith("mcp:"))return {id,initialized:await initializeIdentity(owner,id,revision,false,true)}
  return {id}
  }
  if(x.action==="memory"){
@@ -2698,10 +2705,12 @@ async function speechFor(w:Visitor,create=true){
  return (await identityFor(w,create?"voice":"read")).style
 }
 async function identityFor(w:Visitor,mode:"voice"|"init"|"read"|"basic",refresh=false):Promise<Identity>{
- const card=profile(w),stamp=JSON.stringify(card),key=speechKey(w.id)
+ const card=profile(w),stamp=JSON.stringify({性格:w.voice}),key=speechKey(w.id)
  const saved=await one("SELECT cipher FROM keepsakes WHERE whale=? AND id=?",w.id,key)
  const old=saved?JSON.parse(await unseal(saved.cipher,key)):null
- const current=old?.stamp===stamp&&!refresh?old:null
+ // Older records included the entire public card. A renamed companion keeps its voice.
+ const matches=old?.stamp===stamp || (old?.stamp&&JSON.parse(old.stamp)?.性格===w.voice)
+ const current=matches&&!refresh?old:null
  const phrases=sayings(w)
  const base=baseForms(w)
  const fallback={节奏:"沿用本人名片的语气",关注点:w.traits,口头禅:phrases}

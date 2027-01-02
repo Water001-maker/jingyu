@@ -7,9 +7,9 @@ export function portraitService({ key, allowed, brief, draw = drawSet }) {
   return async (owner, input, signal) => {
     if (!owner || /^(guest|retired|mcp):/.test(owner)) return fail(401,"请先登录海湾。")
     if (!key || !allowed(owner)) return fail(403,"此账号尚未连接测试画室。")
-    const { whale, gender, appearance = "", first, reference = "", personality = "" } = input || {}
+    const { whale, target, gender, appearance = "", first, reference = "", personality = "" } = input || {}
     if (typeof whale !== "string" || !whale || whale.length > 80 ||
-        !kinds.includes(first) || !["女","男","中性","未指定"].includes(gender) ||
+        !kinds.includes(first) || (target!==undefined && (!kinds.includes(target)||target!==first&&!reference)) || !["女","男","中性","未指定"].includes(gender) ||
         typeof appearance !== "string" || appearance.length > 400 ||
         typeof personality !== "string" || personality.length > 240 ||
         typeof reference !== "string" || reference.length > 235000 ||
@@ -29,7 +29,7 @@ export function portraitService({ key, allowed, brief, draw = drawSet }) {
         const timer = setInterval(() => { if (!signal.aborted) send("\n") },15000)
         try {
           const sheets = await draw(actor.forms,signal,key,{
-            gender,appearance,personality,first,reference:reference ? Buffer.from(reference.split(",")[1],"base64") : undefined,
+            gender,appearance,personality,first,...(target?{target}:{}),reference:reference ? Buffer.from(reference.split(",")[1],"base64") : undefined,
           })
           if (signal.aborted) return
           if ((await brief(owner,whale))?.revision !== revision) throw Error()

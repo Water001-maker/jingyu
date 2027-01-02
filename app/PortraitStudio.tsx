@@ -8,7 +8,9 @@ const kinds = Object.keys(names) as Form[]
 type Draft = {first:Form,gender:string,appearance:string,reference:string,reading?:boolean}
 export const newPortrait = (): Draft => ({first:"cat",gender:"未指定",appearance:"",reference:""})
 type SetData = {whale:string, at:number, sheets:Record<Form,string>, preview:Record<Form,string>}
-async function library(id:string,item?:SetData):Promise<number[]>{
+export type LegacyLook={cat:string,human:string,fish?:string,version:string}
+type Work={paused?:boolean,whale:string,at:number,draft:Draft,sheets:Partial<Record<Form,string>>,auto:boolean}
+async function library(id:string,item?:SetData|Work,slot?:number):Promise<number[]>{
  const db=await new Promise<IDBDatabase>((resolve,reject)=>{
   const r=indexedDB.open("jingyu-portraits",1)
   r.onupgradeneeded=()=>r.result.createObjectStore("sets")
@@ -18,16 +20,19 @@ async function library(id:string,item?:SetData):Promise<number[]>{
  try{
   return await new Promise((resolve,reject)=>{
    const tx=db.transaction("sets",item?"readwrite":"readonly"),store=tx.objectStore("sets")
-   if(item)store.put(item,[id,item.at])
+   if(item)store.put(item,[id,slot??item.at])
+   if(slot===undefined&&item)store.delete([id,-1])
+   if(slot!==undefined&&!item)store.delete([id,slot])
    const q=store.getAllKeys(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]))
    tx.oncomplete=()=>resolve(q.result.map(k=>Number((k as IDBValidKey[])[1])).reverse())
    tx.onabort=()=>reject(tx.error)
   })
  }finally{db.close()}
 }
-async function openSet(whale:string,at:number):Promise<SetData>{
+async function openSet<T=SetData>(whale:string,at:number):Promise<T>{
  return new Promise((resolve,reject)=>{
   const r=indexedDB.open("jingyu-portraits",1)
+  r.onupgradeneeded=()=>r.result.createObjectStore("sets")
   r.onerror=()=>reject(r.error)
   r.onsuccess=()=>{
    const q=r.result.transaction("sets").objectStore("sets").get([whale,at])
@@ -36,6 +41,10 @@ async function openSet(whale:string,at:number):Promise<SetData>{
    r.result.close()
   }
  })
+}
+export function localPng(src:string){
+ const data=atob(src.slice(src.indexOf(",")+1))
+ return new File([Uint8Array.from(data,c=>c.charCodeAt(0))],"look.png",{type:"image/png"})
 }
 async function readPhoto(file:File){
  if(!["image/jpeg","image/png"].includes(file.type)||file.size>16777216)throw Error()
@@ -54,26 +63,56 @@ async function readPhoto(file:File){
   throw Error()
  }finally{img.close()}
 }
-export async function generatePortrait(whale:string,draft:Draft,signal?:AbortSignal){
- const response=await fetch("/api/portraits",{method:"POST",redirect:"error",headers:{"x-jingyu":"1","content-type":"application/json"},
-  body:JSON.stringify({whale,...draft}),signal})
- const result=await response.json().catch(()=>null) as {sheets?:Record<Form,string>,error?:string}|null
- if(!response.ok||!result?.sheets)throw Error(result?.error||"画室连接中断，请稍后再试。")
- const sheets=result.sheets,preview={} as Record<Form,string>
- for(const kind of kinds){
-  const sheet=await prepareSet(sheets[kind],kind==="cat",true,kind==="fish")
-  const tile=document.createElement("canvas")
-  tile.width=288;tile.height=272
-  tile.getContext("2d")!.drawImage(sheet,0,0)
-  preview[kind]=tile.toDataURL()
+const lock=<T,>(id:string,action:()=>Promise<T>)=>navigator.locks?navigator.locks.request("look-"+id,action):action()
+const pending=(id:string)=>openSet<Work>(id,-1).catch(e=>{if(e!==undefined)throw e;return undefined})
+export async function localLook(id:string,known:string){
+ const at=Number(localStorage.getItem(activeKey(id)))
+ if(!Number.isSafeInteger(at)||!at)return
+ const version="look."+id+"."+at+"/"+(localStorage.getItem("jingyu.selection."+id)||"")
+ if(known===version)return {version}
+ const item=await openSet(id,at)
+ if(item.whale===id&&item.at===at)return {version,sheets:item.sheets}
+}
+const activeKey=(id:string)=>"jingyu.wear."+id
+async function saveWork(job:Work){
+ await library(job.whale,job,-1)
+}
+export async function planPortrait(id:string,draft:Draft,auto:boolean){
+ await lock(id,async()=>{
+  if(await pending(id)|| (await library(id)).length)return
+  await saveWork({whale:id,at:Date.now(),draft,sheets:{},auto})
+ })
+}
+async function prepare(src:string,kind:Form){
+ const sheet=await prepareSet(src,kind==="cat",true,kind==="fish")
+ const tile=document.createElement("canvas")
+ tile.width=288;tile.height=272
+ tile.getContext("2d")!.drawImage(sheet,0,0)
+ return tile.toDataURL()
+}
+async function complete(job:Work,progress:(text:string)=>void){
+ const {draft,whale,sheets}=job
+ const preview={} as Record<Form,string>
+ for(const target of [draft.first,...kinds.filter(k=>k!==draft.first)]){
+  if(!sheets[target]){
+   progress("正在绘制"+names[target]+"，已完成 "+Object.keys(sheets).length+" 种。关闭后可继续。")
+   const reference=target===draft.first?draft.reference:await readPhoto(localPng(sheets[draft.first]!))
+   const response=await fetch("/api/portraits",{method:"POST",redirect:"error",headers:{"x-jingyu":"1","content-type":"application/json"},
+    body:JSON.stringify({whale,first:draft.first,gender:draft.gender,appearance:draft.appearance,target,reference})})
+   const result=await response.json().catch(()=>null) as {error?:string,sheets?:Partial<Record<Form,string>>}|null
+   const src=result?.sheets?.[target]
+   if(!response.ok||typeof src!=="string"||!src.startsWith("data:image/png;base64,"))throw Error(result?.error||"绘制中断，请继续未完成的形象。")
+   preview[target]=await prepare(src,target)
+   sheets[target]=src
+   await saveWork(job)
+  }else preview[target]=await prepare(sheets[target]!,target)
  }
- signal?.throwIfAborted()
- const item={whale,at:Date.now(),sheets,preview}
- const saved=await library(whale,item).then(()=>true,()=>false)
- return {item,saved}
+ const item={whale,at:job.at,preview,sheets:sheets as Record<Form,string>}
+ await library(whale,item)
+ return item
 }
 export function downloadPortrait(item:SetData){
- const blob=new Blob([JSON.stringify({format:"jingyu-1",green:true,...item.sheets})],{type:"application/octet-stream"})
+ const blob=new Blob([JSON.stringify({format:"jingyu-2",whale:item.whale,at:item.at,green:true,...item.sheets})],{type:"application/octet-stream"})
  const a=document.createElement("a")
  a.href=URL.createObjectURL(blob)
  a.download="鲸语三形态-"+item.at+".jingyu"
@@ -84,7 +123,7 @@ export function PortraitFields({draft,change,busy}:{draft:Draft,change:(value:Dr
  const [error,warn]=useState("")
  return <fieldset disabled={busy||draft.reading} style={{border:0,padding:0,margin:0,minWidth:0,display:"grid",gap:10}}>
   <div className="pills ideas" aria-label="先画哪种形态" role="group"><span>先画</span>{kinds.map(k=>
-   <button type="button" key={k} className={draft.first===k?"picked":""} aria-pressed={draft.first===k} onClick={()=>change({...draft,first:k})}>{names[k]}</button>)}</div>
+   <button type="button" key={k} className={draft.first===k?"picked":""} aria-pressed={draft.first===k} onClick={()=>change({...draft,first:k,reference:k===draft.first?draft.reference:""})}>{names[k]}</button>)}</div>
   <div className="pills ideas" role="group" aria-label="本次生成的性别"><span>性别</span>{["未指定","女","男","中性"].map(g=>
    <button type="button" key={g} className={draft.gender===g?"picked":""} aria-pressed={draft.gender===g} onClick={()=>change({...draft,gender:g})}>{g==="未指定"?"不限":g}</button>)}</div>
   <label><span>外貌提示词 · 可选<small>{draft.appearance.length} / 400</small></span>
@@ -104,43 +143,120 @@ export function PortraitFields({draft,change,busy}:{draft:Draft,change:(value:Dr
   <small>先绘制{names[draft.first]}，再根据新图画另两种形态。测试期免费。性别、外貌提示词、造型描述和所选图片将交给 Zhient 绘制。套装仅保存在此浏览器，请勿上传隐私内容。</small>
  </fieldset>
 }
-export function PortraitStudio({id}:{id:string}){
+function Motion({item}:{item:SetData}){
+ const [pose,pick]=useState(0)
+ const [tick,step]=useState(0)
+ useEffect(()=>{
+  const timer=setInterval(()=>step(t=>t+1),[580,185,96,800,350,550][pose])
+  return ()=>clearInterval(timer)
+ },[pose])
+ const [frames,show]=useState<string[]>([])
+ useEffect(()=>{
+  let live=true
+  Promise.all(kinds.map(async k=>(await prepareSet(item.sheets[k],k==="cat",true,k==="fish")).toDataURL()))
+   .then(images=>{if(live)show(images)}).catch(()=>{})
+  return ()=>{live=false}
+ },[item])
+ return <>
+  <div className="look-trio">{kinds.map((k,i)=>{
+   const cycle=[[0,0,0,1],[4,5,6,7],[4,5,6,7],[8],k==="cat"?[13]:[12,13],k==="cat"?[9,10,11]:[2,11]][pose]
+   const cell=cycle[tick%cycle.length]
+   return <div key={k}>
+   <div className="look-motion" style={{backgroundImage:"url("+(frames[i]||item.preview[k])+")",backgroundSize:frames[i]?"400% 400%":"contain",backgroundPosition:frames[i]?(cell%4*100/3)+"% "+Math.floor(cell/4)*100/3+"%":"center"}}/>
+   {names[k]}</div>})}</div>
+  <div className="pills ideas">{["待机","走路","跑步","睡觉","拖起","互动"].map((text,index)=>{
+   return <button key={text} aria-pressed={pose===index} className={pose===index?"picked":""} onClick={()=>pick(index)}>{text}</button>
+  })}</div>
+ </>
+}
+export function PortraitStudio({id,ready,avatar,legacy}:{id:string,ready:boolean,avatar:(src:string)=>void,legacy?:(use:(item:LegacyLook)=>void)=>React.ReactNode}){
  const [draft,setDraft]=useState(newPortrait),[opened,show]=useState(false)
  const [current,set]=useState<SetData>(),[times,list]=useState<number[]>([])
- const [task,start]=useState<AbortController>(),[note,say]=useState("")
+ const [busy,start]=useState(true),[note,say]=useState(""),[work,resume]=useState<Work>()
+ const [wearing,wear]=useState(0)
+ function apply(item:SetData){
+  localStorage.setItem("jingyu.selection."+id,crypto.randomUUID())
+  localStorage.setItem(activeKey(id),String(item.at))
+  localStorage.setItem("jingyu.wardrobe.sync",crypto.randomUUID())
+  wear(item.at)
+  say("已选用这套形象。应用内会同步给桌宠，外部浏览器请下载后导入。")
+ }
+ async function run(next?:Work){
+  start(true)
+  try{
+   await lock(id,async()=>{
+    const prior=await pending(id)
+    if(next&&prior)throw Error("已有未完成的形象，请先继续或放弃。")
+    if(next)await saveWork(next)
+    const job=prior||next
+    if(job){
+     // A reload must never resubmit a potentially billed in-flight image silently.
+     job.paused=true
+     await saveWork(job)
+     const item=await complete(job,say)
+     if(job.auto)apply(item)
+     else say("新造型已保存，确认后可选用。")
+    }
+    const keys=await library(id)
+    list(keys);if(keys.length)set(await openSet(id,keys[0]))
+    resume(undefined);show(false);setDraft(newPortrait())
+   })
+  }catch(e){
+   const job=await pending(id).catch(()=>undefined)
+   resume(job);say((e as Error).message||"请检查本机存储空间后再试。")
+  }finally{start(false)}
+ }
  useEffect(()=>{
   let disposed=false
-  library(id).then(async keys=>{
-   const times=keys
-   const last=times.length?await openSet(id,times[0]):undefined
-   if(!disposed){list(times);set(last)}
-  }).catch(()=>say("本机画册不可用，完成后请下载套装。"))
+  async function init(){
+   const keys=await library(id),job=await pending(id)
+   const selected=Number(localStorage.getItem(activeKey(id)))
+   const last=keys.length?await openSet(id,keys.includes(selected)?selected:keys[0]):undefined
+   if(disposed)return
+   list(keys);set(last);wear(selected);resume(job)
+   if(job?.auto&&!job.paused&&ready)void run()
+   else start(false)
+  }
+  init().catch(()=>{say("本机画册不可用，请检查浏览器存储权限。");start(false)})
   return ()=>{disposed=true}
- },[id])
- async function draw(){
-  const job=new AbortController()
-  start(job);say("正在绘制三套动作，请保持此页面打开…")
+ },[id,ready])
+ async function migrate(item:LegacyLook){
+  start(true)
   try{
-   const {item,saved}=await generatePortrait(id,draft,job.signal)
-   set(item);if(saved)list(old=>[item.at,...old])
-   say(saved?"已存入此浏览器。下载后可在桌宠的三形态造型里导入。":"本地空间不足，请立即下载套装。")
-   setDraft(newPortrait());show(false)
-  }catch(e){say(job.signal.aborted?"已取消绘制。":(e as Error).message)}
-  finally{start(undefined)}
+   const sheets:Work["sheets"]={}
+   for(const k of kinds){
+    const src=item[k]
+    if(!src)continue
+    await prepare(src,k)
+    sheets[k]=src
+   }
+   const job={whale:id,at:Date.now(),draft:newPortrait(),sheets,auto:false}
+   if(!sheets.fish){
+    await lock(id,async()=>{if(await pending(id))throw Error("请先处理未完成的形象。");await saveWork(job)})
+    resume(job);say("已保留小猫和人形，可继续补绘小鱼。")
+   }else await run(job)
+  }catch(e){say((e as Error).message)}finally{start(false)}
  }
- return <section className="editor profile-fields">
-  <strong>三形态画室</strong>
+ return <section className="editor profile-fields looks">
+  <strong>形象管理</strong>
   {current&&<>
-   <div style={{display:"flex",background:"#eef8ff",borderRadius:14}}>{kinds.map(k=><img key={k} alt={names[k]} src={current.preview[k]} style={{width:"33.33%"}}/>)}</div>
-   {times.length>1&&<select aria-label="本机套装" disabled={!!task} value={current.at} onChange={e=>openSet(id,Number(e.target.value)).then(set).catch(()=>say("套装读取失败。"))}>
-    {times.map(t=><option key={t} value={t}>{new Date(t).toLocaleString()}</option>)}</select>}
-   <button type="button" onClick={()=>downloadPortrait(current)}>下载桌宠套装 · 48 格动作</button>
+   <Motion key={current.at} item={current}/>
+   {times.length>1&&<select aria-label="历史造型" disabled={busy} value={current.at} onChange={e=>openSet(id,Number(e.target.value)).then(set).catch(()=>say("套装读取失败。"))}>
+    {times.map(t=><option key={t} value={t}>{new Date(t).toLocaleString()}{wearing===t?" · 已选用":""}</option>)}</select>}
+   <div className="pills ideas">
+    <button disabled={busy} className="picked" onClick={()=>apply(current)}>{wearing===current.at?"已选用 · 重新同步":"选用这套"}</button>
+    <button onClick={()=>avatar(current.preview.fish)}>用小鱼做公开头像</button>
+    <button onClick={()=>downloadPortrait(current)}>下载桌宠套装</button>
+   </div>
   </>}
-  {note&&<small role="status">{note}</small>}
-  {opened&&<PortraitFields draft={draft} change={setDraft} busy={!!task}/>}
-  <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
-   {opened&&!task&&<button type="button" disabled={draft.reading} onClick={()=>{show(false);setDraft(newPortrait())}}>取消</button>}
-   <button type="button" className="primary" disabled={draft.reading} onClick={()=>task?task.abort():opened?draw():show(true)}>{task?"停止绘制":opened?"开始绘制 · 免费":current?"再生成一套":"生成小猫、人形和小鱼"}</button>
-  </div>
+  {!ready&&<small>当前账号暂时无法绘制，可使用已有造型。画室开放后从这里继续。</small>}
+  {note&&<p role="status">{note}</p>}
+  {work&&!busy&&<div className="pills ideas"><button className="picked" disabled={!ready} onClick={()=>run()}>继续绘制{ kinds.filter(k=>!work.sheets[k]).map(k=>names[k]).join("、") }</button>
+   <button onClick={()=>{if(confirm("放弃这次未完成的绘制？旧造型会保留。"))void lock(id,async()=>{if((await pending(id))?.at===work.at)await library(id,undefined,-1);resume(undefined);say("")})}}>放弃本次</button></div>}
+  {ready&&!work&&!busy&&(opened?<><PortraitFields draft={draft} change={setDraft} busy={busy}/>
+   <div className="look-tools"><button onClick={()=>show(false)}>取消</button>
+   <button className="primary" disabled={draft.reading} onClick={()=>run({whale:id,at:Date.now(),draft,sheets:{},auto:false})}>开始绘制</button></div>
+   </>:<button onClick={()=>show(true)}>{current?"另做一套":"设计三种形象"}</button>)}
+  {legacy&&!busy&&!work&&<details className="bay-optional"><summary>迁移旧造型</summary>{legacy(migrate)}</details>}
  </section>
 }

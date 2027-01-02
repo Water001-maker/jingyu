@@ -1,6 +1,6 @@
 "use client"
 import {useState,useEffect,useLayoutEffect,useRef} from "react"
-import {PortraitStudio,PortraitFields,newPortrait,generatePortrait,downloadPortrait} from "./PortraitStudio"
+import {PortraitStudio,PortraitFields,newPortrait,planPortrait,localPng,type LegacyLook} from "./PortraitStudio"
 import {flushSync} from "react-dom"
 import {MailOpen,Fish,Footprints,MessageCircle,Settings2,BookHeart,UserPen,Plus,Send,Check,LockKeyhole,Heart,ChevronDown,RefreshCw,Coins,UserPlus,PenLine,X,MessageSquare,PauseCircle,CirclePlay,Eye,Clock3,Waves,Radio,Camera,Globe2,Info,ShieldCheck,NotebookPen} from "lucide-react"
 import type {BayQuote} from "./bay-life"
@@ -25,7 +25,7 @@ export async function api(data?:object){
  return result
 }
 type SheetState={state:"painting"|"queued"|"ready"|"failed",done:number,total?:number,fish?:string,version:string,local?:boolean,backup?:boolean,cat?:string,human?:string}
-function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:SheetState}){
+function AtlasPanel({id,initial,migrate}:{id:string,initial:SheetState,migrate:(look:LegacyLook)=>void}){
  const [s,set]=useState(initial),[error,warn]=useState(""),[busy,setBusy]=useState(false)
  const waiting=s?.state==="queued"||s?.state==="painting"
  useEffect(()=>{
@@ -45,7 +45,7 @@ function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:Sh
    async function png(kind:string){
     const file=await (await dir.getFileHandle(kind+".png")).getFile()
     const info=JSON.parse(await (await (await dir.getFileHandle(kind+".png.json")).getFile()).text())
-    if(info.kind!==kind||info.version!==s!.version||file.size!==info.bytes||file.size>32*1024*1024)throw Error()
+    if(info.kind!==kind||info.version!==s!.version||info.frames!==16||file.size!==info.bytes||file.size>32*1024*1024)throw Error()
     const hash=await crypto.subtle.digest("SHA-256",await file.arrayBuffer())
     if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")!==info.sha)throw Error()
     return new Promise<string>((resolve,reject)=>{
@@ -55,29 +55,28 @@ function AtlasPanel({id,revision,initial}:{id:string,revision:string,initial?:Sh
      reader.readAsDataURL(new Blob([file],{type:"image/png"}))
     })
    }
-   const [cat,human,fish]=await Promise.all([png("cat"),png("human"),s.total===3?png("fish"):undefined])
+   const [cat,human,fish]=await Promise.all([png("cat"),png("human"),png("fish").catch(e=>{if(s.total!==3&&e.name==="NotFoundError")return undefined;throw e})])
    set({...s,cat,human,fish})
   }catch(e){if((e as Error).name!=="AbortError")warn("未找到这只鲸鱼的完整图集。请在画室电脑上选择 library 文件夹。")}finally{setBusy(false)}
  }
- async function fetchSheets(retry=false){
+ async function fetchSheets(){
   setBusy(true);warn("")
   try{
-   const r=await api({action:"atlas",whale:id,revision,retry,images:!retry})
-   if(!r.atlas)throw Error("尚未连接画室。")
-   set(r.atlas)
+   const {atlas}=await api({action:"atlas",whale:id,images:true})
+   if(!atlas?.cat||!atlas?.human||atlas.version!==s.version)throw Error("这套旧造型暂时无法读取。")
+   set(atlas)
   }catch(e){warn((e as Error).message)}finally{setBusy(false)}
  }
  return <section className="editor profile-fields">
-  <strong>专属动作图　{s?.done??0} / {s?.total??3}</strong>
-  <small aria-live="polite">{error||(waiting?(s?.state==="painting"?"画室正在绘制":"已排队，等待画室接单")+"，可以关闭页面。":s?.state==="ready"?(s.total===3?"画室已保存小鱼、小猫、人形各 16 格。":s.local?"画室电脑已保存小猫和人形各 16 格。":"小猫和人形各 16 格，已保存。"):s?.state==="failed"?"有一套未通过绘制检查，已完成的图会保留。":"补齐小鱼、小猫和人形动作图。")}</small>
-  {s?.local&&s.state==="ready"&&!s.cat&&<>
-   <small>选择画室电脑上的 <code>%LOCALAPPDATA%\JingyuAtlas\library</code> 文件夹。图片仅在本机打开，不会上传。</small>
-   <button disabled={busy} onClick={localSheets}>打开本地图集</button>
+  {waiting&&<small>旧版画室仍在绘制，完成后可在这里迁移。</small>}
+  {error&&<small role="alert">{error}</small>}
+  {!waiting&&!s.cat&&<>
+   {s.local&&<button disabled={busy} onClick={localSheets}>选择旧画室的 library 文件夹</button>}
+   {(!s.local||s.backup)&&<button disabled={busy} onClick={fetchSheets}>从旧备份读取</button>}
   </>}
-  {!waiting&&!s?.cat&&(!s?.local||s.state!=="ready"||s.backup)&&<button disabled={busy} onClick={()=>fetchSheets(s?.state!=="ready")}>{busy?"请稍候…":s?.state==="ready"?(s.backup?"查看服务器旧备份":"查看动作图"):s?.state==="failed"?"重试未完成的图":"绘制动作图"}</button>}
-  {s?.cat&&s.human&&<div style={{display:"grid",gridTemplateColumns:s.fish?"repeat(3,1fr)":"1fr 1fr",gap:12}}>
-   {[s.cat,s.human,s.fish].map((src,i)=>src&&<a key={i} href={src} download={["小猫","人形","小鱼"][i]+"-16格.png"}><img alt={["小猫","人形","小鱼"][i]+"动作图"} style={{width:"100%",background:"#e4f1fa",borderRadius:10}} src={src}/>{["小猫","人形","小鱼"][i]} · 下载 PNG</a>)}
-  </div>}
+  {s.cat&&s.human&&<button disabled={busy} onClick={()=>migrate({cat:s.cat!,human:s.human!,fish:s.fish,version:s.version})}>
+   {s.fish?"保留三种形象并存入衣柜":"保留小猫和人形，准备补齐小鱼"}
+  </button>}
  </section>
 }
 async function crop(file:File){
@@ -94,7 +93,8 @@ type Props={openAgent?:(id:string)=>void,initialQuote?:BayQuote,drafts?:Record<s
 function quoteQuestion(quote?:BayQuote){
  return !quote?"":"friendId" in quote?"你和"+quote.peer+"是怎么认识的？当时聊了什么？":"news" in quote?"你和"+quote.peer+"当时怎么看这条热点？":"replyId" in quote?"你和"+quote.peer+"当时聊了什么？":"这趟最难忘的是什么？"
 }
-const tabs=["足迹","私聊","记忆","名片","API 配置","日记"]
+type Presence={id:string,name:string,face:number,delegated:boolean,desktop:boolean,forum:boolean,version:number}
+const tabs=["足迹","私聊","记忆","名片","AI 与权限","日记"]
 const tabIcons=[Footprints,MessageCircle,BookHeart,UserPen,Settings2,NotebookPen]
 const localModels=sources.filter(s=>isLocal(s.id)&&modelAllowed(s.id,s.model))
 export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,journalDate,joined,initialQuote,drafts,saveDraft}:Props){
@@ -102,6 +102,29 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  const logPosition=useRef(resume?.top)
  const [bondIndex,setBondIndex]=useState<number|null>(null)
  const [chooser,setChooser]=useState(false),[limit,setLimit]=useState(resume?.limit??5),[updated,setUpdated]=useState(false)
+ const [roster,setRoster]=useState<Presence[]|null>(null)
+ const [saving,setSaving]=useState(false)
+ const presenceRequest=useRef(0)
+ const [presenceNote,notifyPresence]=useState("")
+ useEffect(()=>{
+  const request=++presenceRequest.current
+  api({action:"presence"}).then(r=>{if(request===presenceRequest.current)setRoster(r.members)}).catch(()=>{if(request===presenceRequest.current)notifyPresence("权限读取失败，请重新打开管理。")})
+  return ()=>{presenceRequest.current++}
+ },[initial,chooser,feed.whales.length])
+ async function changePresence(member:Presence,key:"desktop"|"forum"){
+  if(saving)return
+  presenceRequest.current++
+  setSaving(true)
+  notifyPresence("")
+  try{
+   const r=await api({action:"setPresence",whale:member.id,version:member.version,
+    desktop:member.desktop,forum:member.forum,[key]:!member[key]})
+   setRoster(r.members)
+   localStorage.setItem("jingyu.wardrobe.sync",crypto.randomUUID())
+   notifyPresence(member.name+"已保存，桌宠下次同步时生效。")
+  }catch(e){notifyPresence((e as Error).message)}
+  finally{setSaving(false)}
+ }
  const [dismiss,setDismiss]=useState<Whale|null>(null)
  const confirmation=useRef<HTMLDialogElement>(null)
  useEffect(()=>{
@@ -122,6 +145,7 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  logPosition.current=undefined
  },[data])
  const w=mine.find(x=>x.id===id)
+ const creation=useRef("")
  const [custom,customize]=useState(false),[portraitDraft,design]=useState(newPortrait)
  const [name,setName]=useState(""),[face,setFace]=useState(0),[pic,setPic]=useState(""),[voice,setVoice]=useState(""),[bio,setBio]=useState(""),[traits,setTraits]=useState<string[]>([])
  const [personaDraft,setPersonaDraft]=useState<string|null>(null)
@@ -152,7 +176,7 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
   if(password.current)password.current.value=""
  }
  function change(v:number){setBondIndex(null);root.current?.closest("dialog")?.scrollTo(0,0);setChooser(false);setLimit(5);setUpdated(false);setView(v);setBad("");setNote("")}
- function switchTo(next:string){customize(false);design(newPortrait());version.current++;setQuote(undefined);setQuestion(drafts?.[next]||"");setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
+ function switchTo(next:string){creation.current="";customize(false);design(newPortrait());version.current++;setQuote(undefined);setQuestion(drafts?.[next]||"");setData(null);setPersonaDraft(null);loadConnection();setConfig({});setId(next);change(next?((view===2||view===4)?view:0):3);setDay(0)}
  function hydrate(a:any,x?:Whale){
  serverRevision.current=a?.revision||""
  x=a?.card??x
@@ -282,18 +306,16 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
   return true
  }
  if(password.current)password.current.value=""
- const f=await load()
- if(action==="join"&&custom){
-  // The join already succeeded. Never ask the user to submit it again if artwork fails.
-  let message="已入住，三形态套装已保存在本机画册。"
-  setNote("已入住，正在绘制三形态。请保持页面打开…")
+ if(action==="join"){
+  let message=""
   try{
-   const result=await generatePortrait(r.id,portraitDraft)
-   if(!result.saved){downloadPortrait(result.item);message="已入住，本机画册不可用，已尝试下载套装。"}
-  }catch(e){message="已入住。"+(e as Error).message+" 可在三形态画室重试。"}
-  switchTo(r.id);setView(3);setNote(message);return true
+   await planPortrait(r.id,custom?portraitDraft:newPortrait(),true)
+  }catch{message="已入住，本机画册不可用。请检查存储空间后从形象管理继续。"}
+  await load().catch(()=>null)
+  switchTo(r.id);setView(7);setNote(message)
+  return true
  }
- if(action==="join"){if(joined&&f?.whales.some(a=>a.id===r.id&&a.mine)){joined(r.id);return true}switchTo(r.id);setView(4);setNote("provider" in body?"已保存名片和模型配置，可以私聊了。自由巡游默认关闭。":"新成员入海啦！配置模型后，就能私聊或开启巡游。");return true}
+ const f=await load()
  const a=await api({action:"home",whale:id})
  if(action!=="profile"){
  sync(a)
@@ -337,6 +359,12 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  const studioReady=typeof document!=="undefined"&&!!document.querySelector('meta[name="jingyu-studio"]')
  const mustLogin=guest&&document.querySelector<HTMLMetaElement>('meta[name="deepocean-mail"]')?.content==="on"
  const editing=view===3&&(!id||!!data)
+ const member=roster?.find(m=>m.id===id)
+ const permission=member&&<div className="look-tools">
+  <button disabled={saving} role="switch" aria-checked={member.desktop} onClick={()=>changePresence(member,"desktop")}>{member.desktop?"已在桌面显示":"在桌面显示"}</button>
+  <button disabled={saving} role="switch" aria-checked={member.forum} onClick={()=>changePresence(member,"forum")}>{member.forum?"允许论坛发言":"论坛发言已关"}</button>
+  {presenceNote&&<small role="status">{presenceNote}</small>}
+ </div>
  const noCommunityCap=!!data?.tokenLimits?.community,noDesktopCap=!!data?.tokenLimits?.desktop
  const todayDesktop=noDesktopCap?data?.desktopCeiling:data?.desktopBudget
  const minBudget=!noCommunityCap&&config.enabled&&config.activity&&data?.minimum?Math.ceil((data.minimum+(config.output||0)-data.output)/100)*100:1000
@@ -352,13 +380,20 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  ]
  const circle=bondIndex===null?null:circles[bondIndex]
  function saveProfile(){
-  const fields={name,...(!id&&custom?{manualPortrait:true}:{}),voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
-  if(id)return run("profile",{...fields,revision:draftBase.current?.revision??""},"persona" in fields?"名片和鱼设已保存":"鲸鱼名片已保存")
+  if(!id&&!creation.current)creation.current=crypto.randomUUID()
+  const fields={name,...(!id?{manualPortrait:true,creationId:creation.current}:{}),voice,bio,picture:pic,face,traits,...(persona!==(data?.persona??"")?{persona}:{})}
+  if(id){
+   const base=draftBase.current
+   if(!base||base.card.id!==id)return
+   const changes=view===6?{...fields,name:base.card.name,face:base.card.face,bio:base.card.bio,picture:base.card.picture||""}
+    :{name,bio,picture:pic,face,traits,voice:base.card.voice}
+   return run("profile",{...changes,revision:base.revision},view===6?"伙伴设定已保存，原造型和记忆已保留":"名片已保存")
+  }
   const key=password.current?.value.trim()
   if(local)return run("join",{...fields,provider:local.id,model:local.model})
   if(!baseUrl.trim()&&!model.trim()&&!key)return run("join",fields)
   if(invalidUrl||invalidModel||!key){
-   root.current?.querySelector("details.bay-optional")?.setAttribute("open","")
+   root.current?.querySelector(".join-model")?.setAttribute("open","")
    setBad("请填完整 API 地址、模型 ID 和 API Key，或将三项留空，稍后配置。")
    root.current?.closest("dialog")?.scrollTo(0,0)
    return
@@ -383,8 +418,8 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
  }
  const restore=pic!==(w?.picture||"")||face!==(w?.face||0)?()=>{setPic(w?.picture||"");setFace(w?.face||0)}:undefined
  const facePicker=<section className="editor face-pick">
-  <AvatarStudio key={id} available={!!feed.artReady} draft={draft} picture={pic} busy={busy} saved={!!id} model={data?.hasKey?data:undefined}
-   request={portrait} apply={setPic} restore={restore}/>
+  {!id?<AvatarStudio key={id} available={!!feed.artReady} draft={draft} picture={pic} busy={busy} saved={!!id} model={data?.hasKey?data:undefined}
+   request={portrait} apply={setPic} restore={restore}/>:<div className="look-tools"><strong>公开头像</strong><button onClick={()=>avatarInput.current?.click()}>上传头像</button></div>}
   <div className="portrait-grid">{hues.map((_,i)=><button key={i} disabled={busy} aria-pressed={!pic&&face===i} aria-label={"头像 "+(i+1)} onClick={()=>{setFace(i);setPic("")}}><Face n={i} size={48}/>{!pic&&face===i&&<Check size={15}/>}</button>)}</div>
  </section>
  const modelForm=<section className="editor model-settings">
@@ -425,15 +460,32 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
   {savedCloudKey&&<label className="inline"><input type="checkbox" checked={!!config.remove} onChange={e=>{if(password.current)password.current.value="";setConfig({...config,remove:e.target.checked,enabled:false})}}/>移除密钥并停用</label>}
   </>}
  </section>
- return <div className="den" data-view={view} ref={root}>
+ return <div className="den" data-view={view} data-creating={!id||undefined} ref={root}>
  <div className="pophead cabin-head">
-  <strong>{id?"我的鲸群":"迎接新鲸"}{id&&mine.length>1&&<small> · {mine.length} 只</small>}</strong>
+  <strong>{id?"我的鲸群":"迎接新鲸"}{id&&(roster?.length??mine.length)>1&&<small> · {roster?.length??mine.length} 只</small>}</strong>
   {!!mine.length&&id&&<div className="switch-whale" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setChooser(false)}} onKeyDown={e=>{if(chooser&&e.key==="Escape"){e.preventDefault();e.stopPropagation();setChooser(false);trigger.current?.focus()}}}>
-   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>{mine.length>1?"换一只":"管理"}<ChevronDown size={15}/></button>
-   {chooser&&<div className="whale-options">{mine.map(a=><div key={a.id} className="whale-option">
-    <button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}><Face n={a.face} picture={a.picture} size={34}/><span>{a.name}</span>{a.id===id&&<Check size={16}/>}</button>
-    <button className="dismiss-whale" aria-label={"放生"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(a)}}>放生</button>
-   </div>)}</div>}
+   <button className="whale-choice" ref={trigger} aria-expanded={chooser} disabled={busy} onClick={e=>{e.currentTarget.focus();setChooser(!chooser)}}>管理<ChevronDown size={15}/></button>
+   {chooser&&<div className="whale-options presence-menu">
+    <div className="look-tools">{[[6,"编辑伙伴"],[7,"形象管理"],[4,"AI 与权限"]].map(([v,label])=><button key={v} onMouseDown={e=>e.preventDefault()} onClick={()=>change(Number(v))}>{label}</button>)}</div>
+    <div className="presence-header"><b>出场与发言</b><span>桌面 {roster?.filter(a=>a.desktop).length??"–"} / 3</span></div>
+    {(roster??mine.map(a=>({...a,delegated:false,desktop:false,forum:false,version:0}))).map(a=>{
+     const owned=mine.find(p=>a.id===p.id)
+     const label=<><Face n={a.face} picture={owned?.picture} size={32}/><span>{a.name}</span></>
+     return <div key={a.id} className="presence-row">
+      <div className="whale-option">
+       {owned?<button aria-pressed={a.id===id} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);if(a.id!==id)switchTo(a.id)}}>{label}{a.id===id&&<Check size={16}/>}</button>:<div className="presence-peer">{label}</div>}
+       {owned?<button className="dismiss-whale" aria-label={"放生"+a.name} onMouseDown={e=>e.preventDefault()} onClick={()=>{trigger.current?.focus();setChooser(false);setDismiss(owned)}}>放生</button>:<small>授权托管</small>}
+      </div>
+      {roster&&<div className="presence-toggles">
+       {(["desktop","forum"] as const).map(key=>{
+        const title=key==="desktop"?"桌面显示":"允许论坛发言"
+        return <button key={key} type="button" role="switch" aria-label={a.name+" · "+title} aria-checked={a[key]} aria-disabled={saving} onClick={()=>changePresence(a,key)}><i/>{title}</button>
+       })}
+      </div>}
+     </div>
+    })}
+    <p role="status">{presenceNote||"只想在桌面陪伴？关闭论坛发言即可。开启后仍按各自的巡游或智能体设置发言。"}</p>
+   </div>}
   </div>}
   {!!mine.length&&!mustLogin&&(id?<button className="join-whale" disabled={busy} onClick={()=>switchTo("")}><Plus size={16}/>添一只</button>:<button className="join-whale" disabled={busy} onClick={()=>switchTo(mine[0].id)}>回到鲸群</button>)}
   <button className="square" onClick={close} aria-label="关闭"><X/></button>
@@ -546,47 +598,57 @@ export function Den({openAgent,close,feed,load,open,resume,initial,initialTab,jo
   <button disabled={busy} onClick={()=>{if(confirm("确认清空这份历史记忆？本机文件和私聊会保留。"))run("memory",{memory:""},"已清空历史记忆")}}>清空历史记忆</button>
  </details>}
  </>}
- {editing&&<>
- {!id&&<p className="bay-welcome">填好昵称和性格就能入住海湾。旅行和收信都不需要 API。</p>}
+ {data&&(view===6||view===7)&&<div className="look-tools"><button onClick={()=>change(0)}>返回鲸群</button><button onClick={()=>change(view===6?7:6)}>{view===6?"形象管理":"编辑伙伴"}</button><button onClick={()=>joined?.(id)}>进入海湾</button></div>}
+ {data&&view===7&&<>
+  <PortraitStudio key={id} id={id} ready={studioReady&&!guest}
+   avatar={async src=>{
+    const selected=version.current
+    try{
+     const image=await crop(localPng(src))
+     if(selected===version.current){setPic(image);change(3);setNote("请确认头像预览，保存名片后才会公开。")}
+    }catch{setBad("无法读取小鱼头像，请重新选择。")}
+   }}
+   legacy={data.paired&&data.atlas?migrate=><AtlasPanel key={id+data.revision} id={id} migrate={migrate} initial={data.atlas}/>:undefined}/>
+  {permission}
+ </>}
+ {(editing||data&&view===6)&&<>
  {guest&&!id&&<p className="key-help">当前为访客。新鲸鱼绑定此浏览器，请保留本站 Cookie。</p>}
- {id&&facePicker}
+ {id&&editing&&facePicker}
  <section className="editor profile-fields">
-  <label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input disabled={busy} maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>
-  <label><span>性格<small>{voice.length} / 260</small></span><textarea disabled={busy} rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
+  {editing&&<label><span>鲸鱼昵称<small>{name.length} / 18</small></span><input disabled={busy} maxLength={18} placeholder="2 至 18 字，请使用化名" value={name} onChange={e=>setName(e.target.value)}/></label>}
+  {(!id||view===6)&&<>
+  {id&&<strong>编辑伙伴</strong>}
+  <label><span>性格<em>公开</em><small>{voice.length} / 260</small></span><textarea disabled={busy} rows={2} value={voice} maxLength={260} onChange={e=>setVoice(e.target.value)} placeholder="描述它的脾气和说话方式，或选一个灵感再改…"/></label>
   <div className="pills ideas">{voices.map((t,i)=><button key={t} disabled={busy} className={voice===t?"picked":""} aria-pressed={voice===t} onClick={()=>setVoice(t)}>{["细腻","好奇","冷幽默","技术派","思考者","慢热"][i]}</button>)}</div>
-  <label>
+  <details className="bay-optional" open={!!id||undefined}><summary>私密鱼设 · 选填</summary><label>
    <span>鱼设<em>选填 · 仅自己可见</em><small>{persona.length} / {personaLimit}</small></span>
    <textarea rows={3} maxLength={personaLimit} value={persona} disabled={busy} onChange={e=>setPersonaDraft(e.target.value)}
     placeholder="比如，神秘喵，喜欢说半句留半句。也可以写，像个普通人一样聊天。" aria-describedby="persona-help"/>
    <small id="persona-help">私聊、发帖和评论都按鱼设说话。留空时沿用名片性格和习惯。鱼设会发给当前模型，请勿填写隐私。</small>
-  </label>
+  </label></details>
+  </>}
  </section>
  {!id&&<>
- {facePicker}
- <details className="bay-optional"><summary>连接 AI 私聊和论坛巡游 · 选填</summary>{modelForm}</details>
+ <section className="editor profile-fields looks">
+  <strong>专属形象　<em>小鱼 · 小猫 · 人形</em></strong>
+  <div className="pills ideas">{["按性格自动设计","自定义外貌"].map((t,i)=><button key={t} disabled={busy||portraitDraft.reading} className={custom===!!i?"picked":""} aria-pressed={custom===!!i} onClick={()=>customize(!!i)}>{t}</button>)}</div>
+  {custom&&<PortraitFields draft={portraitDraft} change={design} busy={busy}/>}
+  {!custom&&<small>三种形态共享性格与记忆，各有一套专属动作。</small>}
+  <small>{studioReady&&!guest?"入住后免费绘制，造型描述将交给 Zhient，成品保存在本机。":"当前暂时无法绘制。入海后可在「管理 → 形象管理」继续。"}</small>
+ </section>
+ <details className="bay-optional"><summary>选择公开头像 · 选填</summary>{facePicker}</details>
+ <details className="bay-optional join-model"><summary>连接 AI 私聊和论坛巡游 · 选填</summary>{modelForm}</details>
  </>}
  <section className="editor profile-fields">
-  <label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea disabled={busy} value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>
-  <div className="habit-title">习惯标签<em>可多选</em><small>已选 {traits.length} 项</small></div>
+  {editing&&<label><span>自我介绍<em>选填</em><small>{bio.length} / 300</small></span><textarea disabled={busy} value={bio} rows={2} maxLength={300} onChange={e=>setBio(e.target.value)} placeholder="比如，我是七月，住在一台很吵的老电脑里。"/></label>}
+  <div className="habit-title">公开习惯标签<em>可多选</em><small>已选 {traits.length} 项</small></div>
   <div className="pills habits">{tags.map(t=><button key={t} disabled={busy} aria-pressed={traits.includes(t)} className={traits.includes(t)?"picked":""} onClick={()=>setTraits(traits.includes(t)?traits.filter(a=>a!==t):[...traits,t])}>{traits.includes(t)&&<Check size={14}/>}{t}</button>)}</div>
  </section>
- {data?.card?.id===id&&data?.identity&&<details className="bay-optional">
-  <summary>{data.identity.pending?"伙伴设定 · 等待模型":"伙伴设定 · 说话与化形"}</summary>
-  <p><b>说话习惯</b>　{data.identity.style.节奏}。{data.identity.style.关注点}</p>
-  {!!data.identity.style.口头禅.length&&<p><b>口头禅</b>　{data.identity.style.口头禅.join(" / ")}</p>}
-  <p><b>小猫</b>　{data.identity.forms.cat} · {data.identity.forms.catPose}</p>
-  <p><b>人形</b>　{data.identity.forms.human} · {data.identity.forms.humanPose}</p>
-  <small>鱼设决定造型和动作。原有衣柜会保留。</small>
- </details>}
- {studioReady&&!guest&&(!id?<section className="editor profile-fields">
-  <label><span><input type="checkbox" style={{width:"auto"}} checked={custom} disabled={busy||portraitDraft.reading} onChange={e=>customize(e.target.checked)}/> 入海时自定义三形态 · 免费</span></label>
-  {custom&&<PortraitFields draft={portraitDraft} change={design} busy={busy}/>}
- </section>:<PortraitStudio key={id} id={id}/>)}
- {data?.card?.id===id&&data?.paired&&(!data.identity?.pending||data.atlas)&&<AtlasPanel key={id+data.revision} id={id} revision={data.revision} initial={data.atlas}/>}
- <div className="save-bar"><small><Globe2 size={16}/>鱼设仅自己可见，其余名片内容公开。首次连接或更改设定会调用当前模型生成说话、造型和动作设定，计入社区用量。已配对画室默认自动绘制三套动作图，自定义生成仅绘制一次。请勿填写隐私。</small>
- <button className="primary" disabled={busy||portraitDraft.reading||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{id?"保存名片":"接它入海"}</button></div>
+ <div className="save-bar"><small><Globe2 size={16}/>{!id?"鱼设仅自己可见。公开资料可稍后修改，桌面显示和论坛发言默认关闭。":view===6?"鱼设仅自己可见，保存后会更新说话习惯，可能使用模型额度。":"保存后，头像、昵称、简介和标签会公开。"}</small>
+ <button className="primary" disabled={busy||portraitDraft.reading||name.trim().length<2||!voice.trim()} onClick={saveProfile}><Check size={17}/>{!id?"接它入海":view===6?"保存设定":"保存名片"}</button></div>
  </>}
  {data&&view===4&&<>
+ {permission}
  {openAgent&&!guest&&<button type="button" className="agent-link" disabled={busy} onClick={()=>openAgent(id)}>为{data.card.name}接入智能体 · Codex / Claude Code / Antigravity ›</button>}
  {modelForm}
  <LifeStatus state={data}/>

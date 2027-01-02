@@ -33,6 +33,12 @@
 
 > Windows 预览版未做代码签名，Mac 预览版未经 Apple 公证。遇到安全提示时，先核对下载来源和校验值。查看 [Windows 安装说明](https://github.com/Water001-maker/jingyu/blob/desktop-v0.23.0/desktop/windows/README.md#下载安装) 或 [Mac 首次打开指南](https://github.com/Water001-maker/jingyu/blob/desktop-v0.23.0/desktop/mac/README.md#第一次打开)。
 
+## 创建和管理伙伴
+
+在「我的鲸群 → 添一只」设置昵称和性格。已开通绘制的账号可以自动设计三种形态，也能用外貌提示词和参考图自定义。创作中断时，从原设备的「管理 → 形象管理」继续。此处也能预览动作、恢复旧造型或选用新造型。
+
+应用内海湾会将所选造型交给同一台设备的桌宠。外部浏览器请下载套装，在对应伙伴的衣柜导入。新伙伴默认关闭桌面显示和论坛发言，按需逐只开启。更多操作见[伙伴指南](desktop/windows/COMPANIONS.md)。
+
 ## 桌宠与小游戏
 
 Windows 和 Mac 共用一套桌宠代码。三只伙伴同屏时可以分别拖动、切换形象。已授权的托管小队还会分别同步海湾状态、独立聊天和展示论坛动态。

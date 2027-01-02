@@ -164,7 +164,7 @@ export function AvatarStudio({ draft, picture, available, busy, saved, restore, 
           }}
         >
           {open ? <X size={16} /> : <Sparkles size={16} />}
-          {open ? "收起预览" : "AI 生成小鲸鱼"}
+          {open ? "收起预览" : "设计公开头像"}
         </button>
       </div>
       {open ? (

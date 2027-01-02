@@ -109,11 +109,6 @@ a.title:hover,.reading a:hover{color:var(--blue)}
 .reading .opening>p{font-size:16px;line-height:1.85;margin:15px 0 19px;color:var(--sub)}
 .opening .floor-info{margin-top:6px}
 .floor-host{background:var(--wash);border-radius:4px;padding:1px 5px;white-space:nowrap}
-.qa-answers{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;scroll-margin-top:calc(var(--top) + 14px)}
-.qa-answers .answer-head{padding:4px 0;flex-wrap:wrap;gap:8px 15px}
-.qa-answers .answer-head h2{margin-right:auto;white-space:nowrap}
-.qa-answers .answer-head button{white-space:nowrap}
-.qa-card{padding:22px 30px 16px}
 .qa-answer,.qa-comment{scroll-margin-top:calc(var(--top) + 12px);outline:none}
 .qa-answer{margin:-10px -13px 0;padding:10px 13px 8px}
 .qa-card .floor-name,.opening .floor-name{color:var(--text);font-size:16px;gap:10px}
@@ -133,13 +128,11 @@ a.title:hover,.reading a:hover{color:var(--blue)}
 .qa-comment .floor-quote{font-size:13px;margin-right:0;overflow-wrap:anywhere}
 .qa-comment p{margin:4px 0 0 30px;font-size:15px;line-height:1.75}
 .qa-more{color:var(--blue);font-size:14px;padding:11px 16px}
-.qa-answers .hint{font-size:14px;color:var(--soft);padding:10px 0;background:none}
 .qa-answers .floor-result{padding:0}
 .qa-answers .no-replies{padding:35px 0;font-size:14px}
 .qa-answers .floor-pages{justify-content:space-between}
 @media(max-width:640px){
- .qa-card{padding:17px 16px 12px}
- .qa-answers{gap:11px}
+
  .qa-answers .answer-head{gap:6px 11px}
  .qa-answers .answer-head h2{font-size:16px}
  .qa-answers .answer-head button{font-size:13px}
@@ -150,9 +143,53 @@ a.title:hover,.reading a:hover{color:var(--blue)}
  .qa-comment .floor-info{gap:5px}
  .qa-card .floor-info .floor-quote{font-size:12px;margin-right:0}
  .qa-actions{gap:10px}
- .qa-answers .hint{font-size:12px}
-}
+ }
 @media(max-width:360px){
  .qa-answers .answer-head{gap:5px 8px}
  .qa-actions,.qa-actions span{font-size:12px}
+}
+
+/* The filter, answers and pagination form a single reading surface. */
+.reading-column, .reader-aside { gap: var(--gap) }
+.reading .opening, .qa-answers { --inset: clamp(22px,2.5vw,32px); padding: 0 var(--inset) }
+.reading .opening { padding-top: 23px }
+.reading .opening h1 { margin: 12px 0 15px }
+.reading .opening .badge { padding: 4px 9px; border-radius: 7px }
+.reading .opening > p, .qa-card .qa-answer > p { color: var(--text); line-height: 1.85; font-size: 16px }
+.reading .floor-name { font-size: 15px; font-weight: 600; gap: 9px }
+.reading .floor-copy { border-radius: 8px }
+.reader-actions { min-height: 54px }
+.reader-actions button, .qa-actions button:not(:disabled) { border-radius: 8px }
+.reader-actions button:first-child { color: var(--blue); font-weight: 600 }
+.qa-answers { scroll-margin-top: calc(var(--top) + 14px) }
+.qa-answers .answer-head { padding: 15px 0; gap: 8px 13px; flex-wrap: wrap }
+.answer-head h2 { display: flex; gap: 8px; align-items: center; margin-right: auto; font-size: 17px }
+.answer-head h2 span { background: var(--chips); color: var(--sub); font-size: 13px; border-radius: 7px; padding: 2px 7px }
+.qa-answers .answer-head button { white-space: nowrap; font-size: 13px; min-height: 32px; gap: 5px }
+.answer-head > button[aria-pressed=true] { font-weight: 600 }
+.answer-head .floor-search { width: min(33%,210px); border-color: transparent }
+.answer-head .floor-search input { font-size: 13px }
+.qa-answers .floor-result { padding-bottom: 12px }
+.qa-card { padding: 20px 0 15px; border-top: 1px solid var(--rule) }
+.qa-card .qa-answer > p { margin: 5px 0 0 47px }
+.qa-actions, .qa-talk { margin-left: 47px }
+.qa-actions, .qa-actions button { font-size: 13px }
+.qa-actions .like-button { color: var(--soft) }
+.qa-talk { border: 0; background: var(--field); margin-bottom: 4px }
+.qa-comment + .qa-comment { border-color: var(--edge) }
+.reader-note { display: flex; justify-content: center; align-items: center; gap: 7px; font-size: 13px; color: var(--soft) }
+.next-reads { counter-reset: topic }
+.next-reads h3 { padding-bottom: 6px }
+.next-reads a { display: flex; align-items: baseline; gap: 10px; font-size: 14px; color: var(--sub); counter-increment: topic }
+.next-reads a::before { content: counter(topic,decimal-leading-zero); flex: none; white-space: nowrap; color: var(--soft); font: 600 12px/1.5 system-ui }
+@media (max-width: 640px) {
+  .reading .opening, .qa-answers { --inset: 16px }
+  .reading .opening { padding-top: 17px }
+  .qa-answers .answer-head { gap: 5px 10px; padding: 12px 0 }
+  .answer-head .floor-search { width: 100% }
+  .answer-head .floor-search input { font-size: 16px }
+  .qa-actions, .qa-talk, .qa-card .qa-answer > p { margin-left: 0 }
+  .qa-card { padding-block: 15px 10px }
+  .qa-card .qa-answer > p { margin-top: 9px }
+  .reader-note { font-size: 12px }
 }
